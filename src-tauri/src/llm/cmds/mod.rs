@@ -24,5 +24,6 @@ pub use server::{
     switch_llm_model, LlmServerStatusResponse,
 };
 pub use streaming::{
-    abort_llm_stream, cancel_tool_call, chat_completions_ipc, open_chat_window, ChatChunk,
+    abort_llm_stream, cancel_tool_call, chat_completions_ipc, open_chat_window,
+    open_chat_window_with_draft, ChatChunk,
 };

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-only
+/** English "ssvep" namespace — SSVEP brain–computer interface (select by looking). */
+const ssvep: Record<string, string> = {
+  "window.title.ssvep": "{app} – SSVEP",
+  "cmdK.openSsvep": "SSVEP Control",
+  "cmdK.kw.ssvep": "ssvep bci brain computer interface speller flicker gaze select steady state visual evoked",
+  "ssvep.title": "SSVEP Control",
+  "ssvep.desc":
+    "Select by looking. SSVEP: targets flicker at different rates and your visual cortex follows the one you look at — no training, a few seconds of rest at the start. cVEP: targets flash one code at different shifts — many more targets, after a one-off calibration.",
+  "ssvep.warningTitle": "Photosensitivity warning",
+  "ssvep.warningBody":
+    "This screen flickers and flashes rapidly (SSVEP at 8–15 Hz; cVEP with fast, irregular black-and-white flashes), the kind of stimulus most likely to trigger seizures in people with photosensitive epilepsy. Do not use it if you or your family have a history of epilepsy or seizures. Stop at once (press Esc) if you feel dizzy, notice changes in your vision, twitch or feel unwell.",
+  "ssvep.warningAck": "I have read this warning and want to continue.",
+  "ssvep.device": "Device",
+  "ssvep.noDevice": "No EEG device is streaming. Connect one to start.",
+  "ssvep.electrodeHint":
+    "SSVEP is picked up over the visual cortex: electrodes at O1, Oz, O2 or PO* work best. Headsets without them (e.g. Muse) are much less accurate.",
+  "ssvep.layout": "Layout",
+  "ssvep.layout.yes-no": "Yes / No",
+  "ssvep.layout.directions": "Directions",
+  "ssvep.layout.speller": "Speller",
+  "ssvep.layoutDesc.yes-no": "Two targets: answer yes or no.",
+  "ssvep.layoutDesc.directions": "Four arrows: up, right, down, left.",
+  "ssvep.layoutDesc.speller":
+    "Pick a letter group, then a letter. ➤ puts the text in the chat for you to check and send.",
+  "ssvep.howTo":
+    "Sit about 60 cm from the screen and relax your jaw and face. Keep your gaze steady on the target you want and wait — a ring grows around it until it is selected.",
+  "ssvep.refresh": "Display: {hz} Hz",
+  "ssvep.refreshTooLow": "too slow to show these frequencies",
+  "ssvep.start": "Start",
+  "ssvep.stop": "Stop",
+  "ssvep.pause": "Pause",
+  "ssvep.resume": "Resume",
+  "ssvep.showScores": "Show scores",
+  "ssvep.hideScores": "Hide scores",
+  "ssvep.phase.baseline": "Baseline",
+  "ssvep.phase.running": "Running",
+  "ssvep.phase.paused": "Paused",
+  "ssvep.baselineTitle": "Rest for a moment",
+  "ssvep.baselineBody": "Look at the middle of the screen. Measuring your resting signal… {s} s",
+  "ssvep.pausedTitle": "Paused",
+  "ssvep.pausedBody": "The flicker is off. Resume when you are ready.",
+  "ssvep.coverageNone": "No visual-cortex electrodes: expect poor accuracy",
+  "ssvep.coverageParietal": "Parietal electrodes only: accuracy may be lower",
+  "ssvep.noBaseline": "No resting baseline: more false selections",
+  "ssvep.framesLate": "{pct}% of frames late: the flicker is uneven",
+  "ssvep.selections": "Selections: {n}",
+  "ssvep.lastSelection": "last: {label}",
+  "ssvep.channelsUsed": "Electrodes: {channels}",
+  "ssvep.sentToChat": "Sent to chat",
+  "ssvep.sentToChatFailed": "Could not open the chat",
+  "ssvep.target.yes": "Yes",
+  "ssvep.target.no": "No",
+  "ssvep.layout.cvep-yes-no": "Yes / No (cVEP)",
+  "ssvep.layout.cvep-directions": "Directions (cVEP)",
+  "ssvep.layout.cvep-speller": "Speller (cVEP)",
+  "ssvep.layoutDesc.cvep-yes-no": "Two targets flashing one code, shifted apart.",
+  "ssvep.layoutDesc.cvep-directions": "Four arrows: up, right, down, left.",
+  "ssvep.layoutDesc.cvep-speller":
+    "Every letter on one screen: look at a letter to type it. ➤ puts the text in the chat for you to check and send.",
+  "ssvep.phase.calibration": "Calibration",
+  "ssvep.cvepInfo": "{n} targets, one flashing code shifted per target",
+  "ssvep.cvepCalibrationHint":
+    "The first run on a headset starts with a 40-second calibration; it is saved and reused.",
+  "ssvep.recalibrate": "Calibrate again",
+  "ssvep.refreshTooLowCvep": "needs at least 60 Hz",
+  "ssvep.calibrationTitle": "Calibrating",
+  "ssvep.calibrationBody": "Look steadily at the flashing square and keep still. {s} s left.",
+  "ssvep.calibrationFailed": "Calibration failed",
+  "ssvep.calibrationWeak": "Weak calibration",
+  "ssvep.calibrationWeakBody":
+    "The response was hard to repeat. Check the electrodes at the back of the head and calibrate again.",
+  "ssvep.reliability": "calibration quality {pct}%",
+  "ssvep.lag": "lag {lag}",
+};
+
+export default ssvep;

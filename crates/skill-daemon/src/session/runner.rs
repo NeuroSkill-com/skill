@@ -105,6 +105,50 @@ impl MarkerLabels {
     }
 }
 
+/// Record a marker: the recording's `_markers` sidecar (on disk before the
+/// next event is read), a `Marker` event, and — with `label` — a label when
+/// it says something new: a marker that repeats the previous one of its
+/// stream (a trigger fired a thousand times) is one label a minute.
+fn record_marker(
+    state: &AppState,
+    pipeline: Option<&Pipeline>,
+    trace: &mut super::trace::SessionTrace,
+    marker_labels: &mut MarkerLabels,
+    marker: &skill_devices::session::MarkerFrame,
+    label: bool,
+) {
+    if let Some(pipe) = pipeline {
+        match skill_data::session_csv::append_marker(&pipe.csv_path, marker.timestamp_s, &marker.source, &marker.text) {
+            Ok(()) => trace.on_marker(),
+            Err(e) => {
+                error!(%e, "marker not recorded");
+                report_recording_failure(state, &anyhow::anyhow!("marker not recorded: {e}"));
+            }
+        }
+    }
+    broadcast_event(
+        &state.events_tx,
+        "Marker",
+        &serde_json::json!({
+            "timestamp": marker.timestamp_s,
+            "source": marker.source,
+            "marker": marker.text,
+        }),
+    );
+    if label && marker_labels.is_new(marker) {
+        let (state, marker) = (state.clone(), marker.clone());
+        tokio::spawn(async move {
+            let at = marker.timestamp_s.max(0.0) as u64;
+            let context = format!("{}{}", skill_data::session_csv::MARKER_LABEL_CONTEXT, marker.source);
+            if let Err(e) =
+                crate::routes::labels::submit_label_with_context_internal(&state, &marker.text, &context, at, at).await
+            {
+                error!(%e, "label for marker not stored");
+            }
+        });
+    }
+}
+
 /// Whether an event carries data that belongs in the recording.
 fn is_recorded(ev: &DeviceEvent) -> bool {
     matches!(
@@ -588,6 +632,29 @@ pub(crate) async fn run_adapter_session(
                         let enriched = pipeline
                             .as_mut()
                             .and_then(|pipe| pipe.push_eeg(&frame.channels, frame.timestamp_s));
+                        // SSVEP / cVEP, while a run is going: the detector follows
+                        // the run and reports every 0.25 s; the run's markers are
+                        // recorded like a device's.
+                        match pipeline
+                            .as_mut()
+                            .and_then(|pipe| pipe.push_ssvep(&state.ssvep, &frame.channels, frame.timestamp_s))
+                        {
+                            Some(super::pipeline::VepEvent::Update(update)) => {
+                                crate::ssvep::on_update(&state, current_desc.kind, device_id.as_deref(), update);
+                            }
+                            Some(super::pipeline::VepEvent::Calibrated { run_id, result }) => {
+                                crate::ssvep::on_calibrated(&state, run_id, result);
+                            }
+                            None => {}
+                        }
+                        for m in state.ssvep.take_markers() {
+                            let marker = skill_devices::session::MarkerFrame {
+                                timestamp_s: m.timestamp_s,
+                                text: m.text,
+                                source: skill_daemon_state::ssvep::SSVEP_MARKER_SOURCE.into(),
+                            };
+                            record_marker(&state, pipeline.as_ref(), &mut trace, &mut marker_labels, &marker, m.label);
+                        }
                         trace.on_frame(frame.timestamp_s, unix_secs_f64(), frame_started.elapsed());
                         if trace.due() {
                             let (storage, epochs) = pipeline
@@ -761,45 +828,7 @@ pub(crate) async fn run_adapter_session(
                     }
 
                     DeviceEvent::Marker(marker) => {
-                        // Every marker goes to the recording's `_markers`
-                        // sidecar, on disk before the next event is read.
-                        if let Some(ref pipe) = pipeline {
-                            match skill_data::session_csv::append_marker(
-                                &pipe.csv_path,
-                                marker.timestamp_s,
-                                &marker.source,
-                                &marker.text,
-                            ) {
-                                Ok(()) => trace.on_marker(),
-                                Err(e) => {
-                                    error!(%e, "marker not recorded");
-                                    report_recording_failure(&state, &anyhow::anyhow!("marker not recorded: {e}"));
-                                }
-                            }
-                        }
-                        broadcast_event(&state.events_tx, "Marker", &serde_json::json!({
-                            "timestamp": marker.timestamp_s,
-                            "source": marker.source,
-                            "marker": marker.text,
-                        }));
-                        // And becomes a label — searchable, shown with the
-                        // session — when it says something new: a marker that
-                        // repeats the previous one of its stream (a trigger
-                        // fired a thousand times) is one label a minute.
-                        if marker_labels.is_new(&marker) {
-                            let (state, marker) = (state.clone(), marker.clone());
-                            tokio::spawn(async move {
-                                let at = marker.timestamp_s.max(0.0) as u64;
-                                let context = format!("{}{}", skill_data::session_csv::MARKER_LABEL_CONTEXT, marker.source);
-                                if let Err(e) = crate::routes::labels::submit_label_with_context_internal(
-                                    &state, &marker.text, &context, at, at,
-                                )
-                                .await
-                                {
-                                    error!(%e, "label for marker not stored");
-                                }
-                            });
-                        }
+                        record_marker(&state, pipeline.as_ref(), &mut trace, &mut marker_labels, &marker, true);
                     }
 
                     DeviceEvent::Sensor(frame) => {
@@ -4539,5 +4568,474 @@ mod tests {
             "hot-reload to disabled must stop rollover after the next fire, got {} chunks",
             chunks.len()
         );
+    }
+
+    // ── SSVEP run, end to end ─────────────────────────────────────────────────
+
+    /// EEG that answers to an SSVEP run: rest (noise) until the run's stimulus
+    /// is on, then an evoked response at the frequency `look_at` holds, on the
+    /// visual electrodes — a user looking at that target.
+    struct SsvepAdapter {
+        desc: DeviceDescriptor,
+        state: AppState,
+        look_at: std::sync::Arc<std::sync::Mutex<Option<f64>>>,
+        sent: u64,
+        total: u64,
+        connected: bool,
+        disconnected: bool,
+        rng: u64,
+    }
+
+    impl SsvepAdapter {
+        fn gauss(&mut self) -> f64 {
+            let mut u = || {
+                self.rng ^= self.rng << 13;
+                self.rng ^= self.rng >> 7;
+                self.rng ^= self.rng << 17;
+                ((self.rng >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+            };
+            let (a, b) = (u(), u());
+            (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+        }
+    }
+
+    #[async_trait]
+    impl DeviceAdapter for SsvepAdapter {
+        fn descriptor(&self) -> &DeviceDescriptor {
+            &self.desc
+        }
+        async fn next_event(&mut self) -> Option<DeviceEvent> {
+            if !self.connected {
+                self.connected = true;
+                return Some(DeviceEvent::Connected(DeviceInfo {
+                    name: "SsvepRig".into(),
+                    id: "mock:ssvep".into(),
+                    ..Default::default()
+                }));
+            }
+            if self.sent >= self.total {
+                if self.disconnected {
+                    return None;
+                }
+                self.disconnected = true;
+                return Some(DeviceEvent::Disconnected);
+            }
+            tokio::time::sleep(Duration::from_secs_f64(1.0 / 256.0)).await;
+            let t = self.sent as f64 / 256.0;
+            self.sent += 1;
+            let stimulus_on = self
+                .state
+                .ssvep
+                .snapshot()
+                .is_some_and(|r| r.phase == skill_daemon_state::ssvep::SsvepPhase::Running);
+            let freq = if stimulus_on {
+                *self.look_at.lock().unwrap()
+            } else {
+                None
+            };
+            let names = self.desc.channel_names.clone();
+            let channels = names
+                .iter()
+                .enumerate()
+                .map(|(c, name)| {
+                    let mut v = 6.0 * self.gauss();
+                    if let (Some(f), true) = (freq, name.starts_with('O') || name.starts_with("PO")) {
+                        for h in 1..=3 {
+                            let h = h as f64;
+                            v += 4.0 / h * (std::f64::consts::TAU * f * h * t + 0.4 * c as f64 + h).sin();
+                        }
+                    }
+                    v
+                })
+                .collect();
+            Some(DeviceEvent::Eeg(EegFrame {
+                channels,
+                timestamp_s: 1_760_000_000.0 + t,
+            }))
+        }
+        async fn disconnect(&mut self) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ssvep_run_selects_what_the_user_looks_at_and_records_it() {
+        use crate::ssvep::StartRequest;
+        let dir = TempDir::new().unwrap();
+        let state = test_state(dir.path());
+
+        // Collect the run's events as they come (the bus also carries a sample
+        // event per frame, so it is drained continuously).
+        let mut rx = state.events_tx.subscribe();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, serde_json::Value)>::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(ev) if ev.r#type.starts_with("Ssvep") => seen2.lock().unwrap().push((ev.r#type, ev.payload)),
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let names = ["Fz", "Cz", "Pz", "PO3", "POz", "PO4", "O1", "O2"];
+        let mut desc = eeg_desc("openbci", names.len(), 256.0);
+        desc.channel_names = names.iter().map(|n| n.to_string()).collect();
+        let look_at = std::sync::Arc::new(std::sync::Mutex::new(Some(8.0)));
+        let adapter = SsvepAdapter {
+            desc,
+            state: state.clone(),
+            look_at: look_at.clone(),
+            sent: 0,
+            total: 256 * 40,
+            connected: false,
+            disconnected: false,
+            rng: 0x5eed,
+        };
+        let session = tokio::spawn({
+            let state = state.clone();
+            async move {
+                let (_keep, rx) = tokio::sync::oneshot::channel::<()>();
+                run_adapter_session(state, rx, Box::new(adapter)).await;
+            }
+        });
+
+        // Without a device there is nothing to run on.
+        assert!(crate::ssvep::start(&state, StartRequest::default()).is_err());
+        while state.status.lock().unwrap().state != "connected" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let run_id = crate::ssvep::start(
+            &state,
+            StartRequest {
+                layout_id: Some("yes-no".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .run_id;
+
+        let selected = |label: &str| {
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|(t, p)| t == "SsvepSelect" && p["label"] == label && p["run_id"] == run_id)
+        };
+        // Look at "Yes" (8 Hz) until it is selected, then at "No" (13 Hz).
+        let mut waited = 0;
+        while !selected("Yes") {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            waited += 1;
+            assert!(waited < 80, "Yes never selected");
+        }
+        *look_at.lock().unwrap() = Some(13.0);
+        while !selected("No") {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            waited += 1;
+            assert!(waited < 120, "No never selected");
+        }
+        let run = state.ssvep.snapshot().unwrap();
+        assert_eq!(run.channels, ["O1", "O2", "POz", "PO3", "PO4", "Pz"]);
+        assert_eq!(run.coverage, Some(skill_eeg::ssvep::Coverage::Occipital));
+        assert!(run.normalized, "baseline was not applied");
+        assert_eq!(run.device_kind.as_deref(), Some("openbci"));
+        assert_eq!(run.device_id.as_deref(), Some("mock:ssvep"));
+        assert!(crate::ssvep::stop(&state, "stopped"));
+        // One more frame records the end-of-run marker.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        *look_at.lock().unwrap() = None;
+        session.await.unwrap();
+
+        // Events: state changes, normalised scores, and every selection carries
+        // the device it came from. No selection was of the wrong target.
+        let seen = seen.lock().unwrap().clone();
+        let reasons: Vec<&str> = seen
+            .iter()
+            .filter(|(t, _)| t == "SsvepState")
+            .filter_map(|(_, p)| p["reason"].as_str())
+            .collect();
+        assert_eq!(reasons, ["started", "baseline_done", "stopped"]);
+        assert!(seen
+            .iter()
+            .any(|(t, p)| t == "SsvepScores" && p["normalized"] == true && p["device_id"] == "mock:ssvep"));
+        let picks: Vec<(String, String)> = seen
+            .iter()
+            .filter(|(t, _)| t == "SsvepSelect")
+            .map(|(_, p)| {
+                (
+                    p["label"].as_str().unwrap().to_string(),
+                    p["device_kind"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        let first_no = picks.iter().position(|(l, _)| l == "No").unwrap();
+        assert!(
+            picks[..first_no].iter().all(|(l, k)| l == "Yes" && k == "openbci"),
+            "{picks:?}"
+        );
+
+        // The recording's markers tell the run's story.
+        let csv = files_recursive(dir.path())
+            .into_iter()
+            .find(|p| {
+                let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                n.starts_with("exg_") && n.ends_with(".csv") && !skill_data::session_paths::is_sidecar_file(n)
+            })
+            .expect("recording");
+        let markers: Vec<String> = skill_data::session_csv::read_markers(&csv)
+            .into_iter()
+            .inspect(|m| assert_eq!(m.1, "ssvep"))
+            .map(|m| m.2)
+            .collect();
+        assert_eq!(
+            markers.first().map(String::as_str),
+            Some("SSVEP run start: Yes / No (baseline 6 s)")
+        );
+        assert_eq!(markers.get(1).map(String::as_str), Some("SSVEP stimulus on"));
+        assert!(markers.iter().any(|m| m == "SSVEP select: Yes (8 Hz)"));
+        assert!(markers.iter().any(|m| m == "SSVEP select: No (13 Hz)"));
+        assert!(
+            markers.last().unwrap().starts_with("SSVEP run end: Yes / No ("),
+            "{markers:?}"
+        );
+    }
+
+    /// EEG that answers a cVEP run: while the run calibrates, the response to
+    /// the unshifted code; while it runs, to the code shifted by the lag the
+    /// test "looks at" — on the stimulus clock the run was given.
+    struct CvepAdapter {
+        desc: DeviceDescriptor,
+        state: AppState,
+        look_at_lag: std::sync::Arc<std::sync::Mutex<Option<usize>>>,
+        /// Sample time now (Unix seconds), for the test to report the stimulus on.
+        now: std::sync::Arc<std::sync::Mutex<f64>>,
+        sent: u64,
+        total: u64,
+        connected: bool,
+        disconnected: bool,
+        rng: u64,
+        /// Past stimulus values, newest last, for the evoked-response convolution.
+        history: VecDeque<f64>,
+        kernel: Vec<f64>,
+    }
+
+    const CVEP_T_BASE: f64 = 1_760_000_000.0;
+
+    impl CvepAdapter {
+        fn gauss(&mut self) -> f64 {
+            let mut u = || {
+                self.rng ^= self.rng << 13;
+                self.rng ^= self.rng >> 7;
+                self.rng ^= self.rng << 17;
+                ((self.rng >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+            };
+            let (a, b) = (u(), u());
+            (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+        }
+    }
+
+    #[async_trait]
+    impl DeviceAdapter for CvepAdapter {
+        fn descriptor(&self) -> &DeviceDescriptor {
+            &self.desc
+        }
+        async fn next_event(&mut self) -> Option<DeviceEvent> {
+            use skill_daemon_state::ssvep::SsvepPhase;
+            if !self.connected {
+                self.connected = true;
+                return Some(DeviceEvent::Connected(DeviceInfo {
+                    name: "CvepRig".into(),
+                    id: "mock:cvep".into(),
+                    ..Default::default()
+                }));
+            }
+            if self.sent >= self.total {
+                if self.disconnected {
+                    return None;
+                }
+                self.disconnected = true;
+                return Some(DeviceEvent::Disconnected);
+            }
+            tokio::time::sleep(Duration::from_secs_f64(1.0 / 256.0)).await;
+            let ts = CVEP_T_BASE + self.sent as f64 / 256.0;
+            self.sent += 1;
+            *self.now.lock().unwrap() = ts;
+
+            // What the screen shows the user now, as ±1.
+            let run = self.state.ssvep.snapshot();
+            let stim = run.as_ref().and_then(|r| {
+                let t0 = r.stimulus_t0_unix_ms? / 1000.0;
+                let lag = match r.phase {
+                    SsvepPhase::Calibration => 0,
+                    SsvepPhase::Running => (*self.look_at_lag.lock().unwrap())?,
+                    _ => return None,
+                };
+                let code = r.code.as_ref()?;
+                let bit_rate = r.bit_rate_hz?;
+                let n = code.len() as i64;
+                (ts >= t0).then(|| {
+                    let bit = (((ts - t0) * bit_rate).floor() as i64 - lag as i64).rem_euclid(n) as usize;
+                    2.0 * f64::from(code[bit]) - 1.0
+                })
+            });
+            self.history.push_back(stim.unwrap_or(0.0));
+            if self.history.len() > self.kernel.len() {
+                self.history.pop_front();
+            }
+            let evoked: f64 = self
+                .history
+                .iter()
+                .rev()
+                .zip(&self.kernel)
+                .map(|(s, h)| s * h)
+                .sum::<f64>()
+                * 1.5;
+            let names = self.desc.channel_names.clone();
+            let common = 3.0 * self.gauss();
+            let channels = names
+                .iter()
+                .map(|name| {
+                    let gain = if name.starts_with('O') || name.starts_with("PO") {
+                        1.0
+                    } else {
+                        0.15
+                    };
+                    gain * evoked + common + 6.0 * self.gauss()
+                })
+                .collect();
+            Some(DeviceEvent::Eeg(EegFrame {
+                channels,
+                timestamp_s: ts,
+            }))
+        }
+        async fn disconnect(&mut self) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cvep_run_calibrates_once_then_selects_by_code_shift() {
+        use crate::ssvep::StartRequest;
+        let dir = TempDir::new().unwrap();
+        let state = test_state(dir.path());
+        let mut rx = state.events_tx.subscribe();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, serde_json::Value)>::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(ev) if ev.r#type.starts_with("Ssvep") => seen2.lock().unwrap().push((ev.r#type, ev.payload)),
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let names = ["Fz", "Cz", "Pz", "PO3", "POz", "PO4", "O1", "O2"];
+        let mut desc = eeg_desc("openbci", names.len(), 256.0);
+        desc.channel_names = names.iter().map(|n| n.to_string()).collect();
+        let look_at_lag = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let now = std::sync::Arc::new(std::sync::Mutex::new(0.0));
+        let kernel: Vec<f64> = (0..90)
+            .map(|j| {
+                let t = j as f64 / 256.0;
+                let g = |peak: f64| (t / peak).powi(3) * (3.0 * (1.0 - t / peak)).exp();
+                g(0.07) - 0.6 * g(0.14)
+            })
+            .collect();
+        let adapter = CvepAdapter {
+            desc,
+            state: state.clone(),
+            look_at_lag: look_at_lag.clone(),
+            now: now.clone(),
+            sent: 0,
+            total: 256 * 120,
+            connected: false,
+            disconnected: false,
+            rng: 0xc0de,
+            history: VecDeque::new(),
+            kernel,
+        };
+        let session = tokio::spawn({
+            let state = state.clone();
+            async move {
+                let (_keep, rx) = tokio::sync::oneshot::channel::<()>();
+                run_adapter_session(state, rx, Box::new(adapter)).await;
+            }
+        });
+        while state.status.lock().unwrap().state != "connected" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        let has_reason = |reason: &str| {
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|(t, p)| t == "SsvepState" && p["reason"] == reason)
+        };
+        let selected = |run_id: u64, label: &str| {
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|(t, p)| t == "SsvepSelect" && p["label"] == label && p["run_id"] == run_id)
+        };
+        let yes_no = || StartRequest {
+            layout_id: Some("cvep-yes-no".into()),
+            ..Default::default()
+        };
+
+        // First run: no template yet, so it calibrates.
+        let run = crate::ssvep::start(&state, yes_no()).unwrap();
+        assert_eq!(run.phase, skill_daemon_state::ssvep::SsvepPhase::Calibration);
+        assert_eq!(run.lags, [0, 31]);
+        // The page starts drawing the code (wall clock = the device's clock here).
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let t0_ms = *now.lock().unwrap() * 1000.0;
+        crate::ssvep::set_stimulus(&state, run.run_id, t0_ms).unwrap();
+        let mut waited = 0;
+        while !has_reason("calibrated") {
+            assert!(!has_reason("calibration_failed"), "{:?}", seen.lock().unwrap().last());
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            waited += 1;
+            assert!(waited < 240, "never calibrated");
+        }
+        let reliability = state.ssvep.snapshot().unwrap().template_reliability.unwrap();
+        assert!(reliability > 0.5, "reliability {reliability}");
+        assert!(dir.path().join("cvep_templates.json").exists());
+
+        // Look at "No" (lag 31), then "Yes" (lag 0).
+        for (lag, label) in [(31, "No"), (0, "Yes")] {
+            *look_at_lag.lock().unwrap() = Some(lag);
+            let mut waited = 0;
+            while !selected(run.run_id, label) {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                waited += 1;
+                assert!(waited < 60, "{label} never selected");
+            }
+        }
+        assert!(crate::ssvep::stop(&state, "stopped"));
+
+        // Second run on the same headset: the saved calibration is used.
+        *look_at_lag.lock().unwrap() = Some(31);
+        let again = crate::ssvep::start(&state, yes_no()).unwrap();
+        assert_eq!(again.phase, skill_daemon_state::ssvep::SsvepPhase::Running);
+        crate::ssvep::set_stimulus(&state, again.run_id, *now.lock().unwrap() * 1000.0).unwrap();
+        let mut waited = 0;
+        while !selected(again.run_id, "No") {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            waited += 1;
+            assert!(waited < 60, "saved template: No never selected");
+        }
+        crate::ssvep::stop(&state, "stopped");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        session.abort();
+
+        // No wrong selections; the recording marks the code starts.
+        let seen = seen.lock().unwrap().clone();
+        let picks: Vec<(u64, String)> = seen
+            .iter()
+            .filter(|(t, _)| t == "SsvepSelect")
+            .map(|(_, p)| (p["run_id"].as_u64().unwrap(), p["label"].as_str().unwrap().to_string()))
+            .collect();
+        let first_yes = picks.iter().position(|(r, l)| *r == run.run_id && l == "Yes").unwrap();
+        assert!(picks[..first_yes].iter().all(|(_, l)| l == "No"), "{picks:?}");
+        assert!(picks.iter().all(|(r, l)| *r != again.run_id || l == "No"), "{picks:?}");
     }
 }

@@ -503,6 +503,13 @@ pub(crate) fn build_menu(app: &AppHandle, st: &DeviceStatus) -> tauri::Result<Me
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
+        "ssvep",
+        "SSVEP Control…",
+        is_streaming,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
         "search",
         "Search…",
         true,

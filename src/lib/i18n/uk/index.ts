@@ -19,6 +19,7 @@ import perm from "./perm";
 import screenshots from "./screenshots";
 import search from "./search";
 import settings from "./settings";
+import ssvep from "./ssvep";
 import tts from "./tts";
 import ui from "./ui";
 import validation from "./validation";
@@ -42,6 +43,7 @@ const all: Record<string, string> = {
   ...ui,
   ...validation,
   ...virtualEeg,
+  ...ssvep,
 };
 
 export default all;

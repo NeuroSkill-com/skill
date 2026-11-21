@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod reconnect_state;
 pub mod session_handle;
+pub mod ssvep;
 pub mod state;
 pub mod text_embedder;
 pub mod tracker;

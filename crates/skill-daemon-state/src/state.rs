@@ -200,6 +200,8 @@ pub struct AppState {
     /// drift we'd otherwise get when someone adds a worker but forgets to
     /// edit the `/v1/activity` route.
     pub task_heartbeats: Arc<BBTreeMap<&'static str, TaskHeartbeat>>,
+    /// The SSVEP run, if one is going (see [`crate::ssvep`]).
+    pub ssvep: Arc<crate::ssvep::SsvepHub>,
 }
 
 /// Per-task heartbeat record. Updated by background workers; read by
@@ -359,6 +361,7 @@ impl AppState {
             pairing_codes: Arc::new(Mutex::new(HashMap::new())),
             validation_runtime: Arc::new(Mutex::new(skill_data::validation_store::ValidationRuntime::default())),
             task_heartbeats: Arc::new(BBTreeMap::new()),
+            ssvep: Arc::new(crate::ssvep::SsvepHub::default()),
         }
     }
 

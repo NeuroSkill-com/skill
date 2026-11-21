@@ -834,6 +834,10 @@ window_cmd!(open_virtual_devices_window, "virtual-devices", "virtual-devices",
     "NeuroSkill™ – Virtual Devices",
     size: (720.0, 800.0), min: (560.0, 600.0));
 
+window_cmd!(open_ssvep_window, "ssvep", "ssvep",
+    "NeuroSkill™ – SSVEP",
+    size: (960.0, 720.0), min: (640.0, 480.0));
+
 /// Return the last app version for which the What's New window was dismissed.
 ///
 /// An empty string means the window has never been seen.

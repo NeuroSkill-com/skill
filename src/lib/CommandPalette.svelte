@@ -319,6 +319,15 @@ function commands(): Command[] {
     },
 
     {
+      id: "open-ssvep",
+      icon: "◉",
+      section: t("cmdK.sectionCalibration"),
+      label: t("cmdK.openSsvep"),
+      keywords: t("cmdK.kw.ssvep"),
+      action: nav.openSsvep,
+    },
+
+    {
       id: "open-api",
       icon: "🌐",
       section: t("cmdK.sectionNavigation"),

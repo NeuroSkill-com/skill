@@ -1351,6 +1351,7 @@ function handleAsrEvent(event: DaemonEvent) {
 let unlistenStatus: (() => void) | undefined;
 let unlistenBands: (() => void) | undefined;
 let unlistenLoadSession: (() => void) | undefined;
+let unlistenDraft: (() => void) | undefined;
 let unlistenAsr: (() => void) | undefined;
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -1474,6 +1475,15 @@ onMount(async () => {
     });
   } catch (e) {}
 
+  // Text handed over to be read and sent by the user (the SSVEP speller).
+  try {
+    unlistenDraft = await listen<string | { text?: string }>("chat:draft", (ev) => {
+      const raw = ev.payload;
+      const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (typeof data?.text === "string" && data.text.trim()) input = data.text;
+    });
+  } catch (e) {}
+
   // Poll while loading
   startStatusPoll();
 
@@ -1525,6 +1535,7 @@ onDestroy(() => {
   unlistenStatus?.();
   unlistenBands?.();
   unlistenLoadSession?.();
+  unlistenDraft?.();
   unlistenAsr?.();
   clearInterval(pollTimer);
   stopTypingLabelTimer();

@@ -67,12 +67,25 @@ async function getWsUrl(): Promise<string> {
   return `ws://127.0.0.1:${port}/v1/events${tokenParam}`;
 }
 
+/** In-flight connection attempt, shared by concurrent callers. */
+let _connecting: Promise<void> | null = null;
+
 /** Connect to the daemon WebSocket event stream. */
 export async function connectDaemonWs(): Promise<void> {
   if (_ws && (_ws.readyState === WebSocket.OPEN || _ws.readyState === WebSocket.CONNECTING)) {
     return;
   }
+  // A page that subscribes to several events in a row calls this once per
+  // subscription before the first socket exists (it is created after an
+  // await). Each call used to open its own socket, and every event then
+  // arrived once per socket. One attempt at a time.
+  _connecting ??= openSocket().finally(() => {
+    _connecting = null;
+  });
+  return _connecting;
+}
 
+async function openSocket(): Promise<void> {
   try {
     // Get token from bootstrap
     const { invoke } = await import("@tauri-apps/api/core");
