@@ -25,6 +25,6 @@ pub use lsl_adapter::{
     RESTART_MARKER_SOURCE,
 };
 pub use virtual_source::{
-    BatterySim, ChannelFault, ChannelRef, FaultKind, SignalTemplate, VirtualLslSource, VirtualSourceConfig,
+    BatterySim, ChannelFault, ChannelRef, FaultKind, SignalTemplate, SsvepSim, VirtualLslSource, VirtualSourceConfig,
     VIRTUAL_MAX_CHANNELS, VIRTUAL_SOURCE_ID, VIRTUAL_STREAM_NAME, VIRTUAL_STREAM_TYPE,
 };

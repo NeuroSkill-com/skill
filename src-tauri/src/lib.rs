@@ -127,7 +127,7 @@ use history_cmds::{
     list_session_days, list_sessions_for_day, open_history_window, stream_sessions,
 };
 use label_cmds::{get_queue_stats, rebuild_label_index, search_labels_by_eeg};
-use llm::cmds::{open_chat_window, open_downloads_window};
+use llm::cmds::{open_chat_window, open_chat_window_with_draft, open_downloads_window};
 use session_analysis::{
     get_day_metrics_batch, open_compare_window, open_compare_window_with_sessions,
 };
@@ -165,8 +165,8 @@ use window_cmds::{
     open_label_window, open_label_window_at, open_labels_window, open_latest_log,
     open_location_settings, open_model_tab, open_notifications_settings, open_onboarding_window,
     open_screen_recording_settings, open_search_window, open_session_window, open_settings_window,
-    open_skill_dir, open_updates_window, open_virtual_devices_window, open_whats_new_window,
-    quit_app, record_calibration_completed, request_calendar_permission,
+    open_skill_dir, open_ssvep_window, open_updates_window, open_virtual_devices_window,
+    open_whats_new_window, quit_app, record_calibration_completed, request_calendar_permission,
     request_location_permission, set_active_calibration, set_calibration_config, set_data_dir,
     set_update_ready, show_main_window, update_calibration_profile,
 };
@@ -362,6 +362,7 @@ pub fn run() {
             pick_exg_weights_file,
             pick_gguf_file,
             open_chat_window,
+            open_chat_window_with_draft,
             open_downloads_window,
             get_chat_shortcut,
             set_chat_shortcut,
@@ -373,6 +374,7 @@ pub fn run() {
             session_connect::connect_openbci,
             open_api_window,
             open_virtual_devices_window,
+            open_ssvep_window,
             open_whats_new_window,
             get_whats_new_seen_version,
             dismiss_whats_new,

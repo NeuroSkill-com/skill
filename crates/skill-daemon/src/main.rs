@@ -18,6 +18,7 @@ mod scanner;
 mod service_installer;
 pub(crate) mod session;
 pub(crate) mod session_runner;
+pub(crate) mod ssvep;
 #[cfg(unix)]
 mod tty;
 #[cfg(unix)]
@@ -406,7 +407,8 @@ async fn daemon_main() -> anyhow::Result<()> {
         .merge(routes::activity_status::router())
         .merge(routes::asr::router())
         .merge(routes::models_validate::router())
-        .merge(routes::validation::router());
+        .merge(routes::validation::router())
+        .merge(routes::ssvep::router());
 
     // Test-mode endpoints — debug builds only
     #[cfg(debug_assertions)]

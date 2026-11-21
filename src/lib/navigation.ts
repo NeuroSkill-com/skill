@@ -38,6 +38,13 @@ export async function openSearch(): Promise<void> {
 export async function openChat(sessionId?: number): Promise<void> {
   await invoke("open_chat_window", { sessionId: sessionId ?? null });
 }
+/** Open the chat with `text` in its input, for the user to read and send. */
+export async function openChatWithDraft(text: string): Promise<void> {
+  await invoke("open_chat_window_with_draft", { text });
+}
+export async function openSsvep(): Promise<void> {
+  await invoke("open_ssvep_window");
+}
 export async function openCompare(): Promise<void> {
   await invoke("open_compare_window");
 }

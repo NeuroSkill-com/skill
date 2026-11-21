@@ -33,6 +33,7 @@ pub use skill_llm::config::{LlmConfig, LlmInferenceRuntime, LlmToolConfig, Model
 // Screenshot configuration — defined locally to avoid pulling in the heavy
 // skill-screenshots crate (xcap → pipewire on Linux) for settings I/O.
 pub mod screenshot_config;
+pub mod ssvep;
 pub use screenshot_config::ScreenshotConfig;
 
 // System keychain helpers for storing secrets securely.
@@ -1081,6 +1082,10 @@ pub struct UserSettings {
     /// names their device gives them.
     #[serde(default)]
     pub montages: skill_data::montage::MontageSettings,
+    /// SSVEP: detector tuning, resting-baseline length and the user's
+    /// layouts. See [`ssvep`].
+    #[serde(default)]
+    pub ssvep: ssvep::SsvepSettings,
     /// Checking this computer's clock against a time server while recording.
     #[serde(default)]
     pub time_check: TimeCheckConfig,
@@ -1459,6 +1464,7 @@ impl Default for UserSettings {
             lossless_recording: false,
             companion_devices: Vec::new(),
             montages: skill_data::montage::MontageSettings::default(),
+            ssvep: ssvep::SsvepSettings::default(),
             time_check: TimeCheckConfig::default(),
             session_rollover_minutes: default_session_rollover_minutes(),
             screenshot: ScreenshotConfig::default(),

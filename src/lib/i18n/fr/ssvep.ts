@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-only
+/** FR "ssvep" namespace — SSVEP brain–computer interface (select by looking). */
+const ssvep: Record<string, string> = {
+  "window.title.ssvep": "{app} – SSVEP",
+  "cmdK.openSsvep": "Contrôle SSVEP",
+  "cmdK.kw.ssvep": "ssvep bci interface cerveau ordinateur épeleur clignotement regard sélection visuel évoqué",
+  "ssvep.title": "Contrôle SSVEP",
+  "ssvep.desc":
+    "Sélectionnez du regard. SSVEP : les cibles clignotent à des fréquences différentes et votre cortex visuel suit celle que vous regardez — sans entraînement, quelques secondes de repos au début. cVEP : les cibles clignotent un code avec des décalages différents — bien plus de cibles, après une calibration unique.",
+  "ssvep.warningTitle": "Avertissement de photosensibilité",
+  "ssvep.warningBody":
+    "Cet écran clignote et scintille rapidement (SSVEP entre 8 et 15 Hz ; cVEP avec des éclairs noir et blanc rapides et irréguliers), le type de stimulus le plus susceptible de déclencher des crises chez les personnes atteintes d’épilepsie photosensible. Ne l’utilisez pas si vous ou votre famille avez des antécédents d’épilepsie ou de crises. Arrêtez immédiatement (touche Échap) en cas de vertige, de troubles de la vue, de contractions ou de malaise.",
+  "ssvep.warningAck": "J’ai lu cet avertissement et je veux continuer.",
+  "ssvep.device": "Appareil",
+  "ssvep.noDevice": "Aucun appareil EEG ne transmet. Connectez-en un pour commencer.",
+  "ssvep.electrodeHint":
+    "Le SSVEP se capte au-dessus du cortex visuel : les électrodes O1, Oz, O2 ou PO* sont les plus adaptées. Les casques qui n’en ont pas (p. ex. Muse) sont bien moins précis.",
+  "ssvep.layout": "Disposition",
+  "ssvep.layout.yes-no": "Oui / Non",
+  "ssvep.layout.directions": "Directions",
+  "ssvep.layout.speller": "Épeleur",
+  "ssvep.layoutDesc.yes-no": "Deux cibles : répondre oui ou non.",
+  "ssvep.layoutDesc.directions": "Quatre flèches : haut, droite, bas, gauche.",
+  "ssvep.layoutDesc.speller":
+    "Choisissez un groupe de lettres, puis une lettre. ➤ place le texte dans le chat pour que vous le vérifiiez et l’envoyiez.",
+  "ssvep.howTo":
+    "Asseyez-vous à environ 60 cm de l’écran et détendez la mâchoire et le visage. Gardez le regard fixé sur la cible voulue et attendez : un anneau grandit autour jusqu’à la sélection.",
+  "ssvep.refresh": "Écran : {hz} Hz",
+  "ssvep.refreshTooLow": "trop lent pour ces fréquences",
+  "ssvep.start": "Démarrer",
+  "ssvep.stop": "Arrêter",
+  "ssvep.pause": "Pause",
+  "ssvep.resume": "Reprendre",
+  "ssvep.showScores": "Afficher les scores",
+  "ssvep.hideScores": "Masquer les scores",
+  "ssvep.phase.baseline": "Référence",
+  "ssvep.phase.running": "En cours",
+  "ssvep.phase.paused": "En pause",
+  "ssvep.baselineTitle": "Reposez-vous un instant",
+  "ssvep.baselineBody": "Regardez le centre de l’écran. Mesure de votre signal au repos… {s} s",
+  "ssvep.pausedTitle": "En pause",
+  "ssvep.pausedBody": "Le clignotement est coupé. Reprenez quand vous êtes prêt.",
+  "ssvep.coverageNone": "Aucune électrode sur le cortex visuel : précision faible à prévoir",
+  "ssvep.coverageParietal": "Électrodes pariétales seulement : précision peut-être moindre",
+  "ssvep.noBaseline": "Pas de référence au repos : davantage de fausses sélections",
+  "ssvep.framesLate": "{pct} % d’images en retard : le clignotement est irrégulier",
+  "ssvep.selections": "Sélections : {n}",
+  "ssvep.lastSelection": "dernière : {label}",
+  "ssvep.channelsUsed": "Électrodes : {channels}",
+  "ssvep.sentToChat": "Envoyé au chat",
+  "ssvep.sentToChatFailed": "Impossible d’ouvrir le chat",
+  "ssvep.target.yes": "Oui",
+  "ssvep.target.no": "Non",
+  "ssvep.layout.cvep-yes-no": "Oui / Non (cVEP)",
+  "ssvep.layout.cvep-directions": "Directions (cVEP)",
+  "ssvep.layout.cvep-speller": "Épeleur (cVEP)",
+  "ssvep.layoutDesc.cvep-yes-no": "Deux cibles qui clignotent un même code, décalées l’une de l’autre.",
+  "ssvep.layoutDesc.cvep-directions": "Quatre flèches : haut, droite, bas, gauche.",
+  "ssvep.layoutDesc.cvep-speller":
+    "Toutes les lettres sur un seul écran : regardez une lettre pour la taper. ➤ place le texte dans le chat pour que vous le vérifiiez et l’envoyiez.",
+  "ssvep.phase.calibration": "Calibration",
+  "ssvep.cvepInfo": "{n} cibles, un code clignotant décalé pour chacune",
+  "ssvep.cvepCalibrationHint":
+    "La première séance avec un casque commence par une calibration de 40 secondes ; elle est enregistrée et réutilisée.",
+  "ssvep.recalibrate": "Recalibrer",
+  "ssvep.refreshTooLowCvep": "nécessite au moins 60 Hz",
+  "ssvep.calibrationTitle": "Calibration en cours",
+  "ssvep.calibrationBody": "Regardez fixement le carré qui clignote et restez immobile. Encore {s} s.",
+  "ssvep.calibrationFailed": "La calibration a échoué",
+  "ssvep.calibrationWeak": "Calibration faible",
+  "ssvep.calibrationWeakBody":
+    "La réponse était peu reproductible. Vérifiez les électrodes à l’arrière de la tête et recalibrez.",
+  "ssvep.reliability": "qualité de calibration {pct} %",
+  "ssvep.lag": "décalage {lag}",
+};
+
+export default ssvep;

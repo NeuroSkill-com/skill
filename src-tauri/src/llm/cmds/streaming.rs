@@ -166,40 +166,56 @@ pub fn cancel_tool_call(tool_call_id: String, _state: tauri::State<'_, Mutex<Box
 
 // ── Chat window ───────────────────────────────────────────────────────────────
 
-/// Open (or focus) the floating Chat window, optionally loading a specific session.
-#[tauri::command]
-pub async fn open_chat_window(app: AppHandle, session_id: Option<i64>) -> Result<(), String> {
-    let spec = crate::window_cmds::WindowSpec {
+fn chat_window_spec() -> crate::window_cmds::WindowSpec<'static> {
+    crate::window_cmds::WindowSpec {
         label: "chat",
         route: "chat",
         title: "NeuroSkill™ – Chat",
         inner_size: (760.0, 680.0),
         min_inner_size: Some((480.0, 400.0)),
         ..Default::default()
-    };
+    }
+}
 
+/// Open (or focus) the Chat window and hand it `event`. A window that is only
+/// being created gets it again once its webview has mounted.
+fn open_chat_with_event(
+    app: &AppHandle,
+    event: &'static str,
+    payload: String,
+) -> Result<(), String> {
+    let is_new = app.get_webview_window("chat").is_none();
+    crate::window_cmds::focus_or_create_with_emit(app, chat_window_spec(), event, &payload)?;
+    if is_new {
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+            if let Some(win) = app2.get_webview_window("chat") {
+                let _ = win.emit(event, payload);
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Open (or focus) the floating Chat window, optionally loading a specific session.
+#[tauri::command]
+pub async fn open_chat_window(app: AppHandle, session_id: Option<i64>) -> Result<(), String> {
     match session_id.filter(|id| *id > 0) {
         Some(id) => {
-            let payload = format!("{{\"sessionId\":{id}}}");
-            let is_new = app.get_webview_window("chat").is_none();
-            crate::window_cmds::focus_or_create_with_emit(
-                &app,
-                spec,
-                "chat:load-session",
-                &payload,
-            )?;
-            // For newly created windows, re-emit after the webview mounts
-            if is_new {
-                let app2 = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-                    if let Some(win) = app2.get_webview_window("chat") {
-                        let _ = win.emit("chat:load-session", payload);
-                    }
-                });
-            }
-            Ok(())
+            open_chat_with_event(&app, "chat:load-session", format!("{{\"sessionId\":{id}}}"))
         }
-        None => crate::window_cmds::focus_or_create(&app, spec),
+        None => crate::window_cmds::focus_or_create(&app, chat_window_spec()),
     }
+}
+
+/// Open (or focus) the Chat window with `text` in its input, for the user to
+/// read, edit and send (e.g. what the SSVEP speller typed).
+#[tauri::command]
+pub async fn open_chat_window_with_draft(app: AppHandle, text: String) -> Result<(), String> {
+    open_chat_with_event(
+        &app,
+        "chat:draft",
+        serde_json::json!({ "text": text }).to_string(),
+    )
 }

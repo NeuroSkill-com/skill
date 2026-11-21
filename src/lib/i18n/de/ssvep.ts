@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-only
+/** DE "ssvep" namespace — SSVEP brain–computer interface (select by looking). */
+const ssvep: Record<string, string> = {
+  "window.title.ssvep": "{app} – SSVEP",
+  "cmdK.openSsvep": "SSVEP-Steuerung",
+  "cmdK.kw.ssvep": "ssvep bci gehirn computer schnittstelle buchstabieren flackern blick auswahl visuell evoziert",
+  "ssvep.title": "SSVEP-Steuerung",
+  "ssvep.desc":
+    "Auswahl per Blick. SSVEP: Ziele flackern in unterschiedlichen Frequenzen, und Ihr visueller Kortex folgt dem angesehenen – kein Training, nur ein paar Sekunden Ruhe zu Beginn. cVEP: Ziele blinken einen Code mit unterschiedlichem Versatz – viel mehr Ziele nach einer einmaligen Kalibrierung.",
+  "ssvep.warningTitle": "Warnung zur Lichtempfindlichkeit",
+  "ssvep.warningBody":
+    "Dieser Bildschirm flackert und blinkt schnell (SSVEP mit 8–15 Hz; cVEP mit schnellen, unregelmäßigen Schwarz-Weiß-Blitzen) – die Art von Reiz, die bei Menschen mit photosensitiver Epilepsie am ehesten Anfälle auslöst. Nicht verwenden, wenn Sie oder Ihre Familie Epilepsie oder Krampfanfälle in der Vorgeschichte haben. Sofort aufhören (Esc drücken), wenn Ihnen schwindlig wird, Sie Sehveränderungen bemerken, zucken oder sich unwohl fühlen.",
+  "ssvep.warningAck": "Ich habe diese Warnung gelesen und möchte fortfahren.",
+  "ssvep.device": "Gerät",
+  "ssvep.noDevice": "Kein EEG-Gerät sendet Daten. Verbinden Sie eines, um zu starten.",
+  "ssvep.electrodeHint":
+    "SSVEP wird über dem visuellen Kortex erfasst: Elektroden an O1, Oz, O2 oder PO* eignen sich am besten. Headsets ohne diese (z. B. Muse) sind deutlich ungenauer.",
+  "ssvep.layout": "Layout",
+  "ssvep.layout.yes-no": "Ja / Nein",
+  "ssvep.layout.directions": "Richtungen",
+  "ssvep.layout.speller": "Buchstabieren",
+  "ssvep.layoutDesc.yes-no": "Zwei Ziele: mit Ja oder Nein antworten.",
+  "ssvep.layoutDesc.directions": "Vier Pfeile: oben, rechts, unten, links.",
+  "ssvep.layoutDesc.speller":
+    "Wählen Sie eine Buchstabengruppe, dann einen Buchstaben. ➤ setzt den Text in den Chat, damit Sie ihn prüfen und senden können.",
+  "ssvep.howTo":
+    "Sitzen Sie etwa 60 cm vom Bildschirm entfernt und entspannen Sie Kiefer und Gesicht. Halten Sie den Blick ruhig auf dem gewünschten Ziel und warten Sie – ein Ring wächst darum, bis es ausgewählt ist.",
+  "ssvep.refresh": "Bildschirm: {hz} Hz",
+  "ssvep.refreshTooLow": "zu langsam für diese Frequenzen",
+  "ssvep.start": "Starten",
+  "ssvep.stop": "Stoppen",
+  "ssvep.pause": "Pause",
+  "ssvep.resume": "Fortsetzen",
+  "ssvep.showScores": "Werte anzeigen",
+  "ssvep.hideScores": "Werte ausblenden",
+  "ssvep.phase.baseline": "Ruhemessung",
+  "ssvep.phase.running": "Läuft",
+  "ssvep.phase.paused": "Pausiert",
+  "ssvep.baselineTitle": "Einen Moment ruhen",
+  "ssvep.baselineBody": "Schauen Sie auf die Bildschirmmitte. Ihr Ruhesignal wird gemessen … {s} s",
+  "ssvep.pausedTitle": "Pausiert",
+  "ssvep.pausedBody": "Das Flackern ist aus. Setzen Sie fort, wenn Sie bereit sind.",
+  "ssvep.coverageNone": "Keine Elektroden über dem visuellen Kortex: geringe Genauigkeit zu erwarten",
+  "ssvep.coverageParietal": "Nur parietale Elektroden: Genauigkeit ggf. geringer",
+  "ssvep.noBaseline": "Keine Ruhemessung: mehr Fehlauswahlen",
+  "ssvep.framesLate": "{pct} % der Bilder verspätet: das Flackern ist ungleichmäßig",
+  "ssvep.selections": "Auswahlen: {n}",
+  "ssvep.lastSelection": "zuletzt: {label}",
+  "ssvep.channelsUsed": "Elektroden: {channels}",
+  "ssvep.sentToChat": "An den Chat übergeben",
+  "ssvep.sentToChatFailed": "Chat konnte nicht geöffnet werden",
+  "ssvep.target.yes": "Ja",
+  "ssvep.target.no": "Nein",
+  "ssvep.layout.cvep-yes-no": "Ja / Nein (cVEP)",
+  "ssvep.layout.cvep-directions": "Richtungen (cVEP)",
+  "ssvep.layout.cvep-speller": "Buchstabieren (cVEP)",
+  "ssvep.layoutDesc.cvep-yes-no": "Zwei Ziele, die einen gemeinsamen Code versetzt blinken.",
+  "ssvep.layoutDesc.cvep-directions": "Vier Pfeile: oben, rechts, unten, links.",
+  "ssvep.layoutDesc.cvep-speller":
+    "Alle Buchstaben auf einem Bildschirm: Schauen Sie einen Buchstaben an, um ihn zu tippen. ➤ setzt den Text in den Chat, damit Sie ihn prüfen und senden können.",
+  "ssvep.phase.calibration": "Kalibrierung",
+  "ssvep.cvepInfo": "{n} Ziele, ein blinkender Code, je Ziel versetzt",
+  "ssvep.cvepCalibrationHint":
+    "Der erste Lauf mit einem Headset beginnt mit einer 40-sekündigen Kalibrierung; sie wird gespeichert und wiederverwendet.",
+  "ssvep.recalibrate": "Neu kalibrieren",
+  "ssvep.refreshTooLowCvep": "benötigt mindestens 60 Hz",
+  "ssvep.calibrationTitle": "Kalibrierung läuft",
+  "ssvep.calibrationBody": "Schauen Sie ruhig auf das blinkende Quadrat und halten Sie still. Noch {s} s.",
+  "ssvep.calibrationFailed": "Kalibrierung fehlgeschlagen",
+  "ssvep.calibrationWeak": "Schwache Kalibrierung",
+  "ssvep.calibrationWeakBody":
+    "Die Antwort war kaum wiederholbar. Prüfen Sie die Elektroden am Hinterkopf und kalibrieren Sie neu.",
+  "ssvep.reliability": "Kalibrierqualität {pct} %",
+  "ssvep.lag": "Versatz {lag}",
+};
+
+export default ssvep;

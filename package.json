@@ -12,6 +12,7 @@
   },
   "scripts": {
     "postinstall": "node -e \"try{require('child_process').execSync('git config core.hooksPath .githooks')}catch{}\"",
+    "help": "node scripts/help.mjs",
     "dev": "npm run -s dev:guard && npm run -s build:settings-index && vite dev",
     "build": "npm run -s dev:guard && npm run -s build:settings-index && svelte-kit sync && vite build && npm run -s verify:tauri:frontend",
     "preview": "vite preview",

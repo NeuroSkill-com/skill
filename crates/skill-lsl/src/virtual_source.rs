@@ -17,7 +17,9 @@
 //!   lives with permanently;
 //! - a simulated **battery** that drains, which the daemon reports as the
 //!   device battery so low-battery handling can be tested;
-//! - noise floor, global line noise and dropout probability.
+//! - noise floor, global line noise and dropout probability;
+//! - a simulated **SSVEP**: the response of the visual cortex to a target
+//!   flickering at a given frequency, as if the user were looking at it.
 //!
 //! Everything except `channels` and `sample_rate` can be changed while the
 //! stream runs ([`VirtualLslSource::update`]), so one session can walk through
@@ -177,6 +179,39 @@ fn quality_snr(q: &str) -> f64 {
     }
 }
 
+/// Simulated SSVEP: what the visual cortex does while the user looks at a
+/// target flickering at `frequency_hz`. Added to the occipital and
+/// parieto-occipital electrodes (O*, PO*, Iz) at the fundamental and two
+/// weaker harmonics, with a per-electrode phase.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct SsvepSim {
+    pub frequency_hz: f64,
+    /// Amplitude of the fundamental (µV, default 4).
+    #[serde(default = "default_ssvep_amplitude")]
+    pub amplitude_uv: f64,
+}
+
+fn default_ssvep_amplitude() -> f64 {
+    4.0
+}
+
+fn is_visual(label: &str) -> bool {
+    let l = label.to_ascii_uppercase();
+    l.starts_with('O') || l.starts_with("PO") || l == "IZ"
+}
+
+fn ssvep_signal(sim: &SsvepSim, ch: usize, label: &str, t_s: f64) -> f64 {
+    if !is_visual(label) || !(sim.frequency_hz.is_finite() && sim.frequency_hz > 0.0) {
+        return 0.0;
+    }
+    (1..=3)
+        .map(|h| {
+            let h = h as f64;
+            sine(sim.frequency_hz * h, t_s, 0.4 * ch as f64 + h) * sim.amplitude_uv / h
+        })
+        .sum()
+}
+
 /// All parameters accepted by `/v1/lsl/virtual-source/start` (and, except
 /// `channels` / `sample_rate`, by `/v1/lsl/virtual-source/config`).
 /// Unknown fields are ignored; missing fields use their defaults so that a
@@ -217,6 +252,9 @@ pub struct VirtualSourceConfig {
     /// Seconds per state for the `cycle` template (default 60).
     #[serde(default = "default_cycle_secs")]
     pub cycle_secs: f64,
+    /// Simulated SSVEP response (default none).
+    #[serde(default)]
+    pub ssvep: Option<SsvepSim>,
 }
 
 fn default_channels() -> usize {
@@ -255,6 +293,7 @@ impl Default for VirtualSourceConfig {
             faults: Vec::new(),
             battery: None,
             cycle_secs: default_cycle_secs(),
+            ssvep: None,
         }
     }
 }
@@ -486,7 +525,9 @@ fn generate_sample(
     let snr = quality_snr(&cfg.quality);
     let signal_scale = snr / (snr + 1.0); // approaches 1 for excellent, 0.33 for poor
 
-    let clean = (base * signal_scale) + noise + line;
+    let evoked = cfg.ssvep.as_ref().map_or(0.0, |sim| ssvep_signal(sim, ch, label, t_s));
+
+    let clean = (base * signal_scale) + evoked + noise + line;
     match fault {
         Some(kind) => apply_fault(kind, clean, t_s, ch, rng) as f32,
         None => clean as f32,
@@ -683,6 +724,39 @@ mod tests {
             };
             for ch in 0..8 {
                 assert_eq!(quality_of(&cfg, ch, 0.5), SignalQuality::Good, "{template:?} ch{ch}");
+            }
+        }
+    }
+
+    #[test]
+    fn ssvep_lands_on_visual_electrodes_only() {
+        let labels = channel_labels(8);
+        let quiet = VirtualSourceConfig {
+            channels: 8,
+            noise_uv: 0.0,
+            ..VirtualSourceConfig::default()
+        };
+        let looking = VirtualSourceConfig {
+            ssvep: Some(SsvepSim {
+                frequency_hz: 12.0,
+                amplitude_uv: 4.0,
+            }),
+            ..quiet.clone()
+        };
+        let mut rng = SmallRng::seed_from_u64(1);
+        for (ch, label) in labels.iter().enumerate() {
+            let diff: Vec<f64> = (0..256)
+                .map(|t| {
+                    let a = generate_sample(ch, label, t, &looking, None, &mut rng, false) as f64;
+                    let b = generate_sample(ch, label, t, &quiet, None, &mut rng, false) as f64;
+                    a - b
+                })
+                .collect();
+            let peak = diff.iter().fold(0.0f64, |m, d| m.max(d.abs()));
+            if label.starts_with('O') {
+                assert!(peak > 3.0, "{label}: peak {peak}");
+            } else {
+                assert!(peak < 1e-3, "{label}: peak {peak}");
             }
         }
     }

@@ -11,6 +11,8 @@
 //! - **eeg_model_config** — ZUNA model configuration persistence
 //! - **artifact_detection** — EEG artifact detection (blink, jaw clench, etc.)
 //! - **head_pose** — accelerometer-based head pose tracking
+//! - **ssvep** — SSVEP target detection (filter-bank CCA)
+//! - **cvep** — cVEP target detection (code template matching)
 
 /// Re-export all constants from the canonical `skill-constants` crate so
 /// `crate::constants::*` keeps working throughout `skill-eeg`.
@@ -34,8 +36,11 @@ mod proptest_tests;
 
 pub mod artifact_detection;
 pub(crate) mod band_metrics;
+pub mod cvep;
 pub mod eeg_bands;
 pub mod eeg_filter;
 pub mod eeg_model_config;
 pub mod eeg_quality;
 pub mod head_pose;
+pub mod ssvep;
+pub(crate) mod vep;

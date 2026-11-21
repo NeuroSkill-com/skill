@@ -6,11 +6,15 @@ use anyhow::Context as _;
 use std::path::{Path, PathBuf};
 
 use skill_daemon_common::EventEnvelope;
+use skill_daemon_state::ssvep::{SsvepHub, SsvepPhase, SsvepRun};
 use skill_data::session_writer::{SessionWriter, StorageFormat};
 use skill_eeg::artifact_detection::ArtifactDetector;
+use skill_eeg::cvep::{CvepDetector, CvepTemplate};
 use skill_eeg::eeg_bands::BandAnalyzer;
 use skill_eeg::eeg_filter::EegFilter;
 use skill_eeg::eeg_quality::QualityMonitor;
+use skill_eeg::ssvep::{SsvepDetector, SsvepUpdate};
+use skill_settings::ssvep::Paradigm;
 use skill_settings::HookRule;
 use tokio::sync::broadcast;
 use tracing::info;
@@ -54,6 +58,41 @@ impl EpochStore {
 /// Refresh the bad-electrode mask every this many samples (~8×/s at 256 Hz).
 const QUALITY_MASK_EVERY: u32 = 32;
 
+/// The detector of the SSVEP / cVEP run this session is following.
+struct SsvepTap {
+    run_id: u64,
+    reset_seq: u64,
+    phase: SsvepPhase,
+    /// cVEP: the stimulus start the detector was given (Unix ms).
+    stimulus_t0_unix_ms: Option<f64>,
+    detector: VepDetector,
+}
+
+enum VepDetector {
+    Ssvep(Box<SsvepDetector>),
+    Cvep(Box<CvepDetector>),
+}
+
+impl VepDetector {
+    fn set_excluded(&mut self, mask: &[bool]) {
+        match self {
+            Self::Ssvep(d) => d.set_excluded(mask),
+            Self::Cvep(d) => d.set_excluded(mask),
+        }
+    }
+}
+
+/// What the run's detector has to say.
+pub(crate) enum VepEvent {
+    /// Scores (and maybe a selection), every 0.25 s.
+    Update(SsvepUpdate),
+    /// cVEP: the calibration ended — a template, or why there is none.
+    Calibrated {
+        run_id: u64,
+        result: Result<CvepTemplate, String>,
+    },
+}
+
 pub(crate) struct Pipeline {
     pub(crate) writer: SessionWriter,
     pub(crate) csv_path: PathBuf,
@@ -75,6 +114,10 @@ pub(crate) struct Pipeline {
     flush_counter: u64,
     /// Samples since the bad-electrode mask was last refreshed.
     quality_mask_counter: u32,
+    /// SSVEP detector, while a run is going.
+    ssvep: Option<SsvepTap>,
+    /// [`SsvepHub::generation`] the detector last followed.
+    ssvep_generation: u64,
     pub(crate) firmware_version: Option<String>,
     pub(crate) serial_number: Option<String>,
     pub(crate) fnirs_channel_names: Vec<String>,
@@ -227,6 +270,8 @@ impl Pipeline {
             eeg_scale_uv: None,
             flush_counter: 0,
             quality_mask_counter: 0,
+            ssvep: None,
+            ssvep_generation: 0,
             firmware_version: None,
             serial_number: None,
             fnirs_channel_names: Vec::new(),
@@ -313,6 +358,9 @@ impl Pipeline {
             self.quality_mask_counter = 0;
             let mask: Vec<bool> = self.quality.all_qualities().iter().map(|q| q.is_bad()).collect();
             self.band_analyzer.set_excluded(&mask);
+            if let Some(tap) = &mut self.ssvep {
+                tap.detector.set_excluded(&mask);
+            }
         }
 
         // 5. Artifact detector (on raw samples — blink detection needs pre-filter).
@@ -366,6 +414,146 @@ impl Pipeline {
             return Some(enriched);
         }
         None
+    }
+
+    /// Feed one frame (raw, as recorded, stamped `ts` in Unix seconds) to the
+    /// SSVEP / cVEP run, if one is going. The detector follows the run: built
+    /// when it starts, dropped when it stops, its baseline or calibration
+    /// closed when the run leaves that phase, its window cleared when the page
+    /// turns or (cVEP) the stimulus restarts.
+    pub(crate) fn push_ssvep(&mut self, hub: &SsvepHub, frame: &[f64], ts: f64) -> Option<VepEvent> {
+        let generation = hub.generation();
+        if generation != self.ssvep_generation {
+            self.ssvep_generation = generation;
+            if let Some(event) = self.follow_ssvep_run(hub, frame.len()) {
+                return Some(event);
+            }
+        }
+        let tap = self.ssvep.as_mut()?;
+        if tap.phase == SsvepPhase::Paused {
+            return None;
+        }
+        match &mut tap.detector {
+            VepDetector::Ssvep(d) => d.push_frame(frame),
+            VepDetector::Cvep(d) => d.push_frame(frame, ts),
+        }
+        .map(VepEvent::Update)
+    }
+
+    fn follow_ssvep_run(&mut self, hub: &SsvepHub, channels: usize) -> Option<VepEvent> {
+        hub.peek(|run| {
+            let Some(run) = run else {
+                self.ssvep = None;
+                return None;
+            };
+            if let Some(tap) = self.ssvep.as_mut().filter(|t| t.run_id == run.run_id) {
+                return Self::follow_same_run(tap, run);
+            }
+            self.start_ssvep_detector(run, channels)
+        })
+    }
+
+    /// The run changed phase, page or stimulus time: bring its detector along.
+    fn follow_same_run(tap: &mut SsvepTap, run: &mut SsvepRun) -> Option<VepEvent> {
+        let mut event = None;
+        let resumed = tap.phase == SsvepPhase::Paused && run.phase != SsvepPhase::Paused;
+        match &mut tap.detector {
+            VepDetector::Ssvep(d) => {
+                if tap.phase == SsvepPhase::Baseline && run.phase != SsvepPhase::Baseline {
+                    run.normalized = d.end_baseline();
+                    if !run.normalized {
+                        tracing::warn!(run = run.run_id, "SSVEP baseline too short: scores stay raw");
+                    }
+                }
+                if tap.reset_seq != run.reset_seq || resumed {
+                    d.reset();
+                }
+            }
+            VepDetector::Cvep(d) => {
+                if tap.phase == SsvepPhase::Calibration && run.phase != SsvepPhase::Calibration {
+                    let result = d.finish_calibration();
+                    if let Ok(t) = &result {
+                        run.template = Some(t.clone());
+                        run.template_reliability = Some(t.reliability);
+                        run.normalized = true;
+                    }
+                    event = Some(VepEvent::Calibrated {
+                        run_id: run.run_id,
+                        result,
+                    });
+                }
+                if tap.stimulus_t0_unix_ms != run.stimulus_t0_unix_ms || tap.reset_seq != run.reset_seq {
+                    match run.stimulus_t0_unix_ms {
+                        Some(t0) => d.set_stimulus(t0 / 1000.0),
+                        None => d.reset(),
+                    }
+                    tap.stimulus_t0_unix_ms = run.stimulus_t0_unix_ms;
+                }
+            }
+        }
+        tap.reset_seq = run.reset_seq;
+        tap.phase = run.phase;
+        event
+    }
+
+    fn start_ssvep_detector(&mut self, run: &mut SsvepRun, channels: usize) -> Option<VepEvent> {
+        // Unnamed channels are named as the recording names them.
+        let names: Vec<String> = if self.channel_names.is_empty() {
+            (0..channels).map(|i| format!("Ch{}", i + 1)).collect()
+        } else {
+            self.channel_names.clone()
+        };
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut event = None;
+        let built = match run.paradigm {
+            Paradigm::Ssvep => SsvepDetector::new(self.sample_rate, &refs, run.config.clone()).map(|mut d| {
+                if run.phase == SsvepPhase::Baseline {
+                    d.begin_baseline();
+                }
+                run.normalized = false;
+                (d.channels().to_vec(), d.coverage(), VepDetector::Ssvep(Box::new(d)))
+            }),
+            Paradigm::Cvep => {
+                CvepDetector::new(self.sample_rate, &refs, run.cvep.clone(), run.lags.clone()).map(|mut d| {
+                    if run.phase == SsvepPhase::Calibration {
+                        d.begin_calibration();
+                    } else if let Some(t) = run.template.clone() {
+                        if let Err(e) = d.set_template(t) {
+                            event = Some(VepEvent::Calibrated {
+                                run_id: run.run_id,
+                                result: Err(format!("the saved calibration does not fit: {e}")),
+                            });
+                        }
+                    }
+                    if let Some(t0) = run.stimulus_t0_unix_ms {
+                        d.set_stimulus(t0 / 1000.0);
+                    }
+                    run.normalized = d.template().is_some();
+                    (d.channels().to_vec(), d.coverage(), VepDetector::Cvep(Box::new(d)))
+                })
+            }
+        };
+        match built {
+            Ok((picked, coverage, mut detector)) => {
+                let mask: Vec<bool> = self.quality.all_qualities().iter().map(|q| q.is_bad()).collect();
+                detector.set_excluded(&mask);
+                run.channels = picked.iter().map(|&i| names[i].clone()).collect();
+                run.coverage = Some(coverage);
+                info!(run = run.run_id, paradigm = ?run.paradigm, channels = ?run.channels, ?coverage, "SSVEP detector started");
+                self.ssvep = Some(SsvepTap {
+                    run_id: run.run_id,
+                    reset_seq: run.reset_seq,
+                    phase: run.phase,
+                    stimulus_t0_unix_ms: run.stimulus_t0_unix_ms,
+                    detector,
+                });
+            }
+            Err(e) => {
+                tracing::warn!(run = run.run_id, "SSVEP detector not started: {e}");
+                self.ssvep = None;
+            }
+        }
+        event
     }
 
     pub(crate) fn channel_quality(&self) -> Vec<skill_eeg::eeg_quality::SignalQuality> {

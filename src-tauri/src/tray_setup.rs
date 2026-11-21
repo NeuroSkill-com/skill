@@ -100,6 +100,11 @@ pub(crate) fn build_tray(
                 tauri::async_runtime::spawn(async move {
                     let _ = crate::window_cmds::open_api_window(a).await;
                 });
+            } else if id == "ssvep" {
+                let a = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = crate::window_cmds::open_ssvep_window(a).await;
+                });
             } else if id == "virtual_devices" {
                 let a = app.clone();
                 tauri::async_runtime::spawn(async move {
