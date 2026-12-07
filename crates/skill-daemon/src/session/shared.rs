@@ -99,7 +99,7 @@ pub struct SessionDeviceId<'a> {
 /// Write comprehensive session metadata JSON sidecar next to CSV.
 ///
 /// Includes device identity, battery, signal quality, filter config, and
-/// phone info from the daemon status snapshot.  Previously lived in Tauri's
+/// phone info from the daemon status snapshot.  Previously lived in the Tauri builds'
 /// `session_csv.rs`; now fully daemon-authoritative.
 #[allow(clippy::too_many_arguments)]
 pub fn write_session_meta(

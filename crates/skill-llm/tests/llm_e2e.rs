@@ -187,7 +187,7 @@ impl Report {
                                 if te.detail.is_empty() {
                                     String::new()
                                 } else {
-                                    format!(": {}", &te.detail)
+                                    format!(": {}", te.detail)
                                 },
                             ),
                         );
@@ -229,7 +229,7 @@ impl Report {
 // Spins up a tiny HTTP server on a random port that responds to the same
 // JSON-RPC-style protocol as the real NeuroSkill WebSocket API.  Returns
 // realistic mock EEG session data so the `skill` tool can be tested end-to-end
-// without a running Tauri app or real device.
+// without a running app or real device.
 
 fn mock_eeg_status() -> serde_json::Value {
     let now = std::time::SystemTime::now()
@@ -736,6 +736,12 @@ async fn e2e_download_start_and_chat() {
         let _ = mock_shutdown.send(());
         let _ = std::fs::remove_dir_all(&skill_dir);
         report.print_final();
+        // (a pass that ran nothing must not look like one that did)
+        assert!(
+            std::env::var_os("SKILL_E2E_REQUIRE").is_none(),
+            "SKILL_E2E_REQUIRE is set but no model is cached: the e2e run did nothing"
+        );
+        eprintln!("SKIPPED (not run): no cached model; SKILL_E2E_REQUIRE=1 makes this a failure");
         return;
     };
 

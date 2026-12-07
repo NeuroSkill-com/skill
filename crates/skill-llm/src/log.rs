@@ -4,7 +4,7 @@
 //!
 //! By default every log line is written to stderr via `eprintln!`.
 //! Call [`set_log_callback`] to redirect output — for example into the
-//! Tauri-side `SkillLogger` — without adding a Tauri dependency to this crate.
+//! host's logger — without a dependency on it.
 //!
 //! ## Quick start
 //!
@@ -60,6 +60,17 @@ where
     F: Fn(&str, &str) + Send + Sync + 'static,
 {
     let _ = CALLBACK.set(Box::new(cb));
+}
+
+/// Write a line whatever [`set_log_enabled`] says: warnings, errors and the
+/// model's lifecycle. With the switch off (the default) a turn that stalled
+/// for minutes left nothing in the log to say where.
+#[doc(hidden)]
+pub fn write_log_always(tag: &str, msg: &str) {
+    match CALLBACK.get() {
+        Some(cb) => cb(tag, msg),
+        None => eprintln!("[{tag}] {msg}"),
+    }
 }
 
 /// Write a single log line.  Prefer the [`llm_log!`] macro instead.

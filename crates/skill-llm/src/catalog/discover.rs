@@ -78,6 +78,9 @@ pub fn discover_local_models(cfg: &ModelDiscoveryConfig) -> Vec<LlmModelEntry> {
 
     hits.into_iter()
         .filter(|w| matches!(w.format, DiscoveredFormat::Gguf | DiscoveredFormat::Safetensors))
+        // Only what can chat: an embedding model (nomic-embed, a BERT) found
+        // in the same caches is not a language model to pick.
+        .filter(|w| generates_text(&w.path))
         .map(discovered_to_entry)
         .collect()
 }
@@ -85,6 +88,34 @@ pub fn discover_local_models(cfg: &ModelDiscoveryConfig) -> Vec<LlmModelEntry> {
 #[cfg(not(feature = "llm-model-discovery"))]
 pub fn discover_local_models(_cfg: &ModelDiscoveryConfig) -> Vec<LlmModelEntry> {
     Vec::new()
+}
+
+/// Whether the weights at `path` generate text (a chat model), not embed or
+/// rank it: a snapshot dir's `config.json` names a generative architecture
+/// (`…ForCausalLM`, `…ForConditionalGeneration`, `…LMHeadModel`); a single
+/// file is taken at its name (`embed`, `rerank` are not). Unknown: kept.
+pub fn generates_text(path: &std::path::Path) -> bool {
+    let name = path.to_string_lossy().to_ascii_lowercase();
+    if name.contains("embed") || name.contains("rerank") {
+        return false;
+    }
+    let config = if path.is_dir() {
+        path.join("config.json")
+    } else {
+        return true;
+    };
+    let Ok(text) = std::fs::read_to_string(&config) else {
+        return true;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return true;
+    };
+    match v["architectures"].as_array() {
+        Some(archs) if !archs.is_empty() => archs.iter().filter_map(|a| a.as_str()).any(|a| {
+            a.ends_with("ForCausalLM") || a.ends_with("ForConditionalGeneration") || a.ends_with("LMHeadModel")
+        }),
+        _ => true,
+    }
 }
 
 /// Human-facing label for a raw source token (`lmstudio` → `LM Studio`).
@@ -233,6 +264,29 @@ fn slug(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// A chat model is kept; an embedding model (by its config's
+    /// architecture, or its name) is not; what cannot be told is kept.
+    #[test]
+    fn only_text_generators_are_offered() {
+        let dir = std::env::temp_dir().join(format!("skill-discover-{}", std::process::id()));
+        let write = |sub: &str, arch: &str| {
+            let d = dir.join(sub);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("config.json"), format!(r#"{{"architectures": ["{arch}"]}}"#)).unwrap();
+            d
+        };
+        assert!(generates_text(&write("qwen", "Qwen3ForCausalLM")));
+        assert!(generates_text(&write("vl", "Qwen2_5_VLForConditionalGeneration")));
+        assert!(!generates_text(&write("bert", "NomicBertModel")));
+        assert!(!generates_text(std::path::Path::new(
+            "/m/nomic-embed-text-v1.5.Q8_0.gguf"
+        )));
+        assert!(generates_text(std::path::Path::new("/m/Qwen3.5-0.8B-Q4_K_M.gguf")));
+        assert!(generates_text(&dir.join("missing")), "unknown: kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     #[test]

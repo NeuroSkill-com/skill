@@ -23,9 +23,9 @@ TEST_PORT=19444
 TEST_ADDR="127.0.0.1:${TEST_PORT}"
 PROJ_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOST_TRIPLE="$(rustc -vV 2>/dev/null | awk -F': ' '/^host:/{print $2}')"
-DAEMON_BIN="${PROJ_ROOT}/src-tauri/target/${HOST_TRIPLE}/debug/skill-daemon"
+DAEMON_BIN="${PROJ_ROOT}/target/${HOST_TRIPLE}/debug/skill-daemon"
 if [[ ! -x "${DAEMON_BIN}" ]]; then
-  DAEMON_BIN="${PROJ_ROOT}/src-tauri/target/debug/skill-daemon"
+  DAEMON_BIN="${PROJ_ROOT}/target/debug/skill-daemon"
 fi
 PLIST_PATH="$HOME/Library/LaunchAgents/com.skill.daemon.plist"
 LOG_DIR="$HOME/Library/Logs/NeuroSkill"
@@ -36,6 +36,9 @@ export SKILL_DAEMON_TOKEN="${TEST_TOKEN}"
 # Isolate daemon data to a temp dir so it doesn't read saved BLE devices etc.
 TEST_DATA_DIR="$(mktemp -d)"
 export SKILL_DATA_DIR="${TEST_DATA_DIR}"
+# No iroh tunnel or community-skills sync: a test daemon has no business on
+# the public relay or fetching skills.
+export SKILL_DAEMON_OFFLINE=1
 
 # ── Helper: curl with auth ──────────────────────────────────────────────────
 daemon_curl() {
@@ -110,9 +113,9 @@ if [[ ! -x "${DAEMON_BIN}" ]]; then
   }
   # Refresh path after compile-product (always uses --target <host>).
   HOST_TRIPLE="$(rustc -vV 2>/dev/null | awk -F': ' '/^host:/{print $2}')"
-  DAEMON_BIN="${PROJ_ROOT}/src-tauri/target/${HOST_TRIPLE}/debug/skill-daemon"
+  DAEMON_BIN="${PROJ_ROOT}/target/${HOST_TRIPLE}/debug/skill-daemon"
   if [[ ! -x "${DAEMON_BIN}" ]]; then
-    DAEMON_BIN="${PROJ_ROOT}/src-tauri/target/debug/skill-daemon"
+    DAEMON_BIN="${PROJ_ROOT}/target/debug/skill-daemon"
   fi
 fi
 
@@ -190,22 +193,6 @@ launchctl unload "${PLIST_PATH}" 2>/dev/null || true
 # B. Update Hooks
 ###############################################################################
 header "B. Update Hooks"
-
-# B1: pre-update hook
-pre_out=$(node "${PROJ_ROOT}/src-tauri/hooks/pre-update.cjs" 2>&1) || true
-if echo "${pre_out}" | grep -qi "pre-update"; then
-  pass "B1: pre-update.cjs ran and produced output"
-else
-  fail "B1: pre-update.cjs produced no recognizable output"
-fi
-
-# B2: post-update hook
-post_out=$(node "${PROJ_ROOT}/src-tauri/hooks/post-update.cjs" 2>&1) || true
-if echo "${post_out}" | grep -qi "post-update"; then
-  pass "B2: post-update.cjs ran and produced output"
-else
-  fail "B2: post-update.cjs produced no recognizable output"
-fi
 
 # B3: No old label in plist
 if [[ -f "${PLIST_PATH}" ]]; then

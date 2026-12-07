@@ -151,6 +151,45 @@ impl Default for OpenBciConfig {
 
 /// Toggles for each background scanner backend.
 ///
+/// Per-subsystem logging switches (Settings → Settings → Logging).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LogConfig {
+    pub embedder: bool,
+    pub bluetooth: bool,
+    pub scanner: bool,
+    pub websocket: bool,
+    pub csv: bool,
+    pub filter: bool,
+    pub bands: bool,
+    pub tts: bool,
+    pub llm: bool,
+    pub chat_store: bool,
+    pub history: bool,
+    pub hooks: bool,
+    pub tools: bool,
+}
+
+impl Default for LogConfig {
+    fn default() -> Self {
+        Self {
+            embedder: true,
+            bluetooth: true,
+            scanner: true,
+            websocket: false,
+            csv: false,
+            filter: false,
+            bands: false,
+            tts: false,
+            llm: false,
+            chat_store: false,
+            history: false,
+            hooks: true,
+            tools: false,
+        }
+    }
+}
+
 /// Persisted in `settings.json`.  All backends are on by default.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -574,10 +613,17 @@ pub fn default_hf_endpoint() -> String {
 pub fn default_update_check_interval() -> u64 {
     skill_constants::UPDATER_CHECK_INTERVAL_SECS
 }
+pub fn default_ui_scale_pct() -> u64 {
+    100
+}
 pub fn default_theme() -> String {
     "system".into()
 }
-pub fn default_accent_color() -> String {
+pub fn default_glass() -> bool {
+    true
+}
+
+fn default_accent_color() -> String {
     "violet".into()
 }
 pub fn default_daily_goal_min() -> u32 {
@@ -942,6 +988,16 @@ pub struct UserSettings {
     pub language: String,
     #[serde(default = "default_accent_color")]
     pub accent_color: String,
+    /// Stronger borders and text, for legibility (Appearance → High contrast).
+    #[serde(default)]
+    pub high_contrast: bool,
+    /// Frosted glass windows, where the system has it (Appearance → Glass).
+    #[serde(default = "default_glass")]
+    pub glass: bool,
+    /// A recording in which no electrode ever touched the skin (the headset
+    /// connected but not worn) is deleted when it ends (Devices tab).
+    #[serde(default)]
+    pub discard_unworn: bool,
     #[serde(default = "default_daily_goal_min")]
     pub daily_goal_min: u32,
     #[serde(default)]
@@ -989,9 +1045,9 @@ pub struct UserSettings {
     /// NeuTTS voice-cloning TTS configuration.
     #[serde(default)]
     pub neutts: NeuttsConfig,
-    /// Selected TTS engine: `"kitten"` / `"neutts"` use the legacy backends;
-    /// `"qwen3-tts"` (and future engines) route through the `skill-tts` engine
-    /// abstraction.
+    /// Selected TTS engine: an id of `skill-tts`'s catalog (`"neutts"` uses its
+    /// own backend, the others the engine abstraction). The removed `"kitten"`
+    /// reads as the default.
     #[serde(default = "default_tts_engine")]
     pub tts_engine: String,
     /// Engine-specific model repo override for `tts_engine` (empty = engine default).
@@ -1047,6 +1103,9 @@ pub struct UserSettings {
     /// Last app version for which the "What's New" window was shown.
     #[serde(default)]
     pub last_seen_whats_new_version: String,
+    /// The UI's text size, in percent (the native app's zoom; 100 = as designed).
+    #[serde(default = "default_ui_scale_pct")]
+    pub ui_scale_pct: u64,
     /// Embedded OpenAI-compatible LLM inference server.
     #[serde(default)]
     pub llm: LlmConfig,
@@ -1076,6 +1135,11 @@ pub struct UserSettings {
     /// runs. Empty by default.
     #[serde(default)]
     pub companion_devices: Vec<String>,
+    /// Paired devices (by id) not to connect to on their own: every other
+    /// one is connected to when it turns up, an EmotiBit alongside the
+    /// session of an EEG device.
+    #[serde(default)]
+    pub auto_connect_off: Vec<String>,
     /// Montages: a library of named ones, and rules that make one of them the
     /// default of a session by its device kind, device name and channel
     /// count. See `skill_data::montage`. Empty by default: channels keep the
@@ -1101,10 +1165,18 @@ pub struct UserSettings {
     /// Default: `false` — must be explicitly enabled by the user.
     #[serde(default)]
     pub location_enabled: bool,
+    /// Allow IP-based location: the only kind off macOS, macOS's fallback when
+    /// CoreLocation fails, and where the location tool gets the city and time
+    /// zone. Each lookup sends the IP address to `ipwho.is`. Default: `false`.
+    #[serde(default)]
+    pub location_ip_lookup: bool,
     /// Show verbose iroh networking logs (relay, QUIC, IPv6 warnings).
     /// Default: `false` — these are very noisy and rarely useful.
     #[serde(default)]
     pub iroh_logs: bool,
+    /// Per-subsystem logging switches.
+    #[serde(default)]
+    pub log: LogConfig,
 
     /// Auto-scan for LSL streams and connect paired ones automatically.
     #[serde(default)]
@@ -1275,7 +1347,7 @@ impl Default for ReembedConfig {
 
 /// In release builds, secrets are always stripped from the JSON (stored in
 /// keychain instead).  In debug builds, secrets are kept in JSON to avoid
-/// macOS keychain prompts on every `tauri dev` rebuild.
+/// macOS keychain prompts on every `npm run dev` rebuild.
 fn skip_secret_in_release(_value: &str) -> bool {
     !cfg!(debug_assertions)
 }
@@ -1457,12 +1529,17 @@ impl Default for UserSettings {
             main_window_auto_fit: default_main_window_auto_fit(),
             do_not_disturb: DoNotDisturbConfig::default(),
             last_seen_whats_new_version: String::new(),
+            ui_scale_pct: default_ui_scale_pct(),
             llm: LlmConfig::default(),
             asr: AsrConfig::default(),
             accent_color: default_accent_color(),
+            high_contrast: false,
+            glass: default_glass(),
+            discard_unworn: false,
             storage_format: default_storage_format(),
             lossless_recording: false,
             companion_devices: Vec::new(),
+            auto_connect_off: Vec::new(),
             montages: skill_data::montage::MontageSettings::default(),
             ssvep: ssvep::SsvepSettings::default(),
             time_check: TimeCheckConfig::default(),
@@ -1471,7 +1548,9 @@ impl Default for UserSettings {
             sleep: SleepConfig::default(),
             scanner: ScannerConfig::default(),
             location_enabled: false,
+            location_ip_lookup: false,
             iroh_logs: false,
+            log: LogConfig::default(),
             lsl_auto_connect: false,
             lsl_paired_streams: vec![],
             lsl_idle_timeout_secs: default_lsl_idle_timeout_secs(),
@@ -1514,7 +1593,7 @@ static SETTINGS_CACHE: std::sync::OnceLock<
 /// of those into a clone.
 ///
 /// Invalidation is keyed on the file rather than an in-process generation
-/// counter because the Tauri shell and the daemon are separate processes
+/// counter because the app and a standalone daemon can be separate processes
 /// writing the same file — an in-memory-only scheme would go stale across
 /// them. `len` is carried alongside `mtime` so an edit that lands within the
 /// same timestamp tick is still noticed.
@@ -1557,8 +1636,8 @@ fn load_settings_from(path: &Path) -> UserSettings {
     }
 
     // ── Calibration migration: 3abfaf60 moved calibration ownership to the
-    // daemon and deleted the backfill that ran in the Tauri client
-    // (v0.0.121:src-tauri/src/setup.rs:370-382). Nothing re-established it
+    // daemon and deleted the backfill that ran in the old app
+    // (v0.0.121, the Tauri app's setup.rs). Nothing re-established it
     // daemon-side. Restore it where settings are now loaded. In-memory only,
     // deliberately — this re-applies on every load and lands on disk
     // incidentally, the first time any route calls modify_settings_blocking,
@@ -1609,7 +1688,7 @@ fn load_settings_from(path: &Path) -> UserSettings {
     // Secrets are deliberately **not** hydrated here.  Loading every secret at
     // startup triggers one macOS keychain prompt per item per process whenever
     // the binary's code signature changes (i.e. on every release upgrade), and
-    // `load_settings` is called by both the Tauri shell and the daemon during
+    // `load_settings` is called by both the app and the daemon during
     // boot.  Callers that actually need a secret read it on demand from
     // `keychain::get_*`, so a prompt only appears when the user initiates an
     // action that requires that specific secret.
@@ -1622,7 +1701,7 @@ fn load_settings_from(path: &Path) -> UserSettings {
 
 /// Save only the secret fields to the system keychain.
 ///
-/// Call this from the Tauri side whenever a secret is updated, instead of
+/// Call this from the app whenever a secret is updated, instead of
 /// relying on the JSON settings file.
 pub fn save_secrets_from_settings(settings: &UserSettings) {
     keychain::save_secrets(&Secrets {

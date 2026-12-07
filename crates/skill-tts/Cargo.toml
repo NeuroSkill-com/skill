@@ -13,7 +13,6 @@ build = "build.rs"
 # `cargo test-slow` (see .cargo/config.toml) turns this on for every crate.
 slow-tests = []
 default     = []
-tts-kitten  = ["dep:hf-hub", "dep:serde_json", "dep:tokio", "dep:rlx-kittentts", "dep:rlx-runtime", "dep:rodio", "dep:skill-accel"]
 tts-neutts  = ["dep:hf-hub", "dep:serde_json", "dep:tokio", "dep:neutts", "dep:rodio", "dep:sha2", "dep:hound"]
 # Pluggable RLX TTS engines. Legacy HF paths (Qwen3/Orpheus/Kyutai/Inflect) stay
 # for auto-download UX; the full native catalog routes through `rlx-tts-bench`
@@ -27,6 +26,11 @@ tts-engines = [
     "dep:rlx-orpheus",
     "dep:rlx-kyutai-tts",
     "dep:rlx-inflect-nano",
+    "dep:rlx-pocket-tts",
+    "dep:rlx-voxtral-tts",
+    "dep:rlx-sesame",
+    "dep:rlx-gepard",
+    "dep:rlx-metavoice",
     "dep:rlx-tts-bench",
     "dep:rlx-runtime",
     "dep:rodio",
@@ -41,7 +45,7 @@ skill-constants = { path = "../skill-constants" }
 serde      = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 tokio      = { version = "1", features = ["sync"], optional = true }
-hf-hub     = { version = "0.5", optional = true }
+hf-hub     = { version = "0.5", default-features = false, features = ["ureq"], optional = true }
 dirs       = "7"
 
 rodio      = { version = "0.23", default-features = false, features = ["playback", "symphonia-wav"], optional = true }
@@ -50,14 +54,8 @@ hound      = { version = "3", optional = true }
 
 neutts     = { path = "../skill-neutts", package = "skill-neutts", features = ["espeak"], optional = true }
 
-# KittenTTS via rlx-kittentts (native RLX graph — no ONNX Runtime).
-# Active on macOS, Linux, and Windows (CPU / CUDA / wgpu per target features).
 [target.'cfg(not(target_os = "windows"))'.dependencies]
-rlx-kittentts = { workspace = true, features = ["espeak", "native", "hf-download"], optional = true }
 rlx-whisper   = { workspace = true, features = ["tokenizer"], optional = true }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-rlx-kittentts = { workspace = true, features = ["espeak", "native", "hf-download", "cuda", "gpu"], optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 rlx-runtime   = { workspace = true, features = ["cpu", "cuda", "gpu"], optional = true }
@@ -65,20 +63,28 @@ rlx-qwen3-tts = { workspace = true, features = ["hf-download", "cuda", "gpu"], o
 rlx-orpheus   = { workspace = true, features = ["llama", "hf-download", "cuda", "gpu"], optional = true }
 rlx-kyutai-tts = { workspace = true, features = ["hf-download", "cuda", "gpu"], optional = true }
 rlx-inflect-nano = { workspace = true, features = ["rlx-graph", "cuda", "gpu"], optional = true }
-# Native catalog (no ort). `matrix-native` + AR + LM + kyutai + rlx-tts.
-rlx-tts-bench = { workspace = true, features = ["rlx-tts", "matrix-onnx", "matrix-ar", "lm-tts", "kyutai", "cuda", "gpu"], optional = true }
+rlx-pocket-tts = { workspace = true, features = ["accelerate", "cuda", "gpu"], optional = true }
+rlx-voxtral-tts = { workspace = true, features = ["cuda", "gpu"], optional = true }
+rlx-sesame = { workspace = true, features = ["cuda", "gpu"], optional = true }
+rlx-gepard = { workspace = true, features = ["cuda", "gpu"], optional = true }
+rlx-metavoice = { workspace = true, features = ["cuda", "gpu"], optional = true }
+# RLX-TTS only: its other groups (`matrix-*`, `lm-tts`) bring ONNX imports.
+rlx-tts-bench = { workspace = true, features = ["rlx-tts", "cuda", "gpu"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 neutts = { path = "../skill-neutts", package = "skill-neutts", features = ["espeak", "metal"], optional = true }
-rlx-kittentts = { workspace = true, features = ["espeak", "native", "hf-download", "metal"], optional = true }
 rlx-runtime   = { workspace = true, features = ["cpu", "metal"], optional = true }
 rlx-whisper   = { workspace = true, features = ["tokenizer"], optional = true }
 rlx-qwen3-tts = { workspace = true, features = ["hf-download", "metal"], optional = true }
 rlx-orpheus   = { workspace = true, features = ["llama", "hf-download", "metal", "coreml"], optional = true }
 rlx-kyutai-tts = { workspace = true, features = ["hf-download", "metal"], optional = true }
 rlx-inflect-nano = { workspace = true, features = ["rlx-graph", "metal"], optional = true }
-# `matrix-onnx` is a deprecated alias for native RLX engines (no `ort`).
-rlx-tts-bench = { workspace = true, features = ["rlx-tts", "matrix-onnx", "matrix-ar", "lm-tts", "kyutai", "metal"], optional = true }
+rlx-pocket-tts = { workspace = true, features = ["accelerate", "metal"], optional = true }
+rlx-voxtral-tts = { workspace = true, features = ["metal"], optional = true }
+rlx-sesame = { workspace = true, features = ["metal"], optional = true }
+rlx-gepard = { workspace = true, features = ["metal"], optional = true }
+rlx-metavoice = { workspace = true, features = ["metal"], optional = true }
+rlx-tts-bench = { workspace = true, features = ["rlx-tts", "metal"], optional = true }
 
 [dev-dependencies]
 serde_json = "1"
@@ -87,9 +93,9 @@ serde_json = "1"
 workspace = true
 
 [[bin]]
-name = "kitten-e2e"
-path = "src/bin/kitten_e2e.rs"
-required-features = ["tts-kitten", "whisper-validate"]
+name = "tts-e2e"
+path = "src/bin/tts_e2e.rs"
+required-features = ["tts-engines", "whisper-validate"]
 
 [[test]]
 name = "qwen3_tts_e2e"

@@ -19,7 +19,7 @@ use crate::skill_dir;
 ///
 /// `on_progress(label, downloaded, total)` is invoked around Hub fetches
 /// (total may be 0 when unknown). No-op for engines handled elsewhere
-/// (qwen3 / orpheus / kyutai / kitten) or engines with no known Hub source.
+/// (qwen3 / orpheus / kyutai / pocket-tts) or engines with no known Hub source.
 pub fn ensure_bench_engine_weights(engine_id: &str) -> Result<()> {
     ensure_bench_engine_weights_with_progress(engine_id, |_, _, _| {})
 }
@@ -45,82 +45,6 @@ fn ensure_bench_engine_weights_inner(engine_id: &str) -> Result<()> {
             "models/rlx-tts",
             "RLX_TTS_BUNDLE",
         ),
-        "moss-nano" => ensure_packed(
-            "eugenehp/moss-nano",
-            &["moss-nano.rlxp", "moss-nano.rlx", "moss-nano.gguf"],
-            "models/moss-nano",
-            "RLX_MOSS_NANO_DIR",
-        ),
-        "soprano" => ensure_packed(
-            "eugenehp/soprano",
-            &["soprano.rlxp", "soprano.rlx", "soprano.gguf"],
-            "models/soprano",
-            "RLX_SOPRANO_DIR",
-        ),
-        "f5tts" => {
-            ensure_repo_files(
-                "huggingfacess/F5-TTS-ONNX",
-                "models/f5tts",
-                "RLX_F5TTS_DIR",
-                &[
-                    "F5_Preprocess.onnx",
-                    "F5_Transformer.onnx",
-                    "F5_Decode.onnx",
-                    "vocab.txt",
-                ],
-                &["F5_Transformer.onnx", "vocab.txt"],
-            )?;
-            // vocab.txt may live only on the SWivid training repo.
-            let dest = skill_dir().join("models/f5tts");
-            if !dest.join("vocab.txt").is_file() {
-                let _ = materialize_files(
-                    "SWivid/F5-TTS",
-                    &["F5TTS_v1_Base/vocab.txt"],
-                    &dest,
-                    "models/f5tts/hf-cache",
-                    Some(&[("F5TTS_v1_Base/vocab.txt", "vocab.txt")]),
-                );
-            }
-            Ok(())
-        }
-        "chatterbox" => ensure_repo_snapshot(
-            "synath/chatterbox-ONNX",
-            "models/chatterbox",
-            "RLX_CHATTERBOX_DIR",
-            &["weights.safetensors", "manifest.json", "native/t3_lm.safetensors"],
-        ),
-        "luxtts" => ensure_repo_snapshot(
-            "YatharthS/LuxTTS",
-            "models/luxtts",
-            "RLX_LUXTTS_DIR",
-            &["encoder_body.onnx", "fm_decoder.onnx", "tokens.txt"],
-        ),
-        "supertonic" => {
-            let dest = skill_dir().join("models/supertonic");
-            if ready(&dest, &["onnx/tts.json", "onnx/vocoder.onnx"]) {
-                return set_env("RLX_SUPERTONIC_DIR", &dest);
-            }
-            materialize_files(
-                "Supertone/supertonic-3",
-                &[
-                    "config.json",
-                    "onnx/duration_predictor.onnx",
-                    "onnx/text_encoder.onnx",
-                    "onnx/vector_estimator.onnx",
-                    "onnx/vocoder.onnx",
-                    "onnx/tts.json",
-                    "onnx/unicode_indexer.json",
-                    "voice_styles/F1.json",
-                    "voice_styles/F2.json",
-                    "voice_styles/M1.json",
-                    "voice_styles/M2.json",
-                ],
-                &dest,
-                "models/supertonic/hf-cache",
-                None,
-            )?;
-            set_env("RLX_SUPERTONIC_DIR", &dest)
-        }
         "sesame" => {
             ensure_repo_snapshot(
                 "unsloth/csm-1b",
@@ -129,21 +53,6 @@ fn ensure_bench_engine_weights_inner(engine_id: &str) -> Result<()> {
                 &["config.json", "model.safetensors"],
             )?;
             ensure_mimi()
-        }
-        "zonos" => {
-            ensure_repo_snapshot(
-                "Zyphra/Zonos-v0.1-transformer",
-                "models/zonos",
-                "RLX_ZONOS_DIR",
-                &["config.json"],
-            )?;
-            // Zonos uses the Parler 44.1 kHz DAC layout.
-            ensure_repo_snapshot(
-                "parler-tts/dac_44khz",
-                "models/parler-dac",
-                "RLX_DAC_DIR",
-                &["config.json", "model.safetensors"],
-            )
         }
         "gepard" => ensure_repo_snapshot(
             "nineninesix/gepard-1.0",
@@ -157,24 +66,6 @@ fn ensure_bench_engine_weights_inner(engine_id: &str) -> Result<()> {
             "RLX_METAVOICE_DIR",
             &[],
         ),
-        "pocket-tts" => {
-            let dest = skill_dir().join("models/pocket-tts");
-            if ready(&dest, &["tokenizer.model", "tts_b6369a24.safetensors"]) {
-                return set_env("RLX_POCKET_TTS_DIR", &dest);
-            }
-            materialize_files(
-                "Verylicious/pocket-tts-ungated",
-                &[
-                    "tts_b6369a24.safetensors",
-                    "tokenizer.model",
-                    "embeddings/alba.safetensors",
-                ],
-                &dest,
-                "models/pocket-tts/hf-cache",
-                None,
-            )?;
-            set_env("RLX_POCKET_TTS_DIR", &dest)
-        }
         "voxtral-tts" | "voxtral" => {
             let dest = skill_dir().join("models/voxtral-tts");
             if ready(&dest, &["consolidated.safetensors", "tekken.json"]) {
@@ -202,77 +93,7 @@ fn ensure_bench_engine_weights_inner(engine_id: &str) -> Result<()> {
             }
             set_env("RLX_VOXTRAL_TTS_DIR", &dest)
         }
-        "piper" => {
-            // One MIT English voice; native path still needs `rlx-split/` beside the ONNX.
-            let dest = skill_dir().join("models/piper");
-            let onnx = "en/en_US/en_US-lessac-medium/en_US-lessac-medium.onnx";
-            let json = "en/en_US/en_US-lessac-medium/en_US-lessac-medium.onnx.json";
-            if dest.join("en_US-lessac-medium.onnx").is_file() || dest.join(onnx).is_file() || ready_any_onnx(&dest) {
-                return set_env("RLX_PIPER_DIR", &dest);
-            }
-            materialize_files(
-                "rhasspy/piper-voices",
-                &[onnx, json],
-                &dest,
-                "models/piper/hf-cache",
-                Some(&[
-                    (onnx, "en_US-lessac-medium.onnx"),
-                    (json, "en_US-lessac-medium.onnx.json"),
-                ]),
-            )?;
-            set_env("RLX_PIPER_DIR", &dest)
-        }
-        "styletts2" | "kokoro" => {
-            // Kokoro ONNX hub bundle; native StyleTTS2 still needs `onnx/rlx-split/`.
-            let dest = skill_dir().join("models/styletts2");
-            if ready(&dest, &["tokenizer.json"]) || dest.join("voices").is_dir() {
-                let _ = set_env("RLX_STYLETTS2_DIR", &dest);
-                let _ = set_env("RLX_KOKORO_DIR", &dest);
-                return Ok(());
-            }
-            ensure_repo_snapshot(
-                "onnx-community/Kokoro-82M-v1.0-ONNX",
-                "models/styletts2",
-                "RLX_STYLETTS2_DIR",
-                &["tokenizer.json"],
-            )?;
-            set_env("RLX_KOKORO_DIR", &skill_dir().join("models/styletts2"))
-        }
-        "parlertts" => {
-            ensure_repo_snapshot(
-                "parler-tts/parler-tts-mini-v1",
-                "models/parlertts",
-                "RLX_PARLERTTS_DIR",
-                &["tokenizer.json"],
-            )?;
-            ensure_repo_snapshot(
-                "parler-tts/dac_44khz",
-                "models/parler-dac",
-                "RLX_PARLER_DAC_DIR",
-                &["config.json", "model.safetensors"],
-            )
-        }
-        "miotts" => {
-            ensure_repo_snapshot(
-                "Aratako/MioTTS-0.6B",
-                "models/miotts",
-                "RLX_MIOTTS_DIR",
-                &["model.safetensors"],
-            )?;
-            ensure_repo_snapshot(
-                "Aratako/MioCodec-25Hz-24kHz",
-                "models/miocodec",
-                "RLX_MIOCODEC_DIR",
-                &[],
-            )
-        }
-        "miratts" => ensure_repo_snapshot(
-            "YatharthS/MiraTTS",
-            "models/miratts",
-            "RLX_MIRATTS_DIR",
-            &["tokenizer.json"],
-        ),
-        // melotts / inflect / tiny-tts: local exported bundles only.
+        // inflect: a local exported bundle only.
         _ => Ok(()),
     }
 }
@@ -356,21 +177,6 @@ fn ensure_repo_snapshot(repo: &str, models_subdir: &str, env_key: &str, markers:
         );
     }
     set_env(env_key, &snap)
-}
-
-fn ensure_repo_files(
-    repo: &str,
-    models_subdir: &str,
-    env_key: &str,
-    files: &[&str],
-    ready_markers: &[&str],
-) -> Result<()> {
-    let dest = skill_dir().join(models_subdir);
-    if ready(&dest, ready_markers) {
-        return set_env(env_key, &dest);
-    }
-    materialize_files(repo, files, &dest, &format!("{models_subdir}/hf-cache"), None)?;
-    set_env(env_key, &dest)
 }
 
 fn download_repo_snapshot(repo_id: &str, cache_subdir: &str) -> Result<PathBuf> {
@@ -469,14 +275,6 @@ fn ready(dir: &Path, markers: &[&str]) -> bool {
         return dir.is_dir();
     }
     markers.iter().any(|m| dir.join(m).is_file())
-}
-
-fn ready_any_onnx(dir: &Path) -> bool {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    rd.filter_map(|e| e.ok())
-        .any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("onnx")))
 }
 
 fn set_env(key: &str, path: &Path) -> Result<()> {

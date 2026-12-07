@@ -87,10 +87,10 @@ jobs:
   # compilation AND runs lint passes.  Running both wastes a full compile
   # cycle (~3-5 min).  We therefore run clippy only.
   #
-  # `--workspace --exclude skill` covers library crates. Product GPU backends
+  # `--workspace` covers library crates. Product GPU backends
   # are OS umbrellas on skill-daemon (`apple` / `linux` / `windows`); PR CI
   # keeps defaults / cpu leaves so we do not need CUDA toolkits here.
-  # Full Tauri + daemon OS builds run on release tags / Preview Build.
+  # Full product (app + OS umbrella) builds run on release tags / Preview Build.
   #
   # mold (fast linker) is installed to match the release-linux workflow and
   # shave 30-60 s off every link-heavy operation.
@@ -154,7 +154,7 @@ jobs:
       - name: Cache Cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2.9.1
         with:
-          workspaces: ". -> src-tauri/target"
+          workspaces: ". -> target"
           shared-key: linux-ci-x86_64-unknown-linux-gnu-v1
           cache-targets: false
           cache-on-failure: false
@@ -166,7 +166,8 @@ jobs:
       - name: Compiler cache (kache)
         uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
         with:
-          version: v2.0.0
+          # (every step on the same release; 2.0.0 leaked its build markers)
+          version: v2.4.0
           # Own store: clippy emits metadata only, which test builds can't reuse,
           # and each kache prefix must have exactly one writer.
           cache-key-prefix: kache-linux-ci-clippy
@@ -181,7 +182,7 @@ jobs:
       - name: Refresh apt package index
         run: sudo apt-get update -o Acquire::Retries=5
 
-      - name: Cache + install Tauri system deps (incl. mold + clang)
+      - name: Cache + install system deps (incl. mold + clang)
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: >-
@@ -192,7 +193,7 @@ jobs:
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
-          version: tauri-rust-check-v8
+          version: rust-check-v9
 
       - name: Verify system libraries
         run: |
@@ -203,7 +204,7 @@ jobs:
           done
           exit $missing
 
-      # clippy (workspace crates — no Tauri app / espeak link)
+      # clippy (workspace crates; skill-router separately with its CPU backend)
       - name: cargo clippy (workspace crates)
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
@@ -213,27 +214,13 @@ jobs:
           set -euo pipefail
           run_cmd() {
             cargo clippy --locked --target x86_64-unknown-linux-gnu \
-              --workspace --exclude skill --exclude skill-router \
+              --workspace --exclude skill-router \
               -- -D warnings
             cargo clippy --locked --target x86_64-unknown-linux-gnu \
               --no-default-features -p skill-router --features cpu \
               -- -D warnings
           }
           run_cmd
-
-      # clippy (Tauri app crate — needs espeak; GPU LLM lives in skill-daemon)
-      - name: cargo clippy (app)
-        env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
-        shell: bash
-        run: |
-          set -euo pipefail
-          run_cmd() {
-            cargo clippy -p skill --locked --target x86_64-unknown-linux-gnu -- -D warnings
-          }
-          run_cmd
-
 
   rust-check:
     name: Rust — test
@@ -268,7 +255,7 @@ jobs:
       - name: Cache Cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2.9.1
         with:
-          workspaces: ". -> src-tauri/target"
+          workspaces: ". -> target"
           shared-key: linux-ci-x86_64-unknown-linux-gnu-v1
           cache-targets: false
           cache-on-failure: false
@@ -281,7 +268,7 @@ jobs:
       - name: Compiler cache (kache)
         uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
         with:
-          version: v2.0.0
+          version: v2.4.0
           cache-key-prefix: kache-linux-ci
           max-size: 4GiB
           pr-comment: false
@@ -297,7 +284,7 @@ jobs:
       - name: Refresh apt package index
         run: sudo apt-get update -o Acquire::Retries=5
 
-      - name: Cache + install Tauri system deps (incl. mold + clang)
+      - name: Cache + install system deps (incl. mold + clang)
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: >-
@@ -308,7 +295,7 @@ jobs:
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
-          version: tauri-rust-check-v8
+          version: rust-check-v9
 
       - name: Verify system libraries
         run: |
@@ -334,7 +321,7 @@ jobs:
             BASE=""
           fi
 
-          ALL_CRATE_FLAGS="-p skill-eeg -p skill-data -p skill-constants -p skill-tools -p skill-devices -p skill-settings -p skill-history -p skill-health -p skill-router -p skill-llm -p skill-autostart -p skill-tts -p skill-gpu -p skill-headless -p skill-label-index -p skill-skills -p skill-jobs -p skill-commands -p skill-exg -p skill-time"
+          ALL_CRATE_FLAGS="-p skill-eeg -p skill-data -p skill-constants -p skill-tools -p skill-devices -p skill-settings -p skill-history -p skill-health -p skill-router -p skill-llm -p skill-autostart -p skill-tts -p skill-gpu -p skill-headless -p skill-label-index -p skill-skills -p skill-app -p skill-commands -p skill-exg -p skill-time"
 
           if [[ "${{ inputs.run_all_tests }}" == "true" ]]; then
             # Manual dispatch with run_all_tests — test everything
@@ -420,13 +407,17 @@ jobs:
               | sort -u | tr '\n' ' '
           }
           run_cmd() {
-            local flags="$1" int_flags="$2" tests=""
+            local flags="$1" int_flags="$2" tests="" extra=""
             [[ -z "$flags" ]] && return 0
             # shellcheck disable=SC2086  # space-separated -p lists by design
             [[ -n "$int_flags" ]] && tests="$(int_test_args $int_flags)"
+            # skill-llm's engine and 65 of its unit tests (the streaming guard,
+            # memory plan, context limits…) only compile with a backend, which
+            # nothing else selected here may turn on: CPU, the one this runner has.
+            [[ " $flags " == *" -p skill-llm "* ]] && extra="--features skill-llm/llm-rlx-cpu"
             # shellcheck disable=SC2086
             cargo test --locked --target x86_64-unknown-linux-gnu \
-              $flags \
+              $flags $extra \
               --lib $tests
           }
           run_router_cmd() {
@@ -474,7 +465,7 @@ jobs:
 
   # ── Frontend ─────────────────────────────────────────────────────────────────
   frontend-check:
-    name: Frontend — check + i18n + tests
+    name: Scripts — i18n + catalogs + biome
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -504,8 +495,7 @@ jobs:
         run: npm ci || npm ci
 
       # The frontend tier of scripts/check.mjs — the same list `npm test -- frontend`
-      # runs locally: i18n sync/audit/locales, biome, svelte-check + the daemon
-      # guards, a11y, catalog/README/HF-cache sync, vitest.
+      # runs locally: translations, biome, catalog/README/HF-cache sync.
       - name: Frontend checks (scripts/check.mjs frontend)
         id: frontend_checks
         shell: bash
@@ -558,7 +548,7 @@ jobs:
 
       - name: Validate Windows app manifest
         shell: bash
-        run: node scripts/check-windows-manifest.mjs src-tauri/manifest.xml
+        run: node scripts/check-windows-manifest.mjs app/manifest.xml
 
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
       # Required for the espeak-ng static library build (lib.exe).
@@ -573,7 +563,7 @@ jobs:
             Write-Error "mt.exe not found in PATH"
             exit 1
           }
-          & $mt.Source -nologo -manifest src-tauri/manifest.xml -validate_manifest
+          & $mt.Source -nologo -manifest app/manifest.xml -validate_manifest
           if ($LASTEXITCODE -ne 0) {
             Write-Error "mt.exe manifest validation failed"
             exit $LASTEXITCODE
@@ -614,7 +604,7 @@ jobs:
       - name: Cache Cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2.9.1
         with:
-          workspaces: ". -> src-tauri/target"
+          workspaces: ". -> target"
           shared-key: windows-ci-x86_64-pc-windows-msvc-v1
           cache-targets: false
           cache-on-failure: false
@@ -625,7 +615,7 @@ jobs:
       - name: Compiler cache (kache)
         uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
         with:
-          version: v2.0.0
+          version: v2.4.0
           cache-key-prefix: kache-windows-ci
           max-size: 3GiB
           pr-comment: false
@@ -716,8 +706,8 @@ jobs:
 
       # clippy replaces check — clippy performs the same compilation plus lint
       # passes, so running both wastes a full compile cycle.
-      # Only the Tauri UI crate (`skill`) — daemon GPU backends are exercised on
-      # release/`windows` builds, not PR CI (avoids CUDA here).
+      # The app crate without its OS umbrella: daemon GPU backends are exercised
+      # on release/`windows` builds, not PR CI (avoids CUDA here).
       - name: cargo clippy
         shell: bash
         env:
@@ -726,7 +716,7 @@ jobs:
         run: |
           set -euo pipefail
           run_cmd() {
-            cargo clippy -p skill \
+            cargo clippy -p skill-app \
               --target x86_64-pc-windows-msvc \
               -- -D warnings
           }
@@ -757,7 +747,7 @@ jobs:
       - name: Cache Cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2.9.1
         with:
-          workspaces: ". -> src-tauri/target"
+          workspaces: ". -> target"
           shared-key: linux-ci-x86_64-unknown-linux-gnu-v1
           save-if: false
           cache-targets: false
@@ -767,7 +757,7 @@ jobs:
       - name: Compiler cache (kache)
         uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
         with:
-          version: v2.0.0
+          version: v2.4.0
           cache-key-prefix: kache-linux-ci
           max-size: 4GiB
           pr-comment: false
@@ -797,15 +787,28 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/huggingface
-          key: hf-llm-e2e-v1
+          key: hf-llm-e2e-v2
+
+      # llm_e2e runs offline on a model already in the cache: put one there
+      # (the catalog's smallest mainstream model above its 1.5B floor for
+      # tool calls on CPU). Without this the cache stayed empty and the test
+      # ran nothing.
+      - name: Download the test model
+        run: |
+          if ! ls ~/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-4B-GGUF/snapshots/*/Qwen_Qwen3.5-4B-Q4_K_M.gguf >/dev/null 2>&1; then
+            pipx run --spec "huggingface_hub[cli]" hf download bartowski/Qwen_Qwen3.5-4B-GGUF Qwen_Qwen3.5-4B-Q4_K_M.gguf
+          fi
 
       - name: Run LLM E2E test
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+          # Fail, not pass, when the model cache is empty and nothing ran.
+          SKILL_E2E_REQUIRE: "1"
         run: |
+          # (`llm` alone is a marker: llm_e2e only compiles with a backend)
           cargo test -p skill-llm --locked --target x86_64-unknown-linux-gnu \
-            --features llm \
+            --features llm-rlx-cpu \
             --test llm_e2e -- --nocapture 2>&1 | tee llm-e2e-report.txt
           # Propagate the test exit code (tee masks it).
           exit ${PIPESTATUS[0]}
@@ -871,7 +874,7 @@ jobs:
       - name: Cache Cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2.9.1
         with:
-          workspaces: ". -> src-tauri/target"
+          workspaces: ". -> target"
           shared-key: linux-ci-x86_64-unknown-linux-gnu-v1
           save-if: false
           cache-targets: false
@@ -881,7 +884,7 @@ jobs:
       - name: Compiler cache (kache)
         uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
         with:
-          version: v2.0.0
+          version: v2.4.0
           cache-key-prefix: kache-linux-ci
           max-size: 4GiB
           pr-comment: false
@@ -974,7 +977,7 @@ jobs:
       - name: Cache Cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2.9.1
         with:
-          workspaces: ". -> src-tauri/target"
+          workspaces: ". -> target"
           shared-key: linux-ci-x86_64-unknown-linux-gnu-v1
           save-if: false
           cache-targets: false
@@ -986,7 +989,7 @@ jobs:
       - name: Refresh apt package index
         run: sudo apt-get update -o Acquire::Retries=5
 
-      - name: Cache + install Tauri system deps (incl. mold + clang)
+      - name: Cache + install system deps (incl. mold + clang)
         uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: >-
@@ -997,7 +1000,7 @@ jobs:
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
-          version: tauri-rust-check-v8
+          version: rust-check-v9
 
       - name: Verify system libraries
         run: |
@@ -1020,7 +1023,6 @@ jobs:
             --workspace \
             --exclude iroh_test_client \
             --exclude iroh-example-client \
-            --exclude skill \
             --no-default-features \
             --features llm-rlx-cpu,skill-router/cpu,skill-daemon/cpu-only \
             --lcov \
@@ -1030,7 +1032,6 @@ jobs:
             --workspace \
             --exclude iroh_test_client \
             --exclude iroh-example-client \
-            --exclude skill \
             --no-default-features \
             --features llm-rlx-cpu,skill-router/cpu,skill-daemon/cpu-only \
             --summary-only \

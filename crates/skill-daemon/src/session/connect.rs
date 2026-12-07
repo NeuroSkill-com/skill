@@ -69,10 +69,17 @@ pub fn spawn_device_session(state: AppState, target: String) -> Option<SessionHa
 
         match connect_device(&state2, &target).await {
             Ok(adapter) => {
+                if let Ok(mut rc) = state2.reconnect.lock() {
+                    rc.clear_failures();
+                }
                 let adapter = with_companions(&state2, &target, adapter);
                 run_adapter_session(state2.clone(), cancel_rx, adapter).await;
             }
             Err(e) => {
+                // `{e:#}` keeps the whole anyhow chain. Plain `{e}` printed
+                // only the outermost context ("Muse connect"), which hid the
+                // Bluetooth backend's actual reason (issue #112).
+                let e = format!("{e:#}");
                 // A failed attempt while auto-reconnect still has budget left
                 // is expected, not exceptional: a BLE headband that is asleep,
                 // out of range, or still tearing down its previous link simply
@@ -84,7 +91,12 @@ pub fn spawn_device_session(state: AppState, target: String) -> Option<SessionHa
                     .reconnect
                     .lock()
                     .ok()
-                    .map(|rc| rc.pending && rc.attempt < skill_daemon_state::reconnect_state::MAX_RETRY_ATTEMPTS)
+                    .map(|mut rc| {
+                        rc.record_failure(&e);
+                        rc.pending
+                            && rc.attempt < skill_daemon_state::reconnect_state::MAX_RETRY_ATTEMPTS
+                            && !rc.failing_identically()
+                    })
                     .unwrap_or(false);
                 if retrying {
                     warn!(%e, %target, "device connect failed — will retry");
@@ -108,7 +120,7 @@ pub fn spawn_device_session(state: AppState, target: String) -> Option<SessionHa
                 if still_current {
                     if let Ok(mut s) = state2.status.lock() {
                         s.state = "disconnected".into();
-                        s.device_error = Some(e.to_string());
+                        s.device_error = Some(e);
                     }
                 }
             }
@@ -388,7 +400,14 @@ pub(super) fn with_companions(
     adapter: Box<dyn DeviceAdapter>,
 ) -> Box<dyn DeviceAdapter> {
     let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
-    let wanted = skill_settings::load_settings(&skill_dir).companion_devices;
+    let settings = skill_settings::load_settings(&skill_dir);
+    let mut wanted = settings.companion_devices.clone();
+    // A paired EmotiBit goes with any other device's session.
+    // (one not connected automatically, when asked to)
+    for (name, automatic) in crate::auto_connect::companions_of(&settings, target) {
+        super::companion::choose_by_default(&name, automatic);
+        wanted.push(name);
+    }
     let companions = companion_targets(&wanted, target);
     if companions.is_empty() {
         return adapter;
@@ -398,6 +417,7 @@ pub(super) fn with_companions(
         .into_iter()
         .map(|companion| {
             let label = infer_kind_from_target(&companion).to_string();
+            let name = companion.clone();
             let state = state.clone();
             let connect: super::companion::Connector = Box::new(move || {
                 let (state, companion) = (state.clone(), companion.clone());
@@ -406,7 +426,7 @@ pub(super) fn with_companions(
                 // could not be paired by name anyway.)
                 Box::pin(async move { connect_device_inner(&state, &companion, &companion.to_lowercase()).await })
             });
-            (label, connect)
+            (label, name, connect)
         })
         .collect();
     Box::new(super::companion::WithCompanions::new(adapter, connectors))

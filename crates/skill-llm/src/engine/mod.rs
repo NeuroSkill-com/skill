@@ -20,6 +20,9 @@
 
 #[allow(unused_macros)]
 macro_rules! llm_info  { ($app:expr, $buf:expr, $file:expr, $($t:tt)*) => { $crate::engine::logging::push_log_inner($app, $buf, $file, "info",  &format!($($t)*)) } }
+/// `llm_info!` for lifecycle lines: printed even with LLM logging off.
+#[allow(unused_macros)]
+macro_rules! llm_milestone { ($app:expr, $buf:expr, $file:expr, $($t:tt)*) => { $crate::engine::logging::push_log_always($app, $buf, $file, &format!($($t)*)) } }
 #[allow(unused_macros)]
 macro_rules! llm_warn  { ($app:expr, $buf:expr, $file:expr, $($t:tt)*) => { $crate::engine::logging::push_log_inner($app, $buf, $file, "warn",  &format!($($t)*)) } }
 #[allow(unused_macros)]
@@ -56,4 +59,4 @@ pub use images::extract_images_from_messages;
 
 pub use tool_orchestration::{run_chat_with_builtin_tools, AfterToolCallFn, BeforeToolCallFn, ToolEvent};
 
-pub use init::init;
+pub use init::{init, try_init};

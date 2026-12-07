@@ -2,7 +2,7 @@
 // Copyright (C) 2026 NeuroSkill.com
 //! `skill-data` — pure data, storage, and utility modules for NeuroSkill.
 //!
-//! This crate contains modules with zero tauri/AppState coupling:
+//! This crate contains modules with zero AppState coupling:
 //!
 //! - **active_window** — `ActiveWindowInfo` data type
 //! - **activity_store** — SQLite activity persistence (windows, input buckets)

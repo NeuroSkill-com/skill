@@ -24,8 +24,7 @@ const DIRS = [
   // Svelte / Vite build cache
   ".svelte-kit",
   "build",
-  // Sidecar binaries (re-built or downloaded by tauri build / setup scripts)
-  "src-tauri/binaries",
+  // Sidecar binaries (re-built or downloaded by setup scripts)
 ];
 
 function dirSize(dir) {

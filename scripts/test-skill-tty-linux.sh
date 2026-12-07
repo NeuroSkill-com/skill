@@ -10,7 +10,7 @@
 #     can't be polluted from inside the container.
 #   • CARGO_TARGET_DIR is redirected to /tmp/cargo-target (tmpfs) so the
 #     ~10 GB of Linux build artifacts disappear when the container exits
-#     instead of accumulating in src-tauri/target/.
+#     instead of accumulating in target/.
 #   • Cargo registry/git are cached in named volumes so repeat runs reuse
 #     downloads without consuming new layer space each time.
 #

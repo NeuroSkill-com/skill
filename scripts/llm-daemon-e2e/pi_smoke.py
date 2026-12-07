@@ -3,7 +3,7 @@
 
 Run inside a Pi-sized arm64 container by scripts/test-raspberry-pi-docker.sh
 (or on a real Pi with SKILL_ROOT pointing at a tree whose
-src-tauri/target/release/skill-daemon is the installed binary).
+target/release/skill-daemon is the installed binary).
 
 Checks what a Pi user would hit first:
   * `auto` lands on the CPU (the Pi policy in skill-accel), not wgpu

@@ -32,8 +32,10 @@ pub fn weights_file(variant: &str) -> &'static str {
 }
 
 fn resolve_hf_file(repo: &str, filename: &str) -> Result<PathBuf> {
-    use hf_hub::api::sync::Api;
-    let api = Api::new().context("HuggingFace Hub API init failed")?;
+    // (`from_env`: `Api::new()` ignores HF_HOME)
+    let api = hf_hub::api::sync::ApiBuilder::from_env()
+        .build()
+        .context("HuggingFace Hub API init failed")?;
     let repo_handle = api.model(repo.to_string());
     let path = repo_handle
         .get(filename)

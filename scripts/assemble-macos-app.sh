@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ── Assemble macOS .app bundle from a pre-built release binary ─────────────
+# ── Assemble the macOS .app bundle from a pre-built release binary ─────────
 #
 # Usage:
 #   bash scripts/assemble-macos-app.sh [target-triple]
@@ -8,28 +8,35 @@
 #
 # Aliases like mac-neo resolve to aarch64-apple-darwin and set
 # SKILL_MAC_PROFILE=neo for MacBook Neo (A-series) tuning.
+#
+# The app is one binary (skill-app: the threers UI with the daemon inside).
+# Its name, bundle id and resources come from app/app.json. A prebuilt
+# WidgetKit extension is embedded (SKIP_WIDGETS=1 leaves it out); its taps
+# open neuroskill:// links, which the app takes as Apple Events.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-TAURI_DIR="$ROOT/src-tauri"
+APP_SRC="$ROOT/app"
+SKIP_WIDGETS="${SKIP_WIDGETS:-0}"
 
 # shellcheck source=lib/resolve-target-triple.sh
 source "$SCRIPT_DIR/lib/resolve-target-triple.sh"
 RAW_TARGET="${1:-aarch64-apple-darwin}"
 apply_target_profile_env "$RAW_TARGET"
 TARGET="$(resolve_target_triple "$RAW_TARGET")"
-BINARY="$TAURI_DIR/target/$TARGET/release/skill"
+TARGET_DIR="$ROOT/target/$TARGET/release"
+BINARY="$TARGET_DIR/skill-app"
 
 if [[ ! -f "$BINARY" ]]; then
   echo "ERROR: release binary not found at $BINARY"
-  echo "Run first:  cargo tauri build --target $TARGET --no-sign --no-bundle"
+  echo "Run first:  node scripts/compile-product.mjs --target $TARGET --release"
   exit 1
 fi
 
-# ── Read config from tauri.conf.json ──────────────────────────────────────
-CONF="$TAURI_DIR/tauri.conf.json"
+# ── Read config from app/app.json ─────────────────────────────────────────
+CONF="$APP_SRC/app.json"
 PRODUCT_NAME=$(python3 -c "import json; print(json.load(open('$CONF'))['productName'])")
 BUNDLE_ID=$(python3 -c "import json; print(json.load(open('$CONF'))['identifier'])")
 VERSION="$(head -n1 "$ROOT/VERSION" | tr -d '[:space:]')"
@@ -37,7 +44,7 @@ VERSION="$(head -n1 "$ROOT/VERSION" | tr -d '[:space:]')"
 echo "→ Assembling $PRODUCT_NAME.app (v$VERSION) for $TARGET"
 
 # ── Create .app structure ─────────────────────────────────────────────────
-BUNDLE_DIR="$TAURI_DIR/target/$TARGET/release/bundle/macos"
+BUNDLE_DIR="$TARGET_DIR/bundle/macos"
 APP_DIR="$BUNDLE_DIR/$PRODUCT_NAME.app"
 CONTENTS="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
@@ -51,99 +58,15 @@ cp "$BINARY" "$MACOS_DIR/$PRODUCT_NAME"
 chmod +x "$MACOS_DIR/$PRODUCT_NAME"
 echo "  ✓ binary"
 
-# ── Copy daemon sidecar ────────────────────────────────────────────────────
-# Keep the daemon next to the app executable so ensure_daemon_running() can
-# spawn it in production bundles.
-DAEMON_SRC="$TAURI_DIR/target/$TARGET/release/skill-daemon"
-if [[ -f "$DAEMON_SRC" ]]; then
-  # Wrap the daemon in a minimal .app bundle so it gets its own icon
-  # in Activity Monitor, Force Quit, etc.
-  DAEMON_APP="$MACOS_DIR/skill-daemon.app"
-  DAEMON_CONTENTS="$DAEMON_APP/Contents"
-  DAEMON_MACOS="$DAEMON_CONTENTS/MacOS"
-  DAEMON_RES="$DAEMON_CONTENTS/Resources"
-  mkdir -p "$DAEMON_MACOS" "$DAEMON_RES"
-
-  cp "$DAEMON_SRC" "$DAEMON_MACOS/skill-daemon"
-  chmod +x "$DAEMON_MACOS/skill-daemon"
-
-  # Copy Frameworks (dylibs that daemon links via @executable_path/../Frameworks/)
-  DAEMON_FRAMEWORKS_SRC="$TAURI_DIR/target/$TARGET/release/Frameworks"
-  if [[ -d "$DAEMON_FRAMEWORKS_SRC" ]]; then
-    DAEMON_FRAMEWORKS="$DAEMON_CONTENTS/Frameworks"
-    mkdir -p "$DAEMON_FRAMEWORKS"
-    cp "$DAEMON_FRAMEWORKS_SRC"/*.dylib "$DAEMON_FRAMEWORKS/" 2>/dev/null || true
-    echo "  ✓ daemon Frameworks ($(ls "$DAEMON_FRAMEWORKS" | wc -l | tr -d ' ') dylibs)"
-  fi
-
-  # Copy icon
-  if [[ -f "$TAURI_DIR/icons/icon.icns" ]]; then
-    cp "$TAURI_DIR/icons/icon.icns" "$DAEMON_RES/icon.icns"
-  fi
-
-  # Write Info.plist for daemon .app bundle
-  cat > "$DAEMON_CONTENTS/Info.plist" << DPLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleExecutable</key>
-  <string>skill-daemon</string>
-  <key>CFBundleIdentifier</key>
-  <string>com.neuroskill.skill-daemon</string>
-  <key>CFBundleName</key>
-  <string>Skill Daemon</string>
-  <key>CFBundleDisplayName</key>
-  <string>Skill Daemon</string>
-  <key>CFBundleVersion</key>
-  <string>$VERSION</string>
-  <key>CFBundleShortVersionString</key>
-  <string>$VERSION</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleIconFile</key>
-  <string>icon</string>
-  <!-- ── Bluetooth ─────────────────────────────────────────────────────────
-       The daemon is the process that actually opens CoreBluetooth (it owns
-       the BLE scanner and every device connection), so the usage string has
-       to be on ITS bundle, not just the outer app's.
-
-       When Tauri spawns the daemon as a child, TCC attributes the request to
-       the responsible parent and the outer app's key covers it.  Under
-       launchd (RunAtLoad, resources/com.neuroskill.skill-daemon.plist) the
-       daemon IS the responsible process, and a process with no usage string
-       is denied Bluetooth and never prompted — it just sees no adapter.
-
-       btleplug reported that as an empty scan, indistinguishable from "no
-       devices nearby".  webbluetooth reports it as `Availability::Unauthorized`
-       and the scanner logs it, so the key being absent is now visible rather
-       than silent — which is why it is being fixed here. -->
-  <key>NSBluetoothAlwaysUsageDescription</key>
-  <string>Skill connects to your EEG headset over Bluetooth Low Energy to stream brainwave data.</string>
-  <key>LSBackgroundOnly</key>
-  <true/>
-  <key>LSUIElement</key>
-  <true/>
-</dict>
-</plist>
-DPLIST
-
-  echo "  ✓ skill-daemon.app"
-else
-  echo "ERROR: missing daemon sidecar: $DAEMON_SRC" >&2
-  echo "The daemon must be built before assembling the .app bundle." >&2
-  exit 1
-fi
-
 # ── Copy skill-tty sidecar ────────────────────────────────────────────────
 # skill-tty is the PTY proxy that wraps the user's shell for terminal-session
 # recording. Splitting it into its own binary (and its own .app wrapper) means
-# blanket process-name kills against `skill-daemon` (Tauri sidecar reload,
+# blanket process-name kills against `skill-daemon` (daemon restarts,
 # kill-old-daemon-on-upgrade) no longer terminate active recorded shells.
 # It needs its own .app for parity with skill-daemon: independent CFBundleIdentifier
 # (so TCC permissions are tracked separately), Info.plist with LSUIElement so
 # Activity Monitor / Force Quit can identify it, and code signing.
-TTY_SRC="$TAURI_DIR/target/$TARGET/release/skill-tty"
+TTY_SRC="$TARGET_DIR/skill-tty"
 TTY_APP=""
 if [[ -f "$TTY_SRC" ]]; then
   TTY_APP="$MACOS_DIR/skill-tty.app"
@@ -158,8 +81,8 @@ if [[ -f "$TTY_SRC" ]]; then
   # skill-tty has no heavy dylib deps (libc / dirs / skill-time / zstd are all
   # statically linked or system frameworks), so we don't need a Frameworks dir.
 
-  if [[ -f "$TAURI_DIR/icons/icon.icns" ]]; then
-    cp "$TAURI_DIR/icons/icon.icns" "$TTY_RES/icon.icns"
+  if [[ -f "$APP_SRC/icons/icon.icns" ]]; then
+    cp "$APP_SRC/icons/icon.icns" "$TTY_RES/icon.icns"
   fi
 
   cat > "$TTY_CONTENTS/Info.plist" << TTYPLIST
@@ -200,7 +123,7 @@ fi
 
 # ── Info.plist ────────────────────────────────────────────────────────────
 # Start from the project's custom Info.plist and inject required CFBundle keys
-CUSTOM_PLIST="$TAURI_DIR/Info.plist"
+CUSTOM_PLIST="$APP_SRC/Info.plist"
 DEST_PLIST="$CONTENTS/Info.plist"
 
 if [[ -f "$CUSTOM_PLIST" ]]; then
@@ -256,24 +179,24 @@ PYEOF
 echo "  ✓ Info.plist"
 
 # ── Icon ──────────────────────────────────────────────────────────────────
-ICNS="$TAURI_DIR/icons/icon.icns"
+ICNS="$APP_SRC/icons/icon.icns"
 if [[ -f "$ICNS" ]]; then
   cp "$ICNS" "$RES_DIR/icon.icns"
   echo "  ✓ icon.icns"
 fi
 
 # ── Resources (espeak-ng-data, neutts-samples, etc.) ──────────────────────
-# Parse resources from tauri.conf.json
+# The resources app/app.json lists
 python3 << PYEOF
 import json, os, subprocess, sys
 
 conf = json.load(open("$CONF"))
-resources = conf.get("bundle", {}).get("resources", {})
-tauri_dir = "$TAURI_DIR"
+resources = conf.get("resources", {})
+src_dir = "$APP_SRC"
 res_dir = "$RES_DIR"
 
 for src_rel, dst_rel in resources.items():
-    src = os.path.join(tauri_dir, src_rel)
+    src = os.path.join(src_dir, src_rel)
     dst = os.path.join(res_dir, dst_rel)
     if os.path.exists(src):
         os.makedirs(os.path.dirname(dst) if "/" in dst_rel else dst, exist_ok=True)
@@ -285,32 +208,6 @@ for src_rel, dst_rel in resources.items():
     else:
         print(f"  ⚠ missing: {src_rel}", file=sys.stderr)
 PYEOF
-
-# ── SvelteKit frontend ───────────────────────────────────────────────────
-# Tauri embeds the frontend into the binary via custom-protocol for dev,
-# but release bundles need the built frontend copied into Resources/app.
-# Set FRONTEND_BUILD_DIR to the SvelteKit build output (e.g. "build").
-FRONTEND_DIR="${FRONTEND_BUILD_DIR:-}"
-if [[ -n "$FRONTEND_DIR" && -d "$FRONTEND_DIR" ]]; then
-  if [[ ! -f "$FRONTEND_DIR/index.html" ]]; then
-    echo "ERROR: FRONTEND_BUILD_DIR=$FRONTEND_DIR exists but has no index.html" >&2
-    exit 1
-  fi
-  rm -rf "$RES_DIR/app"
-  ditto "$FRONTEND_DIR" "$RES_DIR/app"
-  # Validate
-  if [[ ! -f "$RES_DIR/app/index.html" ]]; then
-    echo "ERROR: Frontend assets were not copied into app bundle." >&2
-    exit 1
-  fi
-  JS_COUNT="$(find "$RES_DIR/app/_app/immutable" -type f -name "*.js" 2>/dev/null | wc -l | tr -d ' ')"
-  CSS_COUNT="$(find "$RES_DIR/app/_app/immutable" -type f -name "*.css" 2>/dev/null | wc -l | tr -d ' ')"
-  if [[ "$JS_COUNT" -eq 0 || "$CSS_COUNT" -eq 0 ]]; then
-    echo "ERROR: Frontend assets look incomplete (js=$JS_COUNT css=$CSS_COUNT)" >&2
-    exit 1
-  fi
-  echo "  ✓ frontend ($JS_COUNT js, $CSS_COUNT css)"
-fi
 
 # ── WidgetKit extension (optional) ────────────────────────────────────────
 # Set SKIP_WIDGETS=1 to omit embed + signing (CI default while notarization
@@ -350,7 +247,7 @@ fi
 # skill-tty inherits the same identity but doesn't need special entitlements,
 # we just want a valid signature so notarization passes).
 SIGN_ID="${APPLE_SIGNING_IDENTITY:--}"
-ENTITLEMENTS="$TAURI_DIR/entitlements.plist"
+ENTITLEMENTS="$APP_SRC/entitlements.plist"
 
 inner_sign_args=(--force --sign "$SIGN_ID" --options runtime --timestamp)
 if [[ -f "$ENTITLEMENTS" ]]; then
@@ -362,10 +259,6 @@ if [[ "$SIGN_ID" == "-" ]]; then
   inner_sign_args=(--force --sign "-")
 fi
 
-if [[ -d "$DAEMON_APP" ]]; then
-  codesign "${inner_sign_args[@]}" "$DAEMON_APP"
-  echo "  ✓ codesigned skill-daemon.app"
-fi
 if [[ -d "$TTY_APP" ]]; then
   codesign "${inner_sign_args[@]}" "$TTY_APP"
   echo "  ✓ codesigned skill-tty.app"

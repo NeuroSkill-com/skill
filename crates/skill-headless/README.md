@@ -149,4 +149,4 @@ let browser = Browser::launch(BrowserConfig {
 
 For full CDP fidelity, consider `headless_chrome` or `chromiumoxide` instead.
 This crate is ideal when you want to reuse the system webview already
-available in Tauri apps without shipping Chromium.
+available in webview apps without shipping Chromium.

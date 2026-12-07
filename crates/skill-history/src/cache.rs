@@ -2,6 +2,7 @@
 // Copyright (C) 2026 NeuroSkill.com
 //! Disk cache for session metrics — avoids recomputing from CSV on every load.
 
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -75,14 +76,14 @@ pub fn downsample_timeseries(ts: &mut Vec<EpochRow>, max: usize) {
 
 /// Batch-load metrics for multiple sessions.
 pub fn get_day_metrics_batch(csv_paths: &[String], max_ts_points: usize) -> HashMap<String, CsvMetricsResult> {
-    let mut out = HashMap::with_capacity(csv_paths.len());
-    for path in csv_paths {
-        if let Some(mut result) = load_csv_metrics_cached(Path::new(path)) {
+    csv_paths
+        .par_iter()
+        .filter_map(|path| {
+            let mut result = load_csv_metrics_cached(Path::new(path))?;
             downsample_timeseries(&mut result.timeseries, max_ts_points);
-            out.insert(path.clone(), result);
-        }
-    }
-    out
+            Some((path.clone(), result))
+        })
+        .collect()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -93,7 +94,7 @@ pub fn get_day_metrics_batch(csv_paths: &[String], max_ts_points: usize) -> Hash
 /// the given UTC timestamp range.  Adds ±1 day of padding to account for
 /// timezone differences between the directory name (UTC midnight) and the
 /// user's local calendar day.
-fn dirs_for_range(skill_dir: &Path, start_utc: u64, end_utc: u64) -> Vec<std::path::PathBuf> {
+pub(crate) fn dirs_for_range(skill_dir: &Path, start_utc: u64, end_utc: u64) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(skill_dir) else {
         return Vec::new();
     };
@@ -146,9 +147,11 @@ struct MetricsBlob {
     rel_beta: f64,
     #[serde(default, deserialize_with = "null_as_zero")]
     rel_gamma: f64,
-    #[serde(default, deserialize_with = "null_as_zero")]
+    // (`relaxation` as recordings write it, `relaxation_score` as backfilled ones have it)
+    #[serde(default, alias = "relaxation", deserialize_with = "null_as_zero")]
     relaxation_score: f64,
-    #[serde(default, deserialize_with = "null_as_zero")]
+    // (`engagement` as recordings write it, `engagement_score` as backfilled ones have it)
+    #[serde(default, alias = "engagement", deserialize_with = "null_as_zero")]
     engagement_score: f64,
     #[serde(default, deserialize_with = "null_as_zero")]
     faa: f64,
@@ -212,7 +215,7 @@ struct MetricsBlob {
     respiratory_rate: f64,
     #[serde(default, deserialize_with = "null_as_zero")]
     spo2_estimate: f64,
-    #[serde(default, deserialize_with = "null_as_zero")]
+    #[serde(default, alias = "perfusion_index", deserialize_with = "null_as_zero")]
     perfusion_idx: f64,
     #[serde(default, deserialize_with = "null_as_zero")]
     stress_index: f64,
@@ -2178,6 +2181,25 @@ mod tests {
     }
 
     // ── metrics_from_epoch equivalence tests ────────────────────────────
+
+    /// The names a recording writes (`EpochMetrics`'s own).
+    #[test]
+    fn scores_are_read_under_the_names_recordings_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&sample_metrics_json(0.3, 0.2, 0.25, 0.15)).unwrap();
+        let o = v.as_object_mut().unwrap();
+        for k in ["relaxation_score", "engagement_score"] {
+            o.remove(k);
+        }
+        o.insert("relaxation".into(), 71.0.into());
+        o.insert("engagement".into(), 32.0.into());
+        let json = v.to_string();
+        create_fixture_db(dir.path(), "20231114", &[(1_700_000_000_000, json.as_str())]);
+        let rows = get_session_timeseries(dir.path(), 1_700_000_000, 1_700_000_050);
+        assert_eq!((rows[0].relaxation, rows[0].engagement), (71.0, 32.0));
+        let m = get_session_metrics(dir.path(), 1_700_000_000, 1_700_000_050);
+        assert_eq!((m.relaxation, m.engagement), (71.0, 32.0));
+    }
 
     #[test]
     fn timeseries_returns_nonzero_engagement_from_metrics_json() {

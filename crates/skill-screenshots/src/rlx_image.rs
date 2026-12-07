@@ -34,7 +34,8 @@ impl RlxImageEmbedder {
     }
 
     fn load_on(device: rlx::Device) -> Result<Self> {
-        let repo = hf_hub::api::sync::ApiBuilder::new()
+        // (`from_env`: `new` ignores HF_HOME)
+        let repo = hf_hub::api::sync::ApiBuilder::from_env()
             .with_progress(true)
             .build()?
             .model("nomic-ai/nomic-embed-vision-v1.5".to_string());

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Calibration profile CRUD routes (daemon-authoritative).
 //!
-//! Profiles are stored in settings.json (matching the existing Tauri model)
-//! and served via REST so the Tauri client can be a thin proxy.
+//! Profiles are stored in settings.json (the settings model the app has always used)
+//! and served via REST so the app can be a thin client.
 
 use axum::{extract::State, Json};
 use serde::Deserialize;
@@ -41,9 +41,12 @@ pub(crate) async fn set_active_profile(
     Json(serde_json::json!({"ok": true}))
 }
 
+// Both take the profile bare or as `{ "profile": {...} }` (what the web tab
+// sends): read as a bare profile with serde's defaults, the wrapper made
+// "create" add a copy of the default profile and "update" match no id.
 pub(crate) async fn create_profile(
     State(state): State<AppState>,
-    Json(mut profile): Json<CalibrationProfile>,
+    super::settings_handlers::ConfigBody(mut profile): super::settings_handlers::ConfigBody<CalibrationProfile>,
 ) -> Json<CalibrationProfile> {
     profile.id = new_profile_id();
     profile.last_calibration_utc = None;
@@ -59,7 +62,7 @@ pub(crate) async fn create_profile(
 
 pub(crate) async fn update_profile(
     State(state): State<AppState>,
-    Json(profile): Json<CalibrationProfile>,
+    super::settings_handlers::ConfigBody(profile): super::settings_handlers::ConfigBody<CalibrationProfile>,
 ) -> Json<serde_json::Value> {
     let found = modify_settings_blocking(&state, move |s| -> bool {
         if let Some(entry) = s.calibration_profiles.iter_mut().find(|p| p.id == profile.id) {
@@ -84,7 +87,7 @@ pub(crate) struct DeleteProfileRequest {
 }
 
 /// Returns the profile ID to auto-start calibration for, if any.
-/// Called once by Tauri at startup to check if the active profile has auto_start enabled.
+/// Called once by the app at startup to check if the active profile has auto_start enabled.
 pub(crate) async fn auto_start_pending(State(state): State<AppState>) -> Json<serde_json::Value> {
     let settings = load_user_settings(&state);
     let active_id = &settings.active_calibration_id;
@@ -199,6 +202,56 @@ mod tests {
     use axum::extract::State;
     use tempfile::TempDir;
 
+    /// Through the router, as the web tab sends them: `{ profile }` creates
+    /// the profile it names (it used to add a copy of the default) and
+    /// updates the one with its id (it used to match none).
+    #[tokio::test]
+    async fn wrapped_profiles_create_and_update_what_they_say() {
+        use tower::ServiceExt;
+        let td = TempDir::new().unwrap();
+        let state = AppState::new_for_tests("t".into(), td.path().to_path_buf());
+        let app = crate::routes::settings::router().with_state(state.clone());
+        let post = |path: &str, body: serde_json::Value| {
+            axum::http::Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap()
+        };
+        let profile = serde_json::json!({
+            "id": "", "name": "Focus drill", "actions": [{ "label": "Think", "duration_secs": 20 }],
+            "break_duration_secs": 3, "loop_count": 2, "auto_start": false, "last_calibration_utc": null
+        });
+        let r = app
+            .clone()
+            .oneshot(post("/calibration/profiles", serde_json::json!({ "profile": profile })))
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        let mut created: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(created["name"], "Focus drill");
+        assert_eq!(created["actions"][0]["label"], "Think");
+
+        created["name"] = "Focus drill, renamed".into();
+        let r = app
+            .clone()
+            .oneshot(post(
+                "/calibration/profiles/update",
+                serde_json::json!({ "profile": created }),
+            ))
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["ok"], true, "{v}");
+        let Json(all) = list_profiles(State(state)).await;
+        assert!(serde_json::to_value(&all)
+            .unwrap()
+            .to_string()
+            .contains("Focus drill, renamed"));
+    }
+
     fn mk_state() -> (TempDir, AppState) {
         let td = TempDir::new().unwrap();
         // Write default settings. calibration_profiles is left at its
@@ -252,7 +305,12 @@ mod tests {
             name: "Test".into(),
             ..CalibrationProfile::default()
         };
-        let created = create_profile(State(state.clone()), Json(profile)).await.0;
+        let created = create_profile(
+            State(state.clone()),
+            crate::routes::settings_handlers::ConfigBody(profile),
+        )
+        .await
+        .0;
         assert!(!created.id.is_empty());
 
         // Now there are 2 profiles (default + created), so we can delete.

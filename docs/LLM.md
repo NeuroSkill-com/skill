@@ -4,11 +4,10 @@
 
 The LLM engine is a **local inference server** owned by **`skill-daemon`**, built on the
 **RLX** runtime (`llm-rlx`). The UI is a thin client: it talks to the daemon over
-localhost HTTP/WS (via `daemonInvoke` / typed clients in `src/lib/daemon/`), not
-via Tauri business-logic commands.
+localhost HTTP/WS (the app's daemon client, `crates/skill-app/src/daemon.rs`).
 
 ```
-Frontend (SvelteKit)
+App UI (skill-app)
   └─ daemon HTTP / WS  ⇄  skill-daemon
                               ├─ skill-llm actor (owns model + sampling)
                               ├─ OpenAI-compatible /v1/chat/completions (in-process)
@@ -27,10 +26,9 @@ persist chat history. Product builds enable one OS umbrella
 | `crates/skill-llm/` | Catalog, downloads, chat store, RLX engine, OpenAI-ish handlers |
 | `crates/skill-daemon/src/routes/settings_llm*.rs` | Daemon HTTP surface for LLM config / runtime / chat |
 | `crates/skill-tools/` | Tool defs, parsing, execution + safety hooks |
-| `src-tauri/llm_catalog.json` | **Canonical model list** — add models here; no Rust changes needed |
-| `src-tauri/hf_downloads_cache.json` | Hub download counts (offline sort) — refresh with `npm run sync:hf:downloads` |
-| `src-tauri/src/llm/` | Thin shell adapters only (no domain ownership) |
-| `src/lib/daemon/` | Frontend HTTP clients (`invoke-proxy.ts` transitional; prefer typed modules) |
+| `catalogs/llm_catalog.json` | **Canonical model list** — add models here; no Rust changes needed |
+| `catalogs/hf_downloads_cache.json` | Hub download counts (offline sort) — refresh with `npm run sync:hf:downloads` |
+| `crates/skill-app/src/pages/settings/llm.rs` | Settings → LLM (the UI over those routes) |
 
 ## Feature Flags
 
@@ -148,7 +146,7 @@ It is a **local, offline** scan (see [Data & Network Egress](#data--network-egre
 
 ## Available Model Families
 
-From `src-tauri/llm_catalog.json` (see also `docs/AI.md`):
+From `catalogs/llm_catalog.json` (see also `docs/AI.md`):
 
 - **Qwen3.5** — 4B, 9B, 27B, 35B-A3B (MoE) + distilled/fine-tuned variants
 - **Qwen3 VL 30B** — vision-language model
@@ -168,7 +166,7 @@ snapshot and the engine opens the directory.
 ### Popularity sort (Hub downloads)
 
 The Settings → LLM family picker sorts families by **HuggingFace Hub downloads
-(descending)** using the committed cache at `src-tauri/hf_downloads_cache.json`.
+(descending)** using the committed cache at `catalogs/hf_downloads_cache.json`.
 Refresh locally or on CI:
 
 ```bash

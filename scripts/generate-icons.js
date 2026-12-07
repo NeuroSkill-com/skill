@@ -6,10 +6,10 @@
 // it under the terms of the GNU General Public License as published by
 // the Free Software Foundation, version 3 only.
 /**
- * generate-icons.js — Generate all Tauri app icons from a single source image.
+ * generate-icons.js — Generate all app icons from a single source image.
  *
  * Takes any SVG, PNG, or JPEG source image and produces every icon file needed
- * by the Tauri build: PNGs at all required sizes, .ico (Windows), .icns (macOS),
+ * by the app's packaging: PNGs at all required sizes, .ico (Windows), .icns (macOS),
  * and tray icons.
  *
  * Usage:
@@ -24,7 +24,7 @@
  *   - ImageMagick   (PNG/JPEG sources) — brew install imagemagick / apk add imagemagick / apt install imagemagick
  *     ImageMagick 6 (`convert`) and ImageMagick 7 (`magick`) are both supported.
  *
- * Output directory: src-tauri/icons/
+ * Output directory: app/icons/
  *   ├── 32x32.png
  *   ├── 128x128.png
  *   ├── 128x128@2x.png      (256px)
@@ -57,8 +57,7 @@ const __dirname = path.dirname(__filename);
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-const ICONS_DIR = path.join(__dirname, "src-tauri", "icons");
-const STATIC_DIR = path.join(__dirname, "static");
+const ICONS_DIR = path.join(__dirname, "..", "app", "icons");
 
 const PNG_TARGETS = [
   { file: "32x32.png", size: 32 },
@@ -79,7 +78,7 @@ const PNG_TARGETS = [
 
 // Tray icons are NOT generated here — they are status-specific (different colors
 // per Muse connection state: green=connected, gray=disconnected, yellow=scanning,
-// red-slash=bt_off). They live in src-tauri/icons/tray-*.png and are hand-crafted
+// red-slash=bt_off). They live in app/icons/tray-*.png and are hand-crafted
 // SVGs rasterized to 32×32. Edit them manually if the design changes.
 const TRAY_ICONS = [];
 const TRAY_SIZE = 32;
@@ -276,11 +275,6 @@ function main() {
       return p;
     });
     buildIcns(icnsPngs, path.join(ICONS_DIR, "icon.icns"));
-
-    // 5. Sync static/icon.png used by the web frontend (e.g. the About window)
-    const tauriIcon = path.join(ICONS_DIR, "icon.png");
-    const staticIcon = path.join(STATIC_DIR, "icon.png");
-    fs.copyFileSync(tauriIcon, staticIcon);
   } finally {
     // Clean up temp files
     for (const f of tmpFiles) {

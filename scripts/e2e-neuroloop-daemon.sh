@@ -117,6 +117,8 @@ if [[ "$DO_BUILD" -eq 0 ]]; then
   DAEMON_ARGS+=(--no-build)
 fi
 
+# (no iroh tunnel or skills sync for a test daemon; `iroh info` still answers)
+export SKILL_DAEMON_OFFLINE=1
 info "starting daemon: npx tsx scripts/daemon.ts ${DAEMON_ARGS[*]}"
 npx tsx "$DAEMON_SCRIPT" "${DAEMON_ARGS[@]}" &>/tmp/skill-daemon-neuroloop-e2e.log &
 DAEMON_PID=$!

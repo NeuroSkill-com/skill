@@ -36,7 +36,7 @@
 | skill-history | 2 | `lib.rs` (997 lines) has session listing/loading logic untested |
 | skill-screenshots | 5 | Only integration tests; `capture.rs` (1357 lines), `platform.rs` (550 lines) untested |
 | skill-commands | 3 | SVG/DOT graph renderers (`svg.rs` 927 lines, `svg_3d.rs` 377 lines) untested |
-| skill-tts | 2 | `neutts.rs` (705 lines), `lib.rs` (511 lines), `kitten.rs` (205 lines) untested |
+| skill-tts | 2 | `neutts.rs` (705 lines), `lib.rs` (511 lines) untested |
 | skill-headless | ~5 | `engine.rs` (1193 lines) — the core headless inference engine — untested |
 
 ### ❌ Missing or Minimal Tests

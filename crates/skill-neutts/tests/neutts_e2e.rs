@@ -22,7 +22,7 @@ use std::path::PathBuf;
 fn ref_files() -> (PathBuf, PathBuf) {
     let base = std::env::var("NEUTTS_SAMPLES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/neutts-samples"));
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/resources/neutts-samples"));
     (base.join("jo.npy"), base.join("jo.txt"))
 }
 

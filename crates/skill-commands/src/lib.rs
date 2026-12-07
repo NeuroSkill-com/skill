@@ -50,7 +50,7 @@ pub type GlobalIndexHandle = Option<Arc<Mutex<Option<LabeledIndex<Cosine, i64>>>
 
 // Timestamp helpers are re-exported from skill_data::util above.
 
-// ── Result types (all Serialize so Tauri returns them as JSON) ────────────────
+// ── Result types (all Serialize: the daemon returns them as JSON) ────────────────
 
 /// A user label whose EEG window overlaps a found embedding.
 #[derive(Debug, Serialize, Clone)]
@@ -372,9 +372,12 @@ fn ts_ms_to_unix(ts: i64) -> u64 {
 
 /// Look up a row in `db_path` by its `YYYYMMDDHHmmss` timestamp.
 /// Returns `(hnsw_id, device_id, device_name)`.
-fn get_embedding_by_ts(db_path: &Path, timestamp: i64) -> (i64, Option<String>, Option<String>) {
+/// The row at `timestamp`: its HNSW id, device id and name; `None` when
+/// there is no such row (its recording was deleted) — and `Some` of nothing
+/// when the store cannot be read, so a hit is not dropped for that.
+fn get_embedding_by_ts(db_path: &Path, timestamp: i64) -> Option<(i64, Option<String>, Option<String>)> {
     let Some(conn) = open_day(db_path) else {
-        return (0, None, None);
+        return Some((0, None, None));
     };
 
     conn.query_row(
@@ -389,7 +392,7 @@ fn get_embedding_by_ts(db_path: &Path, timestamp: i64) -> (i64, Option<String>, 
             ))
         },
     )
-    .unwrap_or((0, None, None))
+    .ok()
 }
 
 /// Fetch key EEG metrics for a row identified by its `YYYYMMDDHHmmss` timestamp.
@@ -397,8 +400,8 @@ fn get_embedding_metrics_by_ts(db_path: &Path, timestamp: i64) -> Option<Neighbo
     let conn = open_day(db_path)?;
 
     conn.query_row(
-        "SELECT TRY_CAST(json_extract_string(metrics_json, '$.relaxation_score') AS DOUBLE),
-                TRY_CAST(json_extract_string(metrics_json, '$.engagement_score') AS DOUBLE),
+        "SELECT TRY_CAST(COALESCE(json_extract_string(metrics_json, '$.relaxation'), json_extract_string(metrics_json, '$.relaxation_score')) AS DOUBLE),
+                TRY_CAST(COALESCE(json_extract_string(metrics_json, '$.engagement'), json_extract_string(metrics_json, '$.engagement_score')) AS DOUBLE),
                 TRY_CAST(json_extract_string(metrics_json, '$.faa') AS DOUBLE),
                 TRY_CAST(json_extract_string(metrics_json, '$.tar') AS DOUBLE),
                 TRY_CAST(json_extract_string(metrics_json, '$.mood') AS DOUBLE),
@@ -599,7 +602,10 @@ pub fn search_embeddings_in_range_for(
             let (hnsw_id, device_id, device_name, metrics) = if skill_data::eeg_store::exists(&dir) {
                 // Always hydrate by timestamp to stay robust when a day index was
                 // rebuilt (internal HNSW ids can diverge from day-store ids).
-                let (hid, did, dn) = get_embedding_by_ts(&db_path, neighbor_ts);
+                // (gone from the store: its recording was deleted)
+                let Some((hid, did, dn)) = get_embedding_by_ts(&db_path, neighbor_ts) else {
+                    continue;
+                };
                 let m = get_embedding_metrics_by_ts(&db_path, neighbor_ts);
                 let resolved_hid = if hid > 0 { hid as usize } else { candidate_hnsw_id };
                 (resolved_hid, did, dn, m)
@@ -646,7 +652,7 @@ pub fn search_embeddings_in_range_for(
 
 /// Execute the streaming search logic, calling `emit` for each progress event.
 ///
-/// This is the pure-logic core that both the Tauri command and the WebSocket
+/// This is the pure-logic core that both the daemon route and the WebSocket
 /// handler delegate to.  The caller is responsible for running this on a
 /// blocking thread if needed.
 #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
@@ -777,7 +783,10 @@ pub fn stream_search_inner_for(
             let (hnsw_id, device_id, device_name, metrics) = if skill_data::eeg_store::exists(&dir) {
                 // Always hydrate by timestamp to stay robust when a day index was
                 // rebuilt (internal HNSW ids can diverge from day-store ids).
-                let (hid, did, dn) = get_embedding_by_ts(&db_path, neighbor_ts);
+                // (gone from the store: its recording was deleted)
+                let Some((hid, did, dn)) = get_embedding_by_ts(&db_path, neighbor_ts) else {
+                    continue;
+                };
                 let m = get_embedding_metrics_by_ts(&db_path, neighbor_ts);
                 let resolved_hid = if hid > 0 { hid as usize } else { candidate_hnsw_id };
                 (resolved_hid, did, dn, m)

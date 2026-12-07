@@ -366,7 +366,7 @@ async fn voice_loop_turn(state: AppState, _text: String) {
 #[cfg(feature = "llm")]
 const DAEMON_TTS: bool = cfg!(feature = "voice-tts");
 
-/// Speak the reply from the daemon (KittenTTS). Best-effort: logs and continues
+/// Speak the reply from the daemon. Best-effort: logs and continues
 /// if no audio device is available (e.g. headless CI).
 #[cfg(all(feature = "llm", feature = "voice-tts"))]
 async fn speak_in_daemon(text: &str) {

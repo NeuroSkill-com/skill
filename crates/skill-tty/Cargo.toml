@@ -3,7 +3,7 @@ name = "skill-tty"
 version.workspace = true
 edition = "2021"
 license = "GPL-3.0-only"
-description = "PTY proxy for transparent terminal session recording. Split out of skill-daemon so process-name kills (Tauri sidecar reload, kill-old-daemon-on-upgrade) do not sweep up active terminal sessions."
+description = "PTY proxy for transparent terminal session recording. Split out of skill-daemon so process-name kills (daemon restarts, kill-old-daemon-on-upgrade) do not sweep up active terminal sessions."
 
 [[bin]]
 name = "skill-tty"

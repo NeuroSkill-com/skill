@@ -2,8 +2,7 @@
 // Copyright (C) 2026 NeuroSkill.com
 //
 // Session history, metrics, time-series, sleep staging, and analysis.
-// Pure library crate — no Tauri dependencies.  Thin Tauri IPC wrappers
-// live in `src-tauri/src/{history_cmds,session_analysis}.rs`.
+// Pure library crate; the daemon's history routes call into it.
 
 use std::path::Path;
 
@@ -14,10 +13,11 @@ use skill_data::session_csv::{metrics_csv_path, ppg_csv_path};
 mod local_days;
 pub use local_days::*;
 
+pub mod body;
 pub mod cache;
 pub mod metrics;
 
-// Re-export types consumed by Tauri wrappers.
+// Re-export types consumed by the daemon's routes.
 pub use cache::*;
 pub use metrics::*;
 pub use skill_data::label_store;
@@ -114,7 +114,11 @@ pub struct SessionEntry {
     pub total_samples: Option<u64>,
     pub sample_rate_hz: Option<u64>,
     pub labels: Vec<LabelRow>,
+    /// Of all its files, the EEG and what is beside it.
     pub file_size_bytes: u64,
+    /// Being recorded now.
+    #[serde(default)]
+    pub in_progress: bool,
     /// Average signal-to-noise ratio (dB) for the session.
     /// `None` for legacy sessions recorded before SNR tracking.
     pub avg_snr_db: Option<f64>,
@@ -154,6 +158,8 @@ struct SessionJsonMeta {
     session_start_utc: Option<u64>,
     #[serde(default, deserialize_with = "relaxed_opt_u64")]
     session_end_utc: Option<u64>,
+    #[serde(default)]
+    in_progress: bool,
     #[serde(default, deserialize_with = "relaxed_opt_u64")]
     session_duration_s: Option<u64>,
     #[serde(default)]
@@ -578,7 +584,8 @@ pub fn list_sessions_for_day(
                 total_samples: meta.total_samples,
                 sample_rate_hz: meta.sample_rate_hz,
                 labels: vec![],
-                file_size_bytes: csv_size,
+                file_size_bytes: files_size(&data_path, csv_size),
+                in_progress: meta.in_progress && last_written(&data_path).is_some_and(is_recent),
                 avg_snr_db: meta.avg_snr_db,
                 chunk_count: 1,
                 chunks: None,
@@ -624,7 +631,8 @@ pub fn list_sessions_for_day(
                 total_samples: None,
                 sample_rate_hz: None, // unknown — no JSON metadata available
                 labels: vec![],
-                file_size_bytes: csv_size,
+                file_size_bytes: files_size(&cp, csv_size),
+                in_progress: false,
                 avg_snr_db: None, // no sidecar available
                 chunk_count: 1,
                 chunks: None,
@@ -804,6 +812,17 @@ fn backfill_avg_snr(day_dir: &Path, sessions: &mut [(SessionEntry, Option<u64>, 
 /// depends on the storage format the session was recorded with.
 pub fn delete_session(csv_path: &str) -> anyhow::Result<()> {
     let csv = std::path::PathBuf::from(csv_path);
+    // Its time, read before its files go: its epochs go from the day's store.
+    let span = csv.parent().and_then(|day_dir| {
+        let day = day_dir.file_name()?.to_str()?;
+        let skill_dir = day_dir.parent()?;
+        // (found by its start, the time its file is named by)
+        let start = extract_timestamp(csv.file_name()?.to_str()?)?;
+        let s = list_sessions_for_day(day, skill_dir, None)
+            .into_iter()
+            .find(|s| s.csv_path == csv_path || s.session_start_utc == Some(start))?;
+        Some((day_dir.to_path_buf(), start, s.session_end_utc?))
+    });
     let stem = csv.file_stem().and_then(|s| s.to_str()).unwrap_or("muse");
     let sidecars = skill_data::session_paths::sidecar_paths(&csv);
 
@@ -833,7 +852,97 @@ pub fn delete_session(csv_path: &str) -> anyhow::Result<()> {
     for path in best_effort {
         let _ = std::fs::remove_file(&path);
     }
+    if let Some((day_dir, start, end)) = span {
+        skill_data::eeg_store::delete_between(&day_dir, start as i64 * 1000, (end as i64 + 1) * 1000);
+    }
     Ok(())
+}
+
+/// Recordings left open by a crash or power loss (their sidecar still says
+/// 0 samples and has no end): each finished from its file — the samples
+/// counted (CSV rows; a Parquet file's own count), its end and length
+/// worked out, `"recovered": true` noted. Run before any session opens.
+/// Returns how many were finished.
+pub fn repair_unclosed(skill_dir: &Path) -> usize {
+    let mut fixed = 0;
+    for day in std::fs::read_dir(skill_dir).into_iter().flatten().flatten() {
+        let name = day.file_name();
+        let is_day = name
+            .to_str()
+            .is_some_and(|n| n.len() == 8 && n.bytes().all(|b| b.is_ascii_digit()));
+        if !is_day || !day.path().is_dir() {
+            continue;
+        }
+        for f in std::fs::read_dir(day.path()).into_iter().flatten().flatten() {
+            let fname = f.file_name().to_string_lossy().into_owned();
+            if !is_session_json(&fname) || skill_data::session_paths::is_sidecar_file(&fname) {
+                continue;
+            }
+            let json_path = f.path();
+            let Some(mut meta) = std::fs::read_to_string(&json_path)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            else {
+                continue;
+            };
+            let open = meta["total_samples"].as_u64().unwrap_or(0) == 0 && meta.get("session_end_utc").is_none();
+            if !open {
+                continue;
+            }
+            // (one still being written — a session opened just now — is not
+            // left open: its file was written to in the last half minute)
+            let data = [json_path.with_extension("csv"), json_path.with_extension("parquet")];
+            let fresh = data.iter().any(|p| {
+                std::fs::metadata(p)
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|m| m.elapsed().map_or(true, |e| e.as_secs() < 30))
+            });
+            if fresh {
+                continue;
+            }
+            let samples = count_samples(&data[0]).or_else(|| count_samples(&data[1])).unwrap_or(0);
+            let (Some(start), Some(rate)) = (meta["session_start_utc"].as_u64(), meta["sample_rate_hz"].as_f64())
+            else {
+                continue;
+            };
+            if samples == 0 || rate <= 0.0 {
+                continue;
+            }
+            let secs = (samples as f64 / rate).round() as u64;
+            if let Some(o) = meta.as_object_mut() {
+                o.insert("total_samples".into(), serde_json::json!(samples));
+                o.insert("session_end_utc".into(), serde_json::json!(start + secs));
+                o.insert("session_duration_s".into(), serde_json::json!(secs));
+                o.insert("recovered".into(), serde_json::json!(true));
+            }
+            let written = serde_json::to_string_pretty(&meta).is_ok_and(|t| std::fs::write(&json_path, t).is_ok());
+            if written {
+                fixed += 1;
+            }
+        }
+    }
+    fixed
+}
+
+/// How many samples a recording's file holds: a CSV's rows (its header
+/// aside), a Parquet file's own count. `None` without the file.
+fn count_samples(path: &Path) -> Option<u64> {
+    if !path.exists() {
+        return None;
+    }
+    if path.extension().is_some_and(|e| e == "parquet") {
+        #[cfg(feature = "parquet")]
+        {
+            use parquet::file::reader::{FileReader, SerializedFileReader};
+            let r = SerializedFileReader::new(std::fs::File::open(path).ok()?).ok()?;
+            return Some(r.metadata().file_metadata().num_rows().max(0) as u64);
+        }
+        #[cfg(not(feature = "parquet"))]
+        return None;
+    }
+    use std::io::BufRead;
+    let lines = std::io::BufReader::new(std::fs::File::open(path).ok()?).lines().count() as u64;
+    Some(lines.saturating_sub(1))
 }
 
 /// Aggregate history stats — total sessions/hours and week-over-week breakdown.
@@ -1196,6 +1305,90 @@ mod tests {
         assert!(is_session_data("exg_1700000000.parquet"));
     }
 
+    /// A recording deleted takes its epochs out of the day's store (search
+    /// and metrics read it); another recording's stay.
+    /// A recording left open (crash: its sidecar at 0 samples, no end) is
+    /// finished from its file; a closed one is left alone.
+    #[test]
+    fn an_unclosed_recording_is_finished_from_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("20231114");
+        std::fs::create_dir_all(&day).unwrap();
+        let mut csv = String::from("timestamp,TP9\n");
+        for k in 0..2560 {
+            csv += &format!("{k},1.0\n");
+        }
+        std::fs::write(day.join("exg_1700000000.csv"), &csv).unwrap();
+        std::fs::write(
+            day.join("exg_1700000000.json"),
+            r#"{"session_start_utc":1700000000,"sample_rate_hz":256.0,"total_samples":0}"#,
+        )
+        .unwrap();
+        std::fs::write(day.join("exg_1700000999.csv"), &csv).unwrap();
+        let closed = r#"{"session_start_utc":1700000999,"session_end_utc":1700001009,"sample_rate_hz":256.0,"total_samples":2560}"#;
+        std::fs::write(day.join("exg_1700000999.json"), closed).unwrap();
+
+        // (as written just now, it might be a session under way: left)
+        assert_eq!(repair_unclosed(dir.path()), 0, "a file written just now is left");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+        for f in ["exg_1700000000.csv", "exg_1700000999.csv"] {
+            std::fs::File::options()
+                .write(true)
+                .open(day.join(f))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        assert_eq!(repair_unclosed(dir.path()), 1);
+        let meta: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(day.join("exg_1700000000.json")).unwrap()).unwrap();
+        assert_eq!(meta["total_samples"], 2560);
+        assert_eq!(meta["session_end_utc"], 1700000010);
+        assert_eq!(meta["recovered"], true);
+        assert_eq!(
+            std::fs::read_to_string(day.join("exg_1700000999.json")).unwrap(),
+            closed
+        );
+        assert_eq!(repair_unclosed(dir.path()), 0, "done once");
+    }
+
+    #[test]
+    fn delete_session_removes_its_epochs_from_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("20231114");
+        std::fs::create_dir_all(&day).unwrap();
+        let start = 1_700_000_000u64;
+        let csv = day.join(format!("exg_{start}.csv"));
+        let mut text = String::from("timestamp,TP9\n");
+        for k in 0..600 {
+            text += &format!("{}.0,1.0\n", start + k / 10);
+        }
+        std::fs::write(&csv, text).unwrap();
+        std::fs::write(
+            day.join(format!("exg_{start}.json")),
+            format!(
+                r#"{{"session_start_utc":{start},"session_end_utc":{},"sample_rate_hz":10.0,"total_samples":600}}"#,
+                start + 60
+            ),
+        )
+        .unwrap();
+        let conn = skill_data::eeg_store::open(&day).unwrap();
+        for (i, at) in [start + 10, start + 50, start + 500].iter().enumerate() {
+            conn.execute(
+                "INSERT INTO embeddings (timestamp, unix_ms, device_name) VALUES (?1, ?2, 'x')",
+                skill_data::duck::params![i as i64, (*at as i64) * 1000],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        delete_session(csv.to_str().unwrap()).unwrap();
+        let conn = skill_data::eeg_store::open(&day).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 1, "only the epoch outside the recording stays");
+    }
+
     #[test]
     fn delete_session_removes_every_sidecar_and_leaves_other_sessions() {
         let dir = tempfile::tempdir().unwrap();
@@ -1348,6 +1541,34 @@ mod tests {
     }
 }
 
+/// The bytes of a recording: its EEG file's and those of what is beside it.
+fn files_size(eeg: &Path, eeg_size: u64) -> u64 {
+    skill_data::session_paths::sidecar_paths(eeg)
+        .iter()
+        .filter_map(|p| std::fs::metadata(p).ok())
+        .fold(eeg_size, |sum, m| sum.saturating_add(m.len()))
+}
+
+/// When a recording's files were last written to.
+fn last_written(eeg: &Path) -> Option<u64> {
+    let mut files = skill_data::session_paths::sidecar_paths(eeg);
+    files.push(eeg.to_path_buf());
+    files
+        .iter()
+        .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+        .max()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+}
+
+/// Lately enough to be recording still (one cut short keeps saying it is).
+fn is_recent(at: u64) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    now.saturating_sub(at) < 120
+}
+
 fn patch_session_timestamps(raw: &mut [(SessionEntry, Option<u64>, Option<u64>)]) {
     for (session, start, end) in raw.iter_mut() {
         // Skip sessions that already have valid timestamps from the JSON sidecar.
@@ -1355,8 +1576,10 @@ fn patch_session_timestamps(raw: &mut [(SessionEntry, Option<u64>, Option<u64>)]
             continue;
         }
         let mp = find_metrics_path(Path::new(&session.csv_path));
-        let Some(mp) = mp else { continue };
-        if let Some((first_ts, last_ts)) = read_metrics_time_range(&mp) {
+        let measured = mp.and_then(|mp| read_metrics_time_range(&mp));
+        // (a wristband's own has no EEG measured: until it was last written to)
+        let written = || Some((session.session_start_utc?, last_written(Path::new(&session.csv_path))?));
+        if let Some((first_ts, last_ts)) = measured.or_else(written) {
             *start = Some(first_ts);
             *end = Some(last_ts);
             session.session_start_utc = Some(first_ts);
@@ -1504,6 +1727,25 @@ mod session_listing_tests {
         assert!(!days.iter().any(|d| d == "not_a_date"));
     }
 
+    #[test]
+    fn a_wristbands_recording_is_sized_and_timed_by_what_it_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("20231114");
+        std::fs::create_dir_all(&day).unwrap();
+        let json = r#"{"csv_file":"exg_1700000000.csv","session_start_utc":1700000000,"in_progress":true}"#;
+        std::fs::write(day.join("exg_1700000000.json"), json).unwrap();
+        std::fs::write(day.join("exg_1700000000.csv"), "").unwrap();
+        std::fs::write(day.join("exg_1700000000_vitals.csv"), "0123456789").unwrap();
+        let all = super::list_sessions_for_day("20231114", dir.path(), None);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].file_size_bytes, 10);
+        assert!(all[0].in_progress, "just written to");
+        assert!(all[0].session_end_utc > Some(1_700_000_000));
+        assert!(all[0].session_duration_s > Some(0));
+        // Cut short long ago, it is not recording.
+        assert!(!super::is_recent(1_700_000_000));
+    }
+
     // ── find_session_csv_for_timestamp ────────────────────────────────────
 
     #[test]
@@ -1576,6 +1818,7 @@ mod session_listing_tests {
             sample_rate_hz: Some(256),
             labels: vec![],
             file_size_bytes: 100,
+            in_progress: false,
             avg_snr_db: Some(15.0),
             chunk_count: 1,
             chunks: None,

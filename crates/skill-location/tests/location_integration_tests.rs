@@ -16,6 +16,8 @@ use skill_location::*;
 #[test]
 #[ignore = "requires network access"]
 fn fetch_location_returns_valid_fix() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let fix = fetch_location(10.0).expect("fetch_location should succeed");
     assert!(
         (-90.0..=90.0).contains(&fix.latitude),
@@ -33,6 +35,8 @@ fn fetch_location_returns_valid_fix() {
 #[test]
 #[ignore = "requires network access"]
 fn fetch_location_timestamp_is_recent() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -53,6 +57,8 @@ fn fetch_location_timestamp_is_recent() {
 #[test]
 #[ignore = "requires network access"]
 fn fetch_ip_location_returns_valid_fix() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let fix = fetch_ip_location().expect("IP geolocation should succeed");
     assert!((-90.0..=90.0).contains(&fix.latitude));
     assert!((-180.0..=180.0).contains(&fix.longitude));
@@ -62,6 +68,8 @@ fn fetch_ip_location_returns_valid_fix() {
 #[test]
 #[ignore = "requires network access"]
 fn fetch_ip_location_has_geo_metadata() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let fix = fetch_ip_location().expect("IP geolocation should succeed");
     assert!(fix.country.is_some(), "country should be present");
     assert!(fix.timezone.is_some(), "timezone should be present");
@@ -70,6 +78,8 @@ fn fetch_ip_location_has_geo_metadata() {
 #[test]
 #[ignore = "requires network access"]
 fn fetch_ip_location_has_no_gps_fields() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let fix = fetch_ip_location().expect("IP geolocation should succeed");
     assert!(fix.altitude.is_none());
     assert!(fix.horizontal_accuracy.is_none());
@@ -81,6 +91,8 @@ fn fetch_ip_location_has_no_gps_fields() {
 #[test]
 #[ignore = "requires network access"]
 fn fetch_ip_location_country_is_nonempty() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let fix = fetch_ip_location().expect("IP geolocation should succeed");
     if let Some(c) = &fix.country {
         assert!(!c.is_empty(), "country should not be empty string");
@@ -90,6 +102,8 @@ fn fetch_ip_location_country_is_nonempty() {
 #[test]
 #[ignore = "requires network access"]
 fn fetch_ip_location_timezone_is_iana() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let fix = fetch_ip_location().expect("IP geolocation should succeed");
     if let Some(tz) = &fix.timezone {
         // IANA timezone IDs contain a slash (e.g. "America/New_York")
@@ -100,6 +114,8 @@ fn fetch_ip_location_timezone_is_iana() {
 #[test]
 #[ignore = "requires network access"]
 fn fetch_ip_location_serde_round_trip() {
+    // (they test the IP lookup, which is off until allowed)
+    skill_location::set_ip_lookup_allowed(true);
     let fix = fetch_ip_location().expect("IP geolocation should succeed");
     let json = serde_json::to_string(&fix).expect("serialize");
     let back: LocationFix = serde_json::from_str(&json).expect("deserialize");

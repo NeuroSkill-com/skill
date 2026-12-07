@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Daemon background tasks: skills sync, DND polling, auto-scanner.
+//! Daemon background tasks: skills sync, auto-scanner.
 //!
-//! Previously lived in Tauri's `background.rs`.  Now daemon-authoritative.
+//! Previously lived in the Tauri builds' `background.rs`.  Now daemon-authoritative.
 
 use std::time::Duration;
 
@@ -10,10 +10,26 @@ use tracing::info;
 use crate::routes::settings_io::{load_user_settings, patch_user_settings_sync};
 use crate::state::AppState;
 
+/// The language the daemon's notifications are in: the one saved in the
+/// settings, else the one the app (in this process) shows.
+pub(crate) fn notice_language(state: &AppState) -> String {
+    let saved = load_user_settings(state).language;
+    if saved.is_empty() {
+        skill_i18n::language()
+    } else {
+        saved
+    }
+}
+
+/// A notification's words (`key`, `{name}`s filled) in `lang`.
+pub(crate) fn notice(key: &str, args: &[(&str, &str)], lang: &str) -> String {
+    skill_i18n::tf_in(lang, key, args)
+}
+
 /// Spawn all daemon background tasks.
 pub fn spawn_all(state: AppState) {
     spawn_skills_sync(state.clone());
-    spawn_dnd_poll(state.clone());
+    crate::dnd::spawn(state.clone());
     spawn_auto_scanner(state.clone());
     spawn_auto_connect(state.clone());
     spawn_exg_weights_autofetch(state.clone());
@@ -80,171 +96,191 @@ fn spawn_calibration_auto_start(state: AppState) {
 
 fn spawn_auto_connect(state: AppState) {
     tokio::spawn(async move {
-        // Wait for scanner to start discovering devices.
-        tokio::time::sleep(Duration::from_millis(900)).await;
+        connect_at_start(&state).await;
+        crate::auto_connect::watch(state).await;
+    });
+}
 
-        let settings = load_user_settings(&state);
-        let preferred = settings
-            .preferred_id
-            .or_else(|| settings.paired.first().map(|d| d.id.clone()));
+/// The preferred device (or the first discovered, paired then), once.
+async fn connect_at_start(state: &AppState) {
+    // Wait for scanner to start discovering devices.
+    tokio::time::sleep(Duration::from_millis(900)).await;
 
-        let preferred_id = match preferred {
-            Some(id) => id,
-            None => {
-                // No paired/preferred device — wait for the scanner to discover one
-                // and auto-pair it.  Prefer BLE EEG devices over other transports.
-                info!("[auto-connect] no paired device found, waiting for discovery…");
-                const MAX_ATTEMPTS: u32 = 30; // ~60 seconds
-                let mut attempts = 0u32;
-                let found = loop {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    attempts += 1;
-                    let candidate = state.devices.lock().ok().and_then(|devs| {
-                        // Prefer a known EEG BLE device; fall back to any eligible device.
-                        let eligible = devs.iter().filter(|d| crate::scanner::is_auto_pair_eligible(d));
-                        eligible
-                            .clone()
-                            .find(|d| crate::scanner::is_known_eeg_device(&state, d))
-                            .or_else(|| eligible.clone().next())
-                            .cloned()
-                    });
-                    if let Some(dev) = candidate {
-                        break dev;
-                    }
-                    if attempts >= MAX_ATTEMPTS {
-                        info!("[auto-connect] no device discovered after {MAX_ATTEMPTS} attempts, giving up");
-                        return;
-                    }
-                };
+    let settings = load_user_settings(state);
+    let automatic = |id: &str| {
+        !settings
+            .auto_connect_off
+            .iter()
+            .any(|off| skill_daemon_common::ble_id::same_device(off, id))
+    };
+    let preferred = settings
+        .preferred_id
+        .clone()
+        .filter(|id| automatic(id))
+        .or_else(|| settings.paired.iter().map(|d| d.id.clone()).find(|id| automatic(id)));
+    // One that advertises is connected to as it turns up (`auto_connect`);
+    // all told not to be, none is.
+    if preferred.as_ref().is_some_and(|id| id.starts_with("ble:")) || preferred.is_none() && !settings.paired.is_empty()
+    {
+        return;
+    }
 
-                info!(
-                    "[auto-connect] auto-pairing first discovered device: {} ({})",
-                    found.name, found.id
-                );
-
-                // Pair the device.
-                if let Ok(mut guard) = state.devices.lock() {
-                    if let Some(d) = guard
-                        .iter_mut()
-                        .find(|d| skill_daemon_common::ble_id::same_device(&d.id, &found.id))
-                    {
-                        d.is_paired = true;
-                        d.is_preferred = true;
-                    }
-                }
-                if let Ok(mut status) = state.status.lock() {
-                    if !status
-                        .paired_devices
-                        .iter()
-                        .any(|d| skill_daemon_common::ble_id::same_device(&d.id, &found.id))
-                    {
-                        status.paired_devices.push(skill_daemon_common::PairedDeviceResponse {
-                            id: skill_daemon_common::ble_id::canonical_target(&found.id),
-                            name: found.name.clone(),
-                            last_seen: skill_daemon_state::util::now_unix_secs(),
-                        });
-                    }
-                }
-                skill_daemon_state::util::persist_paired_devices(&state);
-
-                // Set as preferred.
-                let preferred_id = found.id.clone();
-                patch_user_settings_sync(&state, move |s| {
-                    s.preferred_id = Some(preferred_id);
+    let preferred_id = match preferred {
+        Some(id) => id,
+        None => {
+            // No paired/preferred device — wait for the scanner to discover one
+            // and auto-pair it.  Prefer BLE EEG devices over other transports.
+            info!("[auto-connect] no paired device found, waiting for discovery…");
+            const MAX_ATTEMPTS: u32 = 30; // ~60 seconds
+            let mut attempts = 0u32;
+            let found = loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                attempts += 1;
+                let candidate = state.devices.lock().ok().and_then(|devs| {
+                    // Prefer a known EEG BLE device; fall back to any eligible device.
+                    let eligible = devs.iter().filter(|d| crate::scanner::is_auto_pair_eligible(d));
+                    eligible
+                        .clone()
+                        .find(|d| crate::scanner::is_known_eeg_device(state, d))
+                        .or_else(|| eligible.clone().next())
+                        .cloned()
                 });
-
-                info!("[auto-connect] device {} set as preferred", found.id);
-
-                // Notify the UI so the device list updates immediately.
-                state.broadcast("devices-updated", serde_json::json!({ "auto_paired": found.id }));
-
-                found.id
-            }
-        };
-
-        info!("[auto-connect] preferred device: {preferred_id}");
-
-        // Set preferred in discovered devices list.
-        if let Ok(mut guard) = state.devices.lock() {
-            for d in guard.iter_mut() {
-                d.is_preferred = skill_daemon_common::ble_id::same_device(&d.id, &preferred_id);
-            }
-        }
-
-        // ── Wait for the preferred device to become discoverable ───────────
-        //
-        // BLE targets only. A headband advertises on its own schedule, and
-        // 900 ms after boot the BLE listener has usually not seen a single
-        // advertisement yet. Connecting blind burns a full scan timeout per
-        // attempt and hands the reconnect loop a failure to retry: a Muse
-        // typically cost 7 failed attempts and ~70 s of ERROR lines — out of
-        // a 12-attempt budget — before it finally showed up. The unpaired
-        // branch above already waits for discovery; this gives the paired
-        // path the same treatment.
-        //
-        // Wired and manual targets (usb:, cgx:, antneuro:, wifi:) are NOT
-        // gated: they do not advertise, and some never appear in the scan
-        // list at all, so waiting on them would only delay a connect that
-        // would have succeeded immediately.
-        if preferred_id.starts_with("ble:") {
-            const DISCOVERY_WAIT: Duration = Duration::from_secs(60);
-            const DISCOVERY_POLL: Duration = Duration::from_millis(500);
-            let deadline = tokio::time::Instant::now() + DISCOVERY_WAIT;
-            let mut waited = false;
-            loop {
-                let seen = state
-                    .devices
-                    .lock()
-                    .ok()
-                    .map(|devs| {
-                        devs.iter()
-                            .any(|d| skill_daemon_common::ble_id::same_device(&d.id, &preferred_id))
-                    })
-                    .unwrap_or(false);
-                if seen {
-                    if waited {
-                        info!("[auto-connect] {preferred_id} discovered — connecting");
-                    }
-                    break;
+                if let Some(dev) = candidate {
+                    break dev;
                 }
-                // The user may have started a session by hand while we waited.
-                let busy = state
-                    .status
-                    .lock()
-                    .ok()
-                    .map(|s| s.state == "connected" || s.state == "connecting")
-                    .unwrap_or(false);
-                if busy {
-                    info!("[auto-connect] session already active — skipping auto-connect");
+                if attempts >= MAX_ATTEMPTS {
+                    info!("[auto-connect] no device discovered after {MAX_ATTEMPTS} attempts, giving up");
                     return;
                 }
-                if tokio::time::Instant::now() >= deadline {
-                    info!(
-                        "[auto-connect] {preferred_id} not discovered in {} s — attempting connect anyway",
-                        DISCOVERY_WAIT.as_secs()
-                    );
-                    break;
+            };
+
+            info!(
+                "[auto-connect] auto-pairing first discovered device: {} ({})",
+                found.name, found.id
+            );
+
+            // Pair the device.
+            if let Ok(mut guard) = state.devices.lock() {
+                if let Some(d) = guard
+                    .iter_mut()
+                    .find(|d| skill_daemon_common::ble_id::same_device(&d.id, &found.id))
+                {
+                    d.is_paired = true;
+                    d.is_preferred = true;
                 }
-                waited = true;
-                tokio::time::sleep(DISCOVERY_POLL).await;
             }
-        }
+            if let Ok(mut status) = state.status.lock() {
+                if !status
+                    .paired_devices
+                    .iter()
+                    .any(|d| skill_daemon_common::ble_id::same_device(&d.id, &found.id))
+                {
+                    status.paired_devices.push(skill_daemon_common::PairedDeviceResponse {
+                        id: skill_daemon_common::ble_id::canonical_target(&found.id),
+                        name: found.name.clone(),
+                        last_seen: skill_daemon_state::util::now_unix_secs(),
+                    });
+                }
+            }
+            skill_daemon_state::util::persist_paired_devices(state);
 
-        // Set target in status so retry-connect knows where to connect.
-        if let Ok(mut status) = state.status.lock() {
-            status.target_id = Some(preferred_id);
-        }
+            // Set as preferred.
+            let preferred_id = found.id.clone();
+            patch_user_settings_sync(state, move |s| {
+                s.preferred_id = Some(preferred_id);
+            });
 
-        // Enable reconnect.
-        if let Ok(mut rc) = state.reconnect.lock() {
-            rc.pending = true;
-        }
+            info!("[auto-connect] device {} set as preferred", found.id);
 
-        // Trigger connect via the handler.
-        use axum::extract::State;
-        let _ = crate::handlers::control_retry_connect(State(state.clone())).await;
-        info!("[auto-connect] connect triggered");
-    });
+            // Notify the UI so the device list updates immediately.
+            state.broadcast("devices-updated", serde_json::json!({ "auto_paired": found.id }));
+
+            found.id
+        }
+    };
+
+    info!("[auto-connect] preferred device: {preferred_id}");
+
+    // Set preferred in discovered devices list.
+    if let Ok(mut guard) = state.devices.lock() {
+        for d in guard.iter_mut() {
+            d.is_preferred = skill_daemon_common::ble_id::same_device(&d.id, &preferred_id);
+        }
+    }
+
+    // ── Wait for the preferred device to become discoverable ───────────
+    //
+    // BLE targets only. A headband advertises on its own schedule, and
+    // 900 ms after boot the BLE listener has usually not seen a single
+    // advertisement yet. Connecting blind burns a full scan timeout per
+    // attempt and hands the reconnect loop a failure to retry: a Muse
+    // typically cost 7 failed attempts and ~70 s of ERROR lines — out of
+    // a 12-attempt budget — before it finally showed up. The unpaired
+    // branch above already waits for discovery; this gives the paired
+    // path the same treatment.
+    //
+    // Wired and manual targets (usb:, cgx:, antneuro:, wifi:) are NOT
+    // gated: they do not advertise, and some never appear in the scan
+    // list at all, so waiting on them would only delay a connect that
+    // would have succeeded immediately.
+    if preferred_id.starts_with("ble:") {
+        const DISCOVERY_WAIT: Duration = Duration::from_secs(60);
+        const DISCOVERY_POLL: Duration = Duration::from_millis(500);
+        let deadline = tokio::time::Instant::now() + DISCOVERY_WAIT;
+        let mut waited = false;
+        loop {
+            let seen = state
+                .devices
+                .lock()
+                .ok()
+                .map(|devs| {
+                    devs.iter()
+                        .any(|d| skill_daemon_common::ble_id::same_device(&d.id, &preferred_id))
+                })
+                .unwrap_or(false);
+            if seen {
+                if waited {
+                    info!("[auto-connect] {preferred_id} discovered — connecting");
+                }
+                break;
+            }
+            // The user may have started a session by hand while we waited.
+            let busy = state
+                .status
+                .lock()
+                .ok()
+                .map(|s| s.state == "connected" || s.state == "connecting")
+                .unwrap_or(false);
+            if busy {
+                info!("[auto-connect] session already active — skipping auto-connect");
+                return;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                info!(
+                    "[auto-connect] {preferred_id} not discovered in {} s — attempting connect anyway",
+                    DISCOVERY_WAIT.as_secs()
+                );
+                break;
+            }
+            waited = true;
+            tokio::time::sleep(DISCOVERY_POLL).await;
+        }
+    }
+
+    // Set target in status so retry-connect knows where to connect.
+    if let Ok(mut status) = state.status.lock() {
+        status.target_id = Some(preferred_id);
+    }
+
+    // Enable reconnect.
+    if let Ok(mut rc) = state.reconnect.lock() {
+        rc.pending = true;
+    }
+
+    // Trigger connect via the handler.
+    use axum::extract::State;
+    let _ = crate::handlers::control_retry_connect(State(state.clone())).await;
+    info!("[auto-connect] connect triggered");
 }
 
 fn spawn_auto_scanner(state: AppState) {
@@ -268,6 +304,10 @@ fn spawn_auto_scanner(state: AppState) {
 }
 
 fn spawn_skills_sync(state: AppState) {
+    if crate::handlers::daemon_offline() {
+        info!("SKILL_DAEMON_OFFLINE: no community skills sync");
+        return;
+    }
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(45)).await;
         let mut first_run = true;
@@ -312,23 +352,6 @@ fn spawn_skills_sync(state: AppState) {
                 interval_secs.min(3600)
             };
             tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
-        }
-    });
-}
-
-fn spawn_dnd_poll(state: AppState) {
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        let mut prev_os_active: Option<bool> = None;
-        loop {
-            let os_now = skill_data::dnd::query_os_active();
-
-            if os_now != prev_os_active {
-                prev_os_active = os_now;
-                state.broadcast("dnd-os-changed", serde_json::json!({"os_active": os_now}));
-            }
-
-            tokio::time::sleep(Duration::from_secs(5)).await;
         }
     });
 }
@@ -395,21 +418,29 @@ fn spawn_weekly_digest(state: AppState) {
                 if d.total_edits == 0 {
                     continue; // No activity — skip.
                 }
-                let hours = d.total_secs / 3600;
-                let body = format!(
-                    "{}h coding, {} edits, {} files, {} meetings. Peak: {}:00.",
-                    hours, d.total_edits, d.total_interactions, d.meeting_count, d.peak_hour
+                let lang = notice_language(&state);
+                let body = notice(
+                    "app.notify.digestBody",
+                    &[
+                        ("hours", &(d.total_secs / 3600).to_string()),
+                        ("edits", &d.total_edits.to_string()),
+                        ("files", &d.total_interactions.to_string()),
+                        ("meetings", &d.meeting_count.to_string()),
+                        ("peak", &d.peak_hour.to_string()),
+                    ],
+                    &lang,
                 );
+                let title = notice("app.notify.digestTitle", &[], &lang);
                 state.broadcast(
                     "weekly-digest",
                     serde_json::json!({
-                        "title": "Weekly Activity Digest",
+                        "title": title,
                         "body": body,
                         "week_start": week_start,
                     }),
                 );
                 // Also send as OS notification if the app supports it.
-                if let Err(e) = skill_data::dnd::send_notification("Weekly Activity Digest", &body) {
+                if let Err(e) = skill_data::dnd::send_notification(&title, &body) {
                     eprintln!("[weekly-digest] notification failed: {e}");
                 }
             }
@@ -460,7 +491,11 @@ fn spawn_fatigue_monitor(state: AppState) {
                             "suggestion": a.suggestion,
                         }),
                     );
-                    let _ = skill_data::dnd::send_notification("Focus declining", &a.suggestion);
+                    let lang = notice_language(&state);
+                    let _ = skill_data::dnd::send_notification(
+                        &notice("app.notify.focusTitle", &[], &lang),
+                        &notice("app.notify.focusBody", &[], &lang),
+                    );
                     // Auto-label for EEG correlation.
                     let sd = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
                     auto_label(
@@ -505,12 +540,20 @@ fn spawn_daily_brain_report(state: AppState) {
             .flatten();
 
             if let Some(r) = report {
-                let mut parts = vec![format!("Score: {:.0}", r.productivity_score)];
+                let lang = notice_language(&state);
+                let n = |x: f32| format!("{x:.0}");
+                let mut parts = vec![notice(
+                    "app.notify.reportScore",
+                    &[("n", &n(r.productivity_score))],
+                    &lang,
+                )];
                 if !r.best_period.is_empty() {
-                    parts.push(format!("Best: {}", r.best_period));
+                    // `morning`, `afternoon`, `evening`, by name.
+                    let period = skill_i18n::t_in(&lang, &format!("app.notify.period.{}", r.best_period));
+                    parts.push(notice("app.notify.reportBest", &[("period", &period)], &lang));
                 }
                 if let Some(focus) = r.overall_focus {
-                    parts.push(format!("Focus: {:.0}", focus));
+                    parts.push(notice("app.notify.reportFocus", &[("n", &n(focus))], &lang));
                 }
                 let body = parts.join(". ") + ".";
                 state.broadcast(
@@ -522,7 +565,7 @@ fn spawn_daily_brain_report(state: AppState) {
                         "overall_focus": r.overall_focus,
                     }),
                 );
-                let _ = skill_data::dnd::send_notification("Daily Brain Report", &body);
+                let _ = skill_data::dnd::send_notification(&notice("app.notify.reportTitle", &[], &lang), &body);
             }
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }

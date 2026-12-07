@@ -10,7 +10,7 @@
 //!
 //! The MW75 connection lifecycle involves BLE activation followed by an
 //! RFCOMM data stream.  This multi-phase logic is handled by the connection
-//! factory in `session_connect.rs` (Tauri side).  By the time the adapter
+//! factory in `session_connect.rs` (daemon side).  By the time the adapter
 //! is constructed, the event channel is already connected to the active
 //! transport (BLE or RFCOMM).
 

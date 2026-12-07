@@ -18,6 +18,7 @@ This directory contains long-form project documentation.
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — setup, checks, build and release (`VERSION` is the product version source of truth)
 - [LINUX.md](./LINUX.md) — Linux prerequisites and packaging
 - [WINDOWS.md](./WINDOWS.md) — Windows prerequisites and build notes
+- [native-dependencies.md](./native-dependencies.md) — the C / C++ code still in the build, and why each stays
 - [API.md](./API.md) — WebSocket + HTTP API overview
 
 ## QA / audits
@@ -25,8 +26,6 @@ This directory contains long-form project documentation.
 - [TEST-COVERAGE.md](./TEST-COVERAGE.md)
 - [testing/device-and-lsl-test-gap-checklist.md](./testing/device-and-lsl-test-gap-checklist.md)
 - [testing/device-transport-test-matrix.md](./testing/device-transport-test-matrix.md)
-- [testing/tauri-daemon-route-audit.md](./testing/tauri-daemon-route-audit.md)
-- [HIG-AUDIT.md](./HIG-AUDIT.md)
 
 ## Misc
 

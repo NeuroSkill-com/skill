@@ -4,7 +4,7 @@ Text-to-speech engine for NeuroSkill.
 
 ## Overview
 
-Provides two pluggable TTS backends — **KittenTTS** (lightweight, fast) and **NeuTTS** (neural, higher quality) — behind a unified API. Handles model downloading from HuggingFace, eSpeak phonemizer initialization, audio playback via `rodio`, voice listing/selection, and graceful shutdown. Backend selection is controlled via feature flags.
+Provides pluggable TTS engines — **Pocket TTS** by default, **NeuTTS**, and the native rlx-models catalog — behind a unified API. Handles model downloading from HuggingFace, eSpeak phonemizer initialization, audio playback via `rodio`, voice listing/selection, and graceful shutdown. Backend selection is controlled via feature flags.
 
 ## Modules
 
@@ -12,14 +12,14 @@ Provides two pluggable TTS backends — **KittenTTS** (lightweight, fast) and **
 |---|---|
 | `config` | `NeuttsConfig` — backbone repo, voice ID, and tuning parameters |
 | `log` | Standalone logger with pluggable callback sink and `tts_log!` macro |
-| `kitten` | KittenTTS backend: model loading, voice management, speak/stop command channel, audio playback |
+| `engines` | The RLX engines (Pocket TTS the default): loading, voices, a worker thread, audio playback |
 | `neutts` | NeuTTS neural backend: model loading, sample caching with SHA-256, wgpu inference |
 
 ## Feature flags
 
 | Flag | Description |
 |---|---|
-| `tts-kitten` | Enable KittenTTS backend (pulls in `kittentts`, `rodio`) |
+| `tts-engines` | Enable the RLX engines (Pocket TTS and the catalog) |
 | `tts-neutts` | Enable NeuTTS backend (pulls in `neutts`, `rodio`, `sha2`, `hound`) |
 
 ## Key functions
@@ -50,7 +50,7 @@ Provides two pluggable TTS backends — **KittenTTS** (lightweight, fast) and **
 - `serde` / `serde_json` — configuration serialization
 - `tokio` — async coordination
 - `hf-hub` / `dirs` — model downloads and cache paths
-- `kittentts` (optional) — KittenTTS engine with eSpeak
+- `rlx-pocket-tts` (optional) — the default engine
 - `neutts` (optional) — NeuTTS neural engine (wgpu, Metal)
 - `rodio` (optional) — audio playback
 - `sha2` / `hound` (optional) — sample caching for NeuTTS

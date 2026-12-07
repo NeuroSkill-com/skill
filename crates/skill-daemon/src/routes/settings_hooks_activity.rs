@@ -1003,7 +1003,7 @@ pub(crate) async fn activity_vscode_events_impl(
                     let app = event.get("language").and_then(|v| v.as_str()).unwrap_or("claude");
                     let text = command;
                     if text.is_empty() || role != "user" { count += 1; continue; }
-                    // Clip to ~1000 chars for embedding (configurable in Tauri settings)
+                    // Clip to ~1000 chars for embedding (configurable in the app's settings)
                     let clipped = if text.len() > 1000 { &text[..1000] } else { text };
                     (format!("{app} prompt: {clipped}"), path.to_string())
                 }

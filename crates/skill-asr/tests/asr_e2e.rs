@@ -11,6 +11,9 @@
 //!   afconvert -f WAVE -d LEI16@16000 -c 1 /tmp/clip.aiff /tmp/clip.wav
 //!   SKILL_ASR_TEST_WAV=/tmp/clip.wav SKILL_ASR_TEST_EXPECT=testing \
 //!     cargo test -p skill-asr --features asr,slow-tests --test asr_e2e -- --ignored --nocapture
+//!
+//! Without a clip it passes having run nothing (and says SKIPPED); with
+//! `SKILL_E2E_REQUIRE=1` it fails instead.
 #![cfg(feature = "asr")]
 
 use std::path::PathBuf;
@@ -19,7 +22,12 @@ use std::path::PathBuf;
 #[ignore = "downloads Whisper weights; needs a WAV via SKILL_ASR_TEST_WAV"]
 fn vad_whisper_transcribes_clip() {
     let Some(wav) = std::env::var_os("SKILL_ASR_TEST_WAV") else {
-        eprintln!("skip: set SKILL_ASR_TEST_WAV to a mono WAV clip");
+        // (a pass that ran nothing must not look like one that did)
+        assert!(
+            std::env::var_os("SKILL_E2E_REQUIRE").is_none(),
+            "SKILL_E2E_REQUIRE is set but SKILL_ASR_TEST_WAV is not: nothing to transcribe"
+        );
+        eprintln!("SKIPPED (not run): set SKILL_ASR_TEST_WAV to a mono WAV clip");
         return;
     };
     let wav = PathBuf::from(wav);

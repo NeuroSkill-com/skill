@@ -18,7 +18,7 @@ struct StartSessionIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         _ = try await DaemonClient.shared.fetchStatus()
-        // Trigger session start via deep link — the Tauri app handles the actual command
+        // Trigger session start via deep link — the app handles the actual command
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }

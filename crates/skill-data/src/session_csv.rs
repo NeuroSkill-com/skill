@@ -3,9 +3,7 @@
 //
 // CSV recording: CsvState (EEG + PPG + metrics writers) and path helpers.
 //
-// The Tauri-coupled functions (`new_csv_path`, `write_session_meta`) remain in
-// `src-tauri/src/session_csv.rs`; this module holds the pure, framework-free
-// CSV writer and path utilities.
+// The pure, framework-free CSV writer and path utilities.
 
 use std::{
     collections::VecDeque,

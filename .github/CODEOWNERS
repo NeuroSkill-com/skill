@@ -3,7 +3,7 @@
 
 # Rust workspace crates
 /crates/ @eugenehp
-/src-tauri/ @eugenehp
+/app/ @eugenehp
 
 # Frontend
 /src/ @eugenehp

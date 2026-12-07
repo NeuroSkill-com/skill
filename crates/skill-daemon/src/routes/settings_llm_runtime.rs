@@ -88,14 +88,21 @@ fn install_skill_ranker(srv: &std::sync::Arc<skill_llm::LlmServerState>, state: 
         if skills.len() <= top_n {
             return Some(skills);
         }
+        // A cold embedder must not hold the turn: loading it inline took
+        // ~3.5 min of a one-line question. Rank by word overlap this time
+        // (what `None` means to the caller) and have it ready for the next.
+        if !embedder.is_loaded() {
+            embedder.warm_in_background();
+            return None;
+        }
         let texts: Vec<String> = skills.iter().map(skill_skills::skill_embedding_text).collect();
 
         let mut guard = cache.lock().ok()?;
         let fresh = guard.as_ref().is_some_and(|(keys, _)| keys == &texts);
         if !fresh {
             let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-            // `None` here means no embedder is loaded; the caller falls back
-            // to word overlap, which is the whole point of the Option.
+            // `None` here means embedding failed; the caller falls back to
+            // word overlap, which is the whole point of the Option.
             // `embed_documents`, not `embed_batch`: nomic is an asymmetric
             // retrieval model and wants the indexed side tagged
             // `search_document:` against a `search_query:` prompt. Embedding
@@ -169,6 +176,25 @@ fn set_download_state(
             "status_msg": msg
         }),
     );
+}
+
+/// Where `filename`'s download stands: the live progress if a download task
+/// has one, else the catalog's state; `None` for a file not in the catalog.
+fn current_download_state(state: &AppState, filename: &str) -> Option<skill_llm::catalog::DownloadState> {
+    let live = state
+        .llm_downloads
+        .get_cloned(filename)
+        .and_then(|p| p.lock().ok().map(|g| g.state.clone()));
+    live.or_else(|| {
+        state
+            .llm_catalog
+            .lock()
+            .ok()?
+            .entries
+            .iter()
+            .find(|e| e.filename == filename)
+            .map(|e| e.state.clone())
+    })
 }
 
 fn set_live_download_cancel_flags(state: &AppState, filename: &str, cancelled: bool, pause_requested: bool) {
@@ -282,7 +308,7 @@ pub(crate) async fn llm_server_start_impl(State(state): State<AppState>) -> Json
     #[cfg(feature = "llm")]
     {
         let mut cfg = state.llm_config.lock().map(|g| g.clone()).unwrap_or_default();
-        let cat = state.llm_catalog.lock().map(|g| g.clone()).unwrap_or_default();
+        let mut cat = state.llm_catalog.lock().map(|g| g.clone()).unwrap_or_default();
         let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
         let cell = state.llm_state_cell.clone();
         let log_buf = state.llm_log_buffer.clone();
@@ -304,6 +330,15 @@ pub(crate) async fn llm_server_start_impl(State(state): State<AppState>) -> Json
             return Json(serde_json::json!({"ok": true, "result": "already_running"}));
         }
 
+        // Nothing selected, something downloaded: Start uses it (and keeps it
+        // selected), rather than asking the user to pick first.
+        if cat.model_path_to_load(cfg.model_path.as_deref()).is_none() && cat.pick_downloaded() {
+            if let Ok(mut g) = state.llm_catalog.lock() {
+                g.active_model = cat.active_model.clone();
+            }
+            persist_llm_catalog(&state);
+        }
+
         if cat.model_path_to_load(cfg.model_path.as_deref()).is_none() {
             let error = if !cat.active_model.is_empty() {
                 format!(
@@ -312,8 +347,9 @@ pub(crate) async fn llm_server_start_impl(State(state): State<AppState>) -> Json
                     cat.active_model
                 )
             } else {
-                "no model selected (choose a downloaded model in Settings → LLM)".to_string()
+                "no model is downloaded yet — download one in Settings → LLM".to_string()
             };
+            set_start_error(&state, Some(error.clone()));
             return Json(serde_json::json!({
                 "ok": false,
                 "result": "failed",
@@ -330,8 +366,9 @@ pub(crate) async fn llm_server_start_impl(State(state): State<AppState>) -> Json
         let emitter: std::sync::Arc<dyn skill_llm::LlmEventEmitter> = std::sync::Arc::new(DaemonLlmEmitter {
             events_tx: state.events_tx.clone(),
         });
-        match tokio::task::spawn_blocking(move || skill_llm::init(&cfg, &cat, emitter, log_buf, &skill_dir)).await {
-            Ok(Some(srv)) => {
+        match tokio::task::spawn_blocking(move || skill_llm::try_init(&cfg, &cat, emitter, log_buf, &skill_dir)).await {
+            Ok(Ok(srv)) => {
+                set_start_error(&state, None);
                 let model_name = srv.model_name.clone();
                 install_skill_ranker(&srv, &state);
                 if let Ok(mut g) = cell.lock() {
@@ -346,30 +383,50 @@ pub(crate) async fn llm_server_start_impl(State(state): State<AppState>) -> Json
                 state.broadcast("llm:status", serde_json::json!({"status": "running"}));
                 return Json(serde_json::json!({"ok": true, "result": "starting"}));
             }
-            Ok(None) => {
+            // Why it did not start, in words the user can act on.
+            Ok(Err(why)) => {
+                set_start_error(&state, Some(why.clone()));
                 if let Ok(mut st) = state.llm_status.lock() {
                     *st = "stopped".to_string();
                 }
-                state.broadcast("llm:status", serde_json::json!({"status": "stopped"}));
-                return Json(serde_json::json!({"ok": false, "result": "failed", "error": "init returned none"}));
+                state.broadcast("llm:status", serde_json::json!({"status": "stopped", "error": why}));
+                return Json(serde_json::json!({"ok": false, "result": "failed", "error": why}));
             }
             Err(e) => {
                 if let Ok(mut st) = state.llm_status.lock() {
                     *st = "stopped".to_string();
                 }
+                set_start_error(&state, Some(e.to_string()));
                 state.broadcast("llm:status", serde_json::json!({"status": "stopped"}));
                 return Json(serde_json::json!({"ok": false, "result": "failed", "error": e.to_string()}));
             }
         }
     }
 
+    // No server in this build: say so, rather than claim it runs.
     #[cfg(not(feature = "llm"))]
     {
-        if let Ok(mut st) = state.llm_status.lock() {
-            *st = "running".to_string();
-        }
-        Json(serde_json::json!({"ok": true, "result": "starting"}))
+        let why = "this build has no LLM server".to_string();
+        set_start_error(&state, Some(why.clone()));
+        Json(serde_json::json!({"ok": false, "result": "failed", "error": why}))
     }
+}
+
+/// Remembers why the last start failed (`None`: it started), for the status.
+fn set_start_error(state: &AppState, why: Option<String>) {
+    if let Ok(mut e) = state.llm_start_error.lock() {
+        *e = why;
+    }
+}
+
+/// Why the last start failed, if it did.
+fn start_error(state: &AppState) -> serde_json::Value {
+    state
+        .llm_start_error
+        .lock()
+        .ok()
+        .and_then(|e| e.clone())
+        .map_or(serde_json::Value::Null, serde_json::Value::String)
 }
 
 pub(crate) async fn llm_server_stop_impl(State(state): State<AppState>) -> Json<serde_json::Value> {
@@ -419,20 +476,19 @@ pub(crate) async fn llm_server_status_impl(State(state): State<AppState>) -> Jso
             "n_ctx": n_ctx,
             "supports_vision": supports_vision,
             "supports_tools": supports_tools,
-            "start_error": serde_json::Value::Null
+            "start_error": start_error(&state)
         }));
     }
 
     #[cfg(not(feature = "llm"))]
     {
-        let _ = state;
         Json(serde_json::json!({
             "status": "stopped",
             "model_name": "",
             "n_ctx": 0,
             "supports_vision": false,
             "supports_tools": false,
-            "start_error": serde_json::Value::Null
+            "start_error": start_error(&state)
         }))
     }
 }
@@ -931,7 +987,10 @@ fn infer_mlx_pack_quant(repo: &str, shard_files: &[String]) -> String {
     "mlx".into()
 }
 
-pub(crate) async fn llm_get_downloads_impl(State(state): State<AppState>) -> Json<Vec<serde_json::Value>> {
+pub(crate) async fn llm_get_downloads_impl(
+    State(state): State<AppState>,
+) -> Json<Vec<skill_daemon_common::LlmDownloadItem>> {
+    use skill_daemon_common::LlmDownloadItem;
     let cat = state.llm_catalog.lock().map(|g| g.clone()).unwrap_or_default();
     let items = cat
         .entries
@@ -952,24 +1011,39 @@ pub(crate) async fn llm_get_downloads_impl(State(state): State<AppState>) -> Jso
                 .llm_downloads
                 .get_cloned(&e.filename)
                 .and_then(|p| p.lock().ok().map(|g| g.clone()));
-            serde_json::json!({
-                "repo": e.repo,
-                "filename": e.filename,
-                "quant": e.quant,
-                "size_gb": e.size_gb,
-                "description": e.description,
-                "is_mmproj": e.is_mmproj,
-                "state": live.as_ref().map(|p| p.state.clone()).unwrap_or(e.state.clone()),
-                "status_msg": live.as_ref().and_then(|p| p.status_msg.clone()).or(e.status_msg.clone()),
-                "progress": live.as_ref().map(|p| p.progress).unwrap_or(e.progress),
-                "initiated_at_unix": e.initiated_at_unix,
-                "local_path": e.local_path,
-                "shard_count": e.shard_count(),
-                "current_shard": live.as_ref().map(|p| p.current_shard).unwrap_or(0)
-            })
+            LlmDownloadItem {
+                shard_count: e.shard_count(),
+                state: wire_download_state(live.as_ref().map_or(&e.state, |p| &p.state)),
+                status_msg: live.as_ref().and_then(|p| p.status_msg.clone()).or(e.status_msg),
+                progress: live.as_ref().map_or(e.progress, |p| p.progress),
+                current_shard: live.as_ref().map_or(0, |p| usize::from(p.current_shard)),
+                repo: e.repo,
+                filename: e.filename,
+                quant: e.quant,
+                size_gb: e.size_gb,
+                description: e.description,
+                is_mmproj: e.is_mmproj,
+                initiated_at_unix: e.initiated_at_unix,
+                local_path: e.local_path,
+            }
         })
         .collect();
     Json(items)
+}
+
+/// The catalog's download state as the API names it. Exhaustive on purpose:
+/// a new state must be added to `skill_daemon_common::LlmDownloadState` too.
+fn wire_download_state(s: &skill_llm::catalog::DownloadState) -> skill_daemon_common::LlmDownloadState {
+    use skill_daemon_common::LlmDownloadState as W;
+    use skill_llm::catalog::DownloadState as D;
+    match s {
+        D::NotDownloaded => W::NotDownloaded,
+        D::Downloading => W::Downloading,
+        D::Paused => W::Paused,
+        D::Downloaded => W::Downloaded,
+        D::Failed => W::Failed,
+        D::Cancelled => W::Cancelled,
+    }
 }
 
 pub(crate) async fn llm_download_start_impl(
@@ -995,6 +1069,15 @@ pub(crate) async fn llm_download_cancel_impl(
     State(state): State<AppState>,
     Json(req): Json<LlmFilenameRequest>,
 ) -> Json<serde_json::Value> {
+    use skill_llm::catalog::DownloadState;
+    // Only a download in progress (or paused) can be cancelled; a model on
+    // disk marked "Cancelled" would vanish from the active list for no reason.
+    if !matches!(
+        current_download_state(&state, &req.filename),
+        Some(DownloadState::Downloading | DownloadState::Paused)
+    ) {
+        return Json(serde_json::json!({"ok": false, "error": "not downloading"}));
+    }
     set_live_download_cancel_flags(&state, &req.filename, true, false);
     set_download_state(
         &state,
@@ -1009,6 +1092,12 @@ pub(crate) async fn llm_download_pause_impl(
     State(state): State<AppState>,
     Json(req): Json<LlmFilenameRequest>,
 ) -> Json<serde_json::Value> {
+    // Only a running download pauses. A pause that lands just after the
+    // download finished used to mark the model on disk "Paused", stuck at
+    // "Pausing" with nothing left to pause.
+    if current_download_state(&state, &req.filename) != Some(skill_llm::catalog::DownloadState::Downloading) {
+        return Json(serde_json::json!({"ok": false, "error": "not downloading"}));
+    }
     set_live_download_cancel_flags(&state, &req.filename, true, true);
     set_download_state(
         &state,
@@ -1041,6 +1130,29 @@ pub(crate) async fn llm_download_delete_impl(
     Json(req): Json<LlmFilenameRequest>,
 ) -> Json<serde_json::Value> {
     set_live_download_cancel_flags(&state, &req.filename, true, false);
+    // The files too, not only the entry: Delete used to forget the model and
+    // leave its GGUF on disk, so nothing was freed and downloading it again
+    // finished at once. Only skill's own downloads; a model discovered in
+    // another app's cache is only forgotten (`remove_downloaded` skips it).
+    let entry = state
+        .llm_catalog
+        .lock()
+        .ok()
+        .and_then(|cat| cat.entries.iter().find(|e| e.filename == req.filename).cloned());
+    let removed = match entry {
+        Some(entry) => tokio::task::spawn_blocking(move || skill_llm::catalog::remove_downloaded(&entry))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string())),
+        None => Ok(skill_llm::catalog::Removed::default()),
+    };
+    let removed = match removed {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("delete {}: {e}", req.filename);
+            return Json(serde_json::json!({"ok": false, "error": e}));
+        }
+    };
     if let Ok(mut cat) = state.llm_catalog.lock() {
         if let Some(e) = cat.entries.iter_mut().find(|e| e.filename == req.filename) {
             e.state = skill_llm::catalog::DownloadState::NotDownloaded;
@@ -1056,7 +1168,7 @@ pub(crate) async fn llm_download_delete_impl(
         "LlmDownloadDeleted",
         serde_json::json!({"filename": req.filename}),
     );
-    Json(serde_json::json!({"ok": true}))
+    Json(serde_json::json!({"ok": true, "removed_files": removed.files, "removed_bytes": removed.bytes}))
 }
 
 pub(crate) async fn llm_set_active_model_impl(
@@ -1198,6 +1310,39 @@ mod tests {
         let cat = st.llm_catalog.lock().unwrap().clone();
         let n = cat.entries.iter().filter(|e| e.filename == "model-q4.gguf").count();
         assert_eq!(n, 1);
+    }
+
+    /// Pause and cancel act only on a download in progress: on a model
+    /// already on disk they answer `ok: false` and leave it `Downloaded`.
+    #[tokio::test]
+    async fn pause_and_cancel_leave_a_finished_download_alone() {
+        use skill_llm::catalog::DownloadState;
+        let (_td, st) = mk_state();
+        let name = "done.gguf".to_string();
+        let downloaded = Some(DownloadState::Downloaded);
+        if let Ok(mut cat) = st.llm_catalog.lock() {
+            let mut e = cat.entries.first().cloned().expect("a bundled catalog entry");
+            e.filename = name.clone();
+            e.state = DownloadState::Downloaded;
+            e.progress = 1.0;
+            cat.entries.push(e);
+        }
+        let req = || Json(LlmFilenameRequest { filename: name.clone() });
+        let r = llm_download_pause_impl(State(st.clone()), req()).await;
+        assert_eq!(r.0["ok"], false);
+        assert_eq!(current_download_state(&st, &name), downloaded);
+        let r = llm_download_cancel_impl(State(st.clone()), req()).await;
+        assert_eq!(r.0["ok"], false);
+        assert_eq!(current_download_state(&st, &name), downloaded);
+
+        // In progress, they act.
+        set_download_state(&st, &name, DownloadState::Downloading, None);
+        let r = llm_download_pause_impl(State(st.clone()), req()).await;
+        assert_eq!(r.0["ok"], true);
+        assert_eq!(current_download_state(&st, &name), Some(DownloadState::Paused));
+        let r = llm_download_cancel_impl(State(st.clone()), req()).await;
+        assert_eq!(r.0["ok"], true);
+        assert_eq!(current_download_state(&st, &name), Some(DownloadState::Cancelled));
     }
 
     #[tokio::test]

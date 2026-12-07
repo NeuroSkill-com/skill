@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Filesystem locations shared by the daemon and the Tauri app.
+//! Filesystem locations shared by the daemon and its clients.
 //!
 //! These have to agree exactly. Bearer auth compares a secret that the daemon
 //! reads from disk against one the app reads from disk, so the two processes
@@ -7,7 +7,7 @@
 //! 401 and the UI simply cannot drive the daemon.
 //!
 //! They used to be two separate implementations (`skill_daemon_state::util` and
-//! `src-tauri/src/daemon_cmds.rs`) and they had already drifted: only the app
+//! the Tauri builds' `daemon_cmds.rs`) and they had already drifted: only the app
 //! honoured `SKILL_DAEMON_CONFIG_ROOT`, so with that variable set the app read a
 //! tmpdir token while the daemon read the real one under `$HOME`. This module
 //! exists so there is one definition to drift from.

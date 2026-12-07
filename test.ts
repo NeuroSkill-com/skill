@@ -107,7 +107,7 @@
  *                          screenshots_around (temporal), search_screenshots_vision (CLIP vector),
  *                          search_screenshots_by_image_b64 (base64 image → CLIP → HNSW),
  *                          screenshots_for_eeg (EEG → screenshots), eeg_for_screenshots (screenshots → EEG)
- * 18. SKILLS (Tauri-only) — Verify WS correctly rejects Tauri-only skill commands
+ * 18. SKILLS (app-only)  — Verify WS correctly rejects app-only skill commands
  *                          (list_skills, get_disabled_skills, set_disabled_skills, sync_skills_now, etc.)
  * 19. UNKNOWN            — Verify error handling for bad commands
  * 20. BROADCASTS         — Listen for server-pushed real-time events
@@ -401,10 +401,11 @@ async function discover(): Promise<number> {
     // smoke-test budget on command timeouts.
     //
     // Match the daemon binary precisely instead: either `skill-daemon`
-    // (sidecar) or the Tauri main binary at `target/{debug,release}/skill`.
+    // (headless) or the app, which runs it inside (`skill-app`, `neuroskill`,
+    // `NeuroSkill.app/Contents/MacOS/NeuroSkill`).
     try {
       const ps = execSync(
-        "pgrep -ifl '(^|/)skill-daemon($|\\s)|target/(debug|release)/skill($|\\s)' 2>/dev/null || true",
+        "pgrep -ifl '(^|/)(skill-daemon|skill-app|neuroskill)($|\\s)|MacOS/NeuroSkill($|\\s)' 2>/dev/null || true",
         { encoding: "utf8" },
       ).trim();
       if (ps) {
@@ -723,7 +724,7 @@ async function testSessions(): Promise<any[]> {
 // Response: { command: "notify", ok: true }
 //
 // What the server does:
-//   Fires a native OS notification via `tauri-plugin-notification`.
+//   Fires a native OS notification (notify-rust, in the daemon).
 //   Useful for triggering alerts from scripts or external automation.
 //   `title` is required; `body` is optional.
 //
@@ -766,7 +767,7 @@ async function testNotify(): Promise<void> {
 // What the server does:
 //   Enqueues the utterance on the dedicated skill-tts OS thread and returns
 //   immediately — the response arrives before audio playback begins.  The TTS
-//   engine (kittentts-rs, ONNX + espeak-ng phonemisation) synthesises and plays
+//   engine (Pocket TTS on RLX by default) synthesises and plays
 //   the audio in the background.  On first call the model is downloaded from
 //   HuggingFace Hub and cached; subsequent calls use the local cache.
 //
@@ -783,7 +784,7 @@ async function testNotify(): Promise<void> {
 async function testSay(): Promise<void> {
   heading("say (TTS)");
   info("Request: { command: 'say', text: '...' }");
-  info("Speaks text via the on-device kittentts engine (ONNX + espeak-ng).");
+  info("Speaks text via the on-device TTS engine (Pocket TTS on RLX by default).");
   info("Returns immediately — audio plays in the background on the skill-tts thread.");
 
   // ── basic utterance ───────────────────────────────────────────────────────
@@ -2071,8 +2072,8 @@ async function testCalibrate(): Promise<void> {
 // What the server does:
 //   Opens the focus-timer window (or brings it to the front if already open)
 //   and immediately starts the work phase using the last-saved preset.
-//   If the window is already open, a `focus-timer-start` Tauri event is emitted
-//   so the running Svelte page starts without a reload.
+//   If the window is already open, a `focus-timer-start` event is emitted so
+//   the running screen starts without a reload.
 //
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -2428,7 +2429,7 @@ async function testDnd(): Promise<void> {
     field("mode_identifier", r.mode_identifier, "macOS Focus mode identifier string");
     field("dnd_active",      r.dnd_active,      "whether the APP has activated DND");
     field("os_active",       r.os_active,       "real OS Focus state (null on non-macOS)");
-    info("dnd-eligibility broadcast (emitted ~4 Hz via WsBroadcaster + Tauri IPC):");
+    info("dnd-eligibility broadcast (emitted ~4 Hz via WsBroadcaster):");
     info("  focus_score  — raw per-tick score");
     info("  avg_score    — rolling average over window_size samples — what triggers DND");
     info("  sample_count — samples collected so far (ramps up from 0 at connect)");
@@ -3416,23 +3417,23 @@ async function testScreenshotSearch(): Promise<void> {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 21. SKILLS (Tauri-only — not WS/HTTP)
+// 21. SKILLS (HTTP routes, not WS commands)
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Community skills management (list, enable/disable, sync) is currently
-// exposed only as Tauri IPC commands, not via the WebSocket/HTTP API.
+// Community skills management (list, enable/disable, sync) is exposed as the
+// daemon's HTTP routes (Settings → Tools uses them), not as WebSocket commands.
 // The commands are:
 //   list_skills, get_disabled_skills, set_disabled_skills,
 //   sync_skills_now, get_skills_refresh_interval, set_skills_refresh_interval,
 //   get_skills_last_sync, get_skills_license
 //
-// Since these are not reachable over WS/HTTP, this test verifies that the
-// server correctly rejects them as unknown commands.
+// Since these are not WebSocket commands, this test verifies that the
+// server correctly rejects them there as unknown commands.
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function testSkillsCommands(): Promise<void> {
-  heading("skills commands (Tauri-only — WS rejection)");
-  info("Skills management is available via Tauri IPC only, not WS/HTTP.");
+  heading("skills commands (not WS commands — WS rejection)");
+  info("Skills management is available through the daemon's HTTP routes, not as WS commands.");
   info("Verifying that the server correctly rejects these as unknown commands.");
 
   const skillsCmds = [
@@ -3449,7 +3450,7 @@ async function testSkillsCommands(): Promise<void> {
       const r = await send({ command: cmd });
       r.ok === false
         ? ok(`${cmd} correctly rejected as unknown command`)
-        : fail(`${cmd}: expected ok=false (Tauri-only), got ok=${r.ok}`);
+        : fail(`${cmd}: expected ok=false (not a WS command), got ok=${r.ok}`);
     } catch (e: any) { fail(`${cmd} test failed: ${e.message}`); }
   }
 }

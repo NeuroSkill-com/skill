@@ -44,13 +44,12 @@ jobs:
           GITHUB_REF_NAME:   ${{ github.ref_name }}
         run: node scripts/ci.mjs resolve-version
 
-      - name: Release setup (Linux deps + Rust + Node + frontend)
+      - name: Release setup (Linux deps + Rust + Node)
         uses: ./.github/actions/release-setup
         with:
           target: x86_64-unknown-linux-gnu
           linux-deps: "true"
           cache-key: linux-release-x86_64-unknown-linux-gnu-v1
-          build-frontend: "true"
 
       # ── Pre-flight: verify every required secret is set ──────────────────────
       # Linux builds don't need platform code-signing credentials (there is no
@@ -58,8 +57,8 @@ jobs:
       # shared Tauri Ed25519 updater signing key is still required.
       - name: Verify signing secrets are present
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: node scripts/ci.mjs verify-secrets TAURI_SIGNING_PRIVATE_KEY
+          SKILL_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: node scripts/ci.mjs verify-secrets SKILL_SIGNING_PRIVATE_KEY
 
       # ── Clean cached outputs that can mask stale release artifacts ──────────
       # rust-cache restores target/dist directories between runs. If a previous
@@ -69,61 +68,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TARGET_ROOT="src-tauri/target/x86_64-unknown-linux-gnu/release"
+          TARGET_ROOT="target/x86_64-unknown-linux-gnu/release"
           rm -rf "$TARGET_ROOT/bundle"
-          rm -f "$TARGET_ROOT/skill"
+          rm -f "$TARGET_ROOT/skill-app"
           rm -rf "dist/linux/x86_64-unknown-linux-gnu"
           echo "✓ Cleared stale target/dist outputs before Linux release build"
 
-      # ── Compile (Rust + daemon via shared recipe) ───────────────────────────
-      - name: Compile (Rust + daemon)
+      # ── Compile: the app (daemon inside) + skill-tty ─────────────────────
+      - name: Compile (Rust)
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
         shell: bash
         run: |
           set -euo pipefail
-          # Shared recipe: daemon (linux = CUDA+wgpu) → tty → app (custom-protocol).
-          # Frontend was built in release-setup (build-frontend: true).
+          # Shared recipe: the app (linux = CUDA+wgpu, daemon inside) → tty.
           node scripts/compile-product.mjs \
             --target x86_64-unknown-linux-gnu \
             --release --locked --timings
-
-      # ── Stage files for packaging ─────────────────────────────────────---
-      # The daemon binary sits next to the app binary.  At runtime the
-      # Tauri app starts the daemon and calls its /service/install endpoint
-      # which self-registers a systemd --user service.  No system-level
-      # service file is needed in the package.
-      - name: Stage files for packaging
-        shell: bash
-        run: |
-          set -euo pipefail
-          PKGROOT="$RUNNER_TEMP/pkgroot"
-          mkdir -p "$PKGROOT/opt/NeuroSkill"
-
-          # Copy Tauri app binary
-          cp src-tauri/target/x86_64-unknown-linux-gnu/release/skill "$PKGROOT/opt/NeuroSkill/skill"
-          chmod +x "$PKGROOT/opt/NeuroSkill/skill"
-
-          # Copy daemon + tty next to the app binary (same layout as macOS / deb/rpm)
-          cp src-tauri/target/x86_64-unknown-linux-gnu/release/skill-daemon "$PKGROOT/opt/NeuroSkill/skill-daemon"
-          chmod +x "$PKGROOT/opt/NeuroSkill/skill-daemon"
-          cp src-tauri/target/x86_64-unknown-linux-gnu/release/skill-tty "$PKGROOT/opt/NeuroSkill/skill-tty"
-          chmod +x "$PKGROOT/opt/NeuroSkill/skill-tty"
-
-          # Verify product binaries are present
-          ls -la "$PKGROOT/opt/NeuroSkill/skill" "$PKGROOT/opt/NeuroSkill/skill-daemon" "$PKGROOT/opt/NeuroSkill/skill-tty"
-
-          # Show staged files
-          find "$PKGROOT"
-
-      # ── Build Linux portable tarball with daemon and service ─────────────
-      - name: Build Linux portable tarball (with daemon)
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/pkgroot"
-          tar -czf "$GITHUB_WORKSPACE/NeuroSkill-linux-x86_64.tar.gz" .
 
       # ── Upload cargo build timings ─────────────────────────────────────────
       # The --timings flag produces an HTML report showing per-crate compile
@@ -133,7 +95,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: cargo-timings-linux
-          path: src-tauri/target/cargo-timings/
+          path: target/cargo-timings/
           retention-days: 30
 
       - name: Build Linux deb/rpm via system tools
@@ -147,7 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TARGET_DIR="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle"
+          TARGET_DIR="target/x86_64-unknown-linux-gnu/release/bundle"
           PORTABLE_DIR="dist/linux/x86_64-unknown-linux-gnu"
           PORTABLE_TAR_COUNT="$(find "$PORTABLE_DIR" -maxdepth 1 -name "*.tar.gz" | wc -l | tr -d ' ')"
 
@@ -166,7 +128,7 @@ jobs:
       - name: Collect artifact paths
         id: artifacts
         run: |
-          TARGET_DIR="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle"
+          TARGET_DIR="target/x86_64-unknown-linux-gnu/release/bundle"
           PORTABLE_DIR="dist/linux/x86_64-unknown-linux-gnu"
 
           DEB="$(find "$TARGET_DIR/deb"      -maxdepth 1 -name "*.deb"               | head -1)"
@@ -200,7 +162,7 @@ jobs:
           DEB="${{ steps.artifacts.outputs.deb }}"
           RPM="${{ steps.artifacts.outputs.rpm }}"
           TAR="${{ steps.artifacts.outputs.portable_tar }}"
-          BIN="src-tauri/target/x86_64-unknown-linux-gnu/release/skill"
+          BIN="target/x86_64-unknown-linux-gnu/release/skill"
 
           DEB_BYTES="$(stat -c %s "$DEB")"
           RPM_BYTES="$(stat -c %s "$RPM")"
@@ -237,11 +199,11 @@ jobs:
       - name: Generate checksums + detached signatures
         id: integrity
         env:
-          TAURI_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SKILL_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          TARGET_DIR="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle"
+          TARGET_DIR="target/x86_64-unknown-linux-gnu/release/bundle"
           CHECKSUMS="$TARGET_DIR/SHA256SUMS-linux-x86_64.txt"
 
           sha256sum \
@@ -250,9 +212,9 @@ jobs:
             "${{ steps.artifacts.outputs.portable_tar }}" \
             > "$CHECKSUMS"
 
-          npx tauri signer sign "${{ steps.artifacts.outputs.deb }}"
-          npx tauri signer sign "${{ steps.artifacts.outputs.rpm }}"
-          npx tauri signer sign "${{ steps.artifacts.outputs.portable_tar }}"
+          cargo run --locked -q -p skill-sign -- "${{ steps.artifacts.outputs.deb }}"
+          cargo run --locked -q -p skill-sign -- "${{ steps.artifacts.outputs.rpm }}"
+          cargo run --locked -q -p skill-sign -- "${{ steps.artifacts.outputs.portable_tar }}"
 
           echo "checksums=$CHECKSUMS" >> "$GITHUB_OUTPUT"
           echo "deb_sig=${{ steps.artifacts.outputs.deb }}.sig" >> "$GITHUB_OUTPUT"
@@ -270,16 +232,17 @@ jobs:
       #   SHA256SUMS-linux-x86_64.txt
       # The portable tarball is the Tauri updater bundle.
       - name: Stage release assets
-        run: >-
-          node scripts/ci.mjs stage-release-assets
-          --platform linux-x86_64 --dir release-assets
-          --updater "${{ steps.artifacts.outputs.portable_tar }}"
-          --sig-file "${{ steps.integrity.outputs.portable_tar_sig }}"
-          "${{ steps.artifacts.outputs.deb }}"
-          "${{ steps.artifacts.outputs.rpm }}"
-          "${{ steps.integrity.outputs.checksums }}"
-          "${{ steps.integrity.outputs.deb_sig }}"
-          "${{ steps.integrity.outputs.rpm_sig }}"
+        run: |
+          set -euo pipefail
+          node scripts/ci.mjs stage-release-assets \
+            --platform linux-x86_64 --dir release-assets \
+            --updater "${{ steps.artifacts.outputs.portable_tar }}" \
+            --sig-file "${{ steps.integrity.outputs.portable_tar_sig }}" \
+            "${{ steps.artifacts.outputs.deb }}" \
+            "${{ steps.artifacts.outputs.rpm }}" \
+            "${{ steps.integrity.outputs.checksums }}" \
+            "${{ steps.integrity.outputs.deb_sig }}" \
+            "${{ steps.integrity.outputs.rpm_sig }}"
 
       - name: Upload release assets
         uses: actions/upload-artifact@v7

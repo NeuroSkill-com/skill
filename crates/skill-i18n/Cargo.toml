@@ -1,0 +1,9 @@
+[package]
+name = "skill-i18n"
+version = "0.0.1"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "NeuroSkill's translations (i18n/<lang>/*.ts, embedded): t/tf by key, in the language set, for the app and the daemon inside it"
+
+[lints]
+workspace = true

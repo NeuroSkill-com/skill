@@ -83,6 +83,19 @@ pub fn validate_pcm_with_whisper(
     reference_text: &str,
     min_word_ratio: f32,
 ) -> anyhow::Result<String> {
+    let transcript = transcribe(pcm, sample_rate, "en")?;
+    anyhow::ensure!(
+        transcript_covers_reference(reference_text, &transcript, min_word_ratio),
+        "Whisper transcript missed reference text.\n\
+         reference: {reference_text:?}\n\
+         heard:     {transcript:?}"
+    );
+    Ok(transcript)
+}
+
+/// What Whisper hears in mono PCM, told it is in `language` (`en`, `fr`, …;
+/// other than English needs a multilingual checkpoint).
+pub fn transcribe(pcm: &[f32], sample_rate: u32, language: &str) -> anyhow::Result<String> {
     use rlx_whisper::WhisperRunner;
 
     let whisper_dir = whisper_weights_dir().with_context(|| {
@@ -97,19 +110,11 @@ pub fn validate_pcm_with_whisper(
         .config_path(whisper_dir.join("config.json"))
         .tokenizer_path(whisper_dir.join("tokenizer.json"))
         .device(Device::Cpu)
-        .language("en")
+        .language(language)
         .build()
         .context("build WhisperRunner")?;
 
-    let transcript = runner.transcribe_greedy(&pcm_16k).context("Whisper transcribe")?;
-
-    anyhow::ensure!(
-        transcript_covers_reference(reference_text, &transcript, min_word_ratio),
-        "Whisper transcript missed reference text.\n\
-         reference: {reference_text:?}\n\
-         heard:     {transcript:?}"
-    );
-    Ok(transcript)
+    runner.transcribe_greedy(&pcm_16k).context("Whisper transcribe")
 }
 
 /// Read a mono WAV file and run [`validate_pcm_with_whisper`].

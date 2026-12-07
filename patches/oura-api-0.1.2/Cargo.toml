@@ -6,11 +6,14 @@
 # That advisory is patched in h2 >= 0.4.16 only; the 0.3 line has no fix, so
 # the vulnerability cannot be resolved while anything depends on reqwest 0.11.
 #
-# This copy differs from crates.io ONLY in the `reqwest` version below
+# This copy differs from crates.io ONLY in the `reqwest` dependency below
 # (0.11 → 0.12). The crate's entire reqwest surface is
 # `blocking::Client` + `get`/`bearer_auth`/`query`/`send`/`error_for_status`/
 # `json` and `reqwest::Error` in its return types — all unchanged across that
 # bump, so no source edits are required.
+#
+# It also builds reqwest on rustls (pure Rust) in place of its default
+# native-tls, which on Linux links the system OpenSSL.
 #
 # Drop this patch if upstream publishes a release on reqwest 0.12+.
 # Tracked at https://github.com/cluebbehusen/rust-oura-api
@@ -46,9 +49,14 @@ version = "1.0.14"
 
 [dependencies.reqwest]
 version = "0.12"
+default-features = false
 features = [
     "json",
     "blocking",
+    "rustls-tls",
+    "charset",
+    "http2",
+    "macos-system-configuration",
 ]
 
 [dependencies.serde]

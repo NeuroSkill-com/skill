@@ -548,8 +548,8 @@ fn mean_metrics_for_window(skill_dir: &Path, eeg_start: u64, eeg_end: u64) -> Op
         };
 
         let Ok(mut stmt) = conn.prepare(&format!(
-            "SELECT TRY_CAST(json_extract_string(metrics_json, '$.relaxation_score') AS DOUBLE),
-                    TRY_CAST(json_extract_string(metrics_json, '$.engagement_score') AS DOUBLE),
+            "SELECT TRY_CAST(COALESCE(json_extract_string(metrics_json, '$.relaxation'), json_extract_string(metrics_json, '$.relaxation_score')) AS DOUBLE),
+                    TRY_CAST(COALESCE(json_extract_string(metrics_json, '$.engagement'), json_extract_string(metrics_json, '$.engagement_score')) AS DOUBLE),
                     TRY_CAST(json_extract_string(metrics_json, '$.faa') AS DOUBLE),
                     TRY_CAST(json_extract_string(metrics_json, '$.tar') AS DOUBLE),
                     TRY_CAST(json_extract_string(metrics_json, '$.mood') AS DOUBLE),

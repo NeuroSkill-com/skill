@@ -59,4 +59,4 @@ Fixes are deduplicated by `(source_id, timestamp)` — the same sync payload can
 - `skill-db` (bundled DuckDB)
 - `serde` / `serde_json`
 
-Zero Tauri dependencies — pure Rust library.
+No UI-framework dependencies — pure Rust library.

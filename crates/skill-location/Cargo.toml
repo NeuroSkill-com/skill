@@ -8,14 +8,15 @@ description = "Cross-platform location — CoreLocation (macOS) with IP-geolocat
 [dependencies]
 serde       = { workspace = true, features = ["derive"] }
 serde_json  = { workspace = true }
-anyhow      = { workspace = true }
 thiserror   = { workspace = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-ureq = { version = "3", features = ["native-tls", "json"] }
+ureq = { version = "3", features = ["json"] }
 
-[build-dependencies]
-cc = "1"
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDate", "NSError", "NSObjCRuntime", "NSObject", "NSRunLoop", "NSString", "NSThread"] }
+objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocation", "CLLocationManager", "CLLocationManagerDelegate", "CLError"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }

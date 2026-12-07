@@ -29,8 +29,6 @@ function manifests(root) {
       if (existsSync(manifest)) found.push(manifest);
     }
   }
-  const app = join(root, "src-tauri", "Cargo.toml");
-  if (existsSync(app)) found.push(app);
   return found;
 }
 

@@ -42,12 +42,30 @@ pub fn spawn(state: AppState) {
     });
 }
 
+/// Where the shell shim writes its logs (`~/.skill/terminal-logs`), for an
+/// engine whose data is in `~/.skill` (`skill_dir`) only: those logs are its
+/// to take. An engine with a data folder of its own (a test's, run with the
+/// user's HOME) would take them into its own database, or, finding no
+/// commands of theirs there, delete them.
+pub(crate) fn terminal_logs_of(skill_dir: &Path, home: &Path) -> Option<PathBuf> {
+    let default = home.join(".skill");
+    let same =
+        skill_dir == default || matches!((skill_dir.canonicalize(), default.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    same.then(|| default.join("terminal-logs"))
+}
+
+/// [`terminal_logs_of`] this engine.
+pub(crate) fn terminal_logs(state: &AppState) -> Option<PathBuf> {
+    let skill_dir = state.skill_dir.lock().ok()?.clone();
+    terminal_logs_of(&skill_dir, &dirs::home_dir()?)
+}
+
 fn run_once(state: &AppState) -> anyhow::Result<()> {
-    let Some(home) = dirs::home_dir() else { return Ok(()) };
-    let dir = home.join(".skill").join("terminal-logs");
+    let Some(dir) = terminal_logs(state) else { return Ok(()) };
     if !dir.is_dir() {
         return Ok(());
     }
+    drop_orphan_indexes(&dir, std::time::SystemTime::now());
 
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
@@ -67,6 +85,36 @@ fn run_once(state: &AppState) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// How old an index with no log beside it must be to be dropped: a shim
+/// writes both from its start, so a day leaves no doubt it is not starting.
+const ORPHAN_INDEX_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Timing indexes (`.idx`) in `dir` whose log is gone (neither `.log` nor a
+/// legacy `.log.zst` beside them), older than [`ORPHAN_INDEX_AFTER`]: of no
+/// use without it, and left behind (hundreds of them) by older versions.
+/// Returns how many went.
+fn drop_orphan_indexes(dir: &Path, now: std::time::SystemTime) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut dropped = 0;
+    for path in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+        if path.extension().is_none_or(|e| e != "idx") {
+            continue;
+        }
+        let log = path.with_extension("log");
+        let zst = path.with_extension("log.zst");
+        let old = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= ORPHAN_INDEX_AFTER));
+        if old && !log.exists() && !zst.exists() && std::fs::remove_file(&path).is_ok() {
+            dropped += 1;
+        }
+    }
+    if dropped > 0 {
+        debug!(dropped, "terminal logs: indexes without their log removed");
+    }
+    dropped
 }
 
 fn finalize_one(state: &AppState, log_path: &Path) -> anyhow::Result<()> {
@@ -134,13 +182,7 @@ fn finalize_one(state: &AppState, log_path: &Path) -> anyhow::Result<()> {
 
         // Compress the raw slice. Level 3 is the zstd default — fast and good
         // ratio on highly-repetitive ANSI streams.
-        let raw_zstd = match zstd::encode_all(&raw_slice[..], 3) {
-            Ok(v) => Some(v),
-            Err(e) => {
-                warn!(error = %e, "zstd encode failed; storing stripped text only");
-                None
-            }
-        };
+        let raw_zstd = Some(crate::zst::encode(&raw_slice, 3));
 
         store.insert_terminal_output(cmd_id, start_us, end_us, raw_zstd.as_deref(), raw_size, &stripped);
         written += 1;
@@ -311,6 +353,41 @@ fn get_store(state: &AppState) -> Option<ActivityStoreAdapter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shim's logs are taken by the engine whose data is in `~/.skill`
+    /// (by any path to it), not by one with a data folder of its own.
+    #[test]
+    fn only_the_engine_of_home_takes_its_terminal_logs() {
+        let td = tempfile::TempDir::new().unwrap();
+        let home = td.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join(".skill")).unwrap();
+        let logs = Some(home.join(".skill").join("terminal-logs"));
+        assert_eq!(terminal_logs_of(&home.join(".skill"), &home), logs);
+        std::os::unix::fs::symlink(home.join(".skill"), home.join("data")).unwrap();
+        assert_eq!(terminal_logs_of(&home.join("data"), &home), logs, "a link to it");
+        std::fs::create_dir_all(home.join("test-data")).unwrap();
+        assert_eq!(terminal_logs_of(&home.join("test-data"), &home), None, "a test's own");
+        assert_eq!(terminal_logs_of(&home.join("missing"), &home), None);
+    }
+
+    /// An index whose log is gone goes once it is a day old; one with its
+    /// log (live or legacy compressed), or new, stays.
+    #[test]
+    fn indexes_without_their_log_are_dropped() {
+        let td = tempfile::TempDir::new().unwrap();
+        let dir = td.path();
+        for name in ["a.idx", "b.idx", "b.log", "c.idx", "c.log.zst", "d.log"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let now = std::time::SystemTime::now();
+        assert_eq!(drop_orphan_indexes(dir, now), 0, "new: kept");
+        let later = now + ORPHAN_INDEX_AFTER + Duration::from_secs(60);
+        assert_eq!(drop_orphan_indexes(dir, later), 1);
+        assert!(!dir.join("a.idx").exists(), "its log gone: dropped");
+        for kept in ["b.idx", "b.log", "c.idx", "c.log.zst", "d.log"] {
+            assert!(dir.join(kept).exists(), "{kept} kept");
+        }
+    }
 
     fn entry(offset: u64, micros: u64) -> IdxEntry {
         IdxEntry { offset, micros }

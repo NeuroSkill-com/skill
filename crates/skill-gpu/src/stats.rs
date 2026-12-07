@@ -658,7 +658,7 @@ mod macos {
 // * GPU topology (VRAM total, unified-memory flag, backend) is static — detect
 //   it once via `SystemSpecs::detect()` and cache forever in `GPU_STATIC`.
 //   `detect()` may spawn short-lived child processes (nvidia-smi, rocm-smi …)
-//   so we must not call it on every Tauri poll.
+//   so we must not call it on every UI poll.
 //
 // * Available RAM for unified-memory platforms is dynamic — a background
 //   thread wakes every `FREE_RAM_INTERVAL` and calls

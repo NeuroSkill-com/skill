@@ -760,7 +760,9 @@ fn download_mlx_snapshot(entry: &LlmModelEntry, progress: &Arc<Mutex<DownloadPro
     }
 
     let endpoint = std::env::var("HF_ENDPOINT").unwrap_or_else(|_| "https://huggingface.co".into());
-    let mut builder = ApiBuilder::new().with_endpoint(endpoint);
+    // `from_env` like the `Cache::from_env()` lookups: `new` ignores HF_HOME,
+    // so with it set a finished snapshot was never found again.
+    let mut builder = ApiBuilder::from_env().with_endpoint(endpoint);
     if let Ok(token) = std::env::var("HF_TOKEN").or_else(|_| std::env::var("HUGGING_FACE_HUB_TOKEN")) {
         builder = builder.with_token(Some(token));
     }
@@ -916,7 +918,10 @@ fn register_snapshot(
 /// "378 / 378 MB · 10.6 MB/s · 0s left" line — indistinguishable from a hang,
 /// at exactly the point where a user is most likely to force-quit and leave a
 /// partial file behind.
-fn sha256_file_hex_reporting(path: &Path, progress: Option<&Arc<Mutex<DownloadProgress>>>) -> anyhow::Result<String> {
+pub(crate) fn sha256_file_hex_reporting(
+    path: &Path,
+    progress: Option<&Arc<Mutex<DownloadProgress>>>,
+) -> anyhow::Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
 

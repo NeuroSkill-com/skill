@@ -49,7 +49,7 @@ pub fn new_log_buffer() -> LlmLogBuffer {
 /// and `run_actor` (which creates it) can hold a reference.
 pub type LlmLogFile = Arc<Mutex<std::io::BufWriter<std::fs::File>>>;
 
-/// Append a log entry to the in-memory buffer, emit a `llm:log` Tauri event,
+/// Append a log entry to the in-memory buffer, emit a `llm:log` daemon event,
 /// and optionally write to the per-session log file.
 pub fn push_log_inner(
     app: &dyn LlmEventEmitter,
@@ -58,7 +58,29 @@ pub fn push_log_inner(
     level: &str,
     msg: &str,
 ) {
-    llm_log!("llm", "[{level}] {msg}");
+    // (warnings and errors print even with LLM logging off)
+    push_log_with(app, buf, file, level, msg, level != "info");
+}
+
+/// [`push_log_inner`] for a lifecycle line (load, ready, each request), printed
+/// even with LLM logging off.
+pub fn push_log_always(app: &dyn LlmEventEmitter, buf: &LlmLogBuffer, file: Option<&LlmLogFile>, msg: &str) {
+    push_log_with(app, buf, file, "info", msg, true);
+}
+
+fn push_log_with(
+    app: &dyn LlmEventEmitter,
+    buf: &LlmLogBuffer,
+    file: Option<&LlmLogFile>,
+    level: &str,
+    msg: &str,
+    always: bool,
+) {
+    if always {
+        crate::log::write_log_always("llm", &format!("[{level}] {msg}"));
+    } else {
+        llm_log!("llm", "[{level}] {msg}");
+    }
     let ts = unix_ts_ms();
     let entry = LlmLogEntry {
         ts,

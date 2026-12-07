@@ -167,7 +167,7 @@ function defaultFeatures(): string {
 
 function daemonBin(release: boolean): string {
   const profile = release ? "release" : "debug";
-  return join(ROOT, "src-tauri", "target", profile, "skill-daemon");
+  return join(ROOT, "target", profile, "skill-daemon");
 }
 
 function findDaemonPids(): number[] {

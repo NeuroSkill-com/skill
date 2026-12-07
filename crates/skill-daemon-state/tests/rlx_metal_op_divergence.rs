@@ -147,7 +147,7 @@ type EmbeddingGraph = (Graph, Vec<(String, Vec<f32>)>, usize);
 /// `text_embedder` does. Returns `None` when the model is not available.
 fn build_embedding_graph() -> Option<EmbeddingGraph> {
     let repo_id = "nomic-ai/nomic-embed-text-v1.5";
-    let repo = hf_hub::api::sync::ApiBuilder::new()
+    let repo = hf_hub::api::sync::ApiBuilder::from_env()
         .with_progress(false)
         .build()
         .ok()?

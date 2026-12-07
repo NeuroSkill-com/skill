@@ -11,6 +11,9 @@
 
 // Emit `cargo:rustc-link-*` directives when `enabled` and target OS is Linux.
 pub fn link_system_openblas(enabled: bool) {
+    // Without a rerun rule Cargo reruns the script on any change to the
+    // crate's files; it reads none of them (its own source is tracked).
+    println!("cargo:rerun-if-changed=build.rs");
     if !enabled || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }

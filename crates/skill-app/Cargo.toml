@@ -1,0 +1,91 @@
+[package]
+name = "skill-app"
+version.workspace = true
+edition = "2024"
+license = "GPL-3.0-only"
+description = "The native desktop client on threers: a winit window drawing threers-ui, talking to skill-daemon over its HTTP API. Replaces the Tauri app screen by screen."
+publish = false
+
+[[bin]]
+name = "skill-app"
+path = "src/main.rs"
+
+[features]
+# The OS umbrellas of the daemon inside (GPU backends): product builds pass one.
+apple = ["skill-daemon/apple"]
+linux = ["skill-daemon/linux"]
+windows = ["skill-daemon/windows"]
+
+[dependencies]
+skill-i18n = { path = "../skill-i18n" }
+# `render` is the wgpu backend that `UiPass` draws with, `ui` the retained UI
+# (threers-ui), `sketch` the winit dependency. Audio, captions-only, JPEG and
+# the rest of the defaults are left out. `parallel` paints large shapes with rayon.
+# Its GitHub main, pinned in Cargo.lock (as rlx is): the window, present and
+# UI fixes the app needs are past the crates.io 0.1.0 release. Locally,
+# .cargo/threers-local.toml can point it at ../threers.
+threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel"] }
+winit = "0.30"
+# Screen readers: threers' accessibility tree told to the system.
+accesskit_winit = "0.34"
+# HTTP to the daemon on 127.0.0.1, and HTTPS (rustls) for updates from GitHub.
+ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+# Wire types (VersionResponse, StatusResponse) and the token path, shared with
+# the daemon so the two can't drift.
+skill-daemon-common = { path = "../skill-daemon-common" }
+# Markdown (changelog, help, chat replies), parsed only: no HTML out.
+pulldown-cmark = { version = "0.13", default-features = false }
+# Local times on the Downloads page.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Copying a new API token's secret.
+arboard = { version = "3", default-features = false }
+# The menu-bar icon (its menu is muda, re-exported) and global shortcuts:
+# the versions the Tauri shell already builds.
+tray-icon = "0.25"
+global-hotkey = "0.8"
+# Launch at login: the Tauri shell's own implementation (LaunchAgent,
+# XDG autostart, HKCU Run).
+skill-autostart = { path = "../skill-autostart" }
+# The daemon itself, run in this process (src/embedded.rs): one binary.
+skill-daemon = { path = "../skill-daemon" }
+# Where the bundled voices and samples are (set before the daemon starts).
+skill-tts = { path = "../skill-tts" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "signal", "macros"] }
+# Updates: the signed manifest and archive (minisign, as the Tauri updater),
+# unpacked in place.
+minisign-verify = "0.3"
+base64 = "0.22"
+qrcodegen = "1.8"
+flate2 = "1"
+tar = "0.4"
+semver = "1"
+dirs = "6"
+skill-constants = { path = "../skill-constants" }
+# The daemon's events (a WebSocket on 127.0.0.1): no TLS.
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+log = "0.4"
+env_logger = "0.11"
+zip = { workspace = true }
+
+[dev-dependencies]
+# Tests check the pane names the Permissions tab sends.
+skill-permissions = { path = "../skill-permissions" }
+# ... and the virtual device presets it sends.
+skill-lsl = { path = "../skill-lsl" }
+
+[lints]
+workspace = true
+
+# The tray on Linux runs on a GTK thread of its own (tray-icon's own GTK).
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
+# neuroskill:// links on macOS arrive as Apple Events (src/mac_links.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry"] }
+# System notifications (src/mac_links.rs: UNUserNotificationCenter).
+block2 = "0.6"
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationTrigger"] }

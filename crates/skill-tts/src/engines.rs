@@ -2,7 +2,7 @@
 // Copyright (C) 2026 NeuroSkill.com
 //! Pluggable RLX TTS engines behind a single dedicated worker thread.
 //!
-//! Mirrors `kitten.rs` (worker + command channel + rodio playback) but dispatches
+//! A worker thread, a command channel and rodio playback, dispatching
 //! across engines via the [`Synthesizer`] trait, selected at runtime by
 //! [`crate::active_engine`]. Qwen3-TTS, Orpheus, and Kyutai-TTS route through
 //! patched `rlx-models` crates (see workspace `[patch.crates-io]`).
@@ -42,20 +42,31 @@ pub fn voices_for(engine: &str) -> Vec<String> {
             .map(|s| (*s).to_string())
             .collect(),
         "orpheus" => rlx_orpheus::VOICES.iter().map(|s| (*s).to_string()).collect(),
-        "voxtral-tts" | "voxtral" => rlx_tts_bench_voxtral_voices(),
+        "voxtral-tts" => VOXTRAL_VOICES.iter().map(|s| (*s).to_string()).collect(),
+        "pocket-tts" => skill_constants::POCKET_TTS_VOICES
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect(),
         _ => Vec::new(),
     }
 }
 
-/// Engine ids the UI / daemon can select (legacy kitten/neutts + native catalog).
+/// Engine ids the UI / daemon can select (the default first, neutts, the native catalog).
 pub fn list_engine_ids() -> Vec<&'static str> {
-    let mut v = vec!["kitten", "neutts", "qwen3-tts", "orpheus", "kyutai-tts", "inflect-nano"];
+    let mut v = vec![
+        "pocket-tts",
+        "neutts",
+        "qwen3-tts",
+        "orpheus",
+        "kyutai-tts",
+        "inflect-nano",
+        "voxtral-tts",
+        "sesame",
+        "gepard",
+        "metavoice",
+    ];
     for id in rlx_tts_bench::adapters::all_model_ids() {
-        if id == "fake" || id == "kittentts" {
-            continue;
-        }
-        // Prefer skill aliases (kyutai-tts) over bench short ids when duplicated.
-        if id == "kyutai" || id == "qwen3-tts" || id == "orpheus" {
+        if id == "fake" {
             continue;
         }
         if !v.contains(&id) {
@@ -65,24 +76,7 @@ pub fn list_engine_ids() -> Vec<&'static str> {
     v
 }
 
-fn normalize_engine_id(engine: &str) -> String {
-    match engine.trim().to_ascii_lowercase().as_str() {
-        "qwen3_tts" => "qwen3-tts".into(),
-        "kyutai" => "kyutai-tts".into(),
-        "inflect_nano" => "inflect-nano".into(),
-        "moss_nano" => "moss-nano".into(),
-        "f5_tts" | "f5-tts" => "f5tts".into(),
-        "voxtral" => "voxtral-tts".into(),
-        "pocket" => "pocket-tts".into(),
-        "parler" => "parlertts".into(),
-        "styletts" | "kokoro" => "styletts2".into(),
-        other => other.to_string(),
-    }
-}
-
-fn rlx_tts_bench_voxtral_voices() -> Vec<String> {
-    Vec::new()
-}
+use crate::catalog::normalize_engine_id;
 
 /// Wrap a `rlx-tts-bench` adapter as a skill [`Synthesizer`].
 struct BenchSynth {
@@ -123,11 +117,7 @@ impl Synthesizer for BenchSynth {
 
 fn build_bench_synthesizer(engine: &str) -> Result<Box<dyn Synthesizer>> {
     let id = normalize_engine_id(engine);
-    // Bench uses short id `kyutai` for Kyutai-TTS.
-    let bench_id = match id.as_str() {
-        "kyutai-tts" => "kyutai",
-        other => other,
-    };
+    let bench_id = id.as_str();
     crate::weights_download::ensure_bench_engine_weights_with_progress(bench_id, |label, done, total| {
         // Progress is surfaced via the TTS init callback when one is active;
         // always log so Settings → Voice can show download activity.
@@ -151,6 +141,32 @@ fn build_bench_synthesizer(engine: &str) -> Result<Box<dyn Synthesizer>> {
             .unwrap_or_default()
     );
     Ok(Box::new(BenchSynth { adapter, device }))
+}
+
+/// The language the active voice speaks, as a code (`en`, `fr`, …): what
+/// words to be spoken are best written in.
+pub fn speaking_language() -> &'static str {
+    let (engine, model, _) = crate::active_engine();
+    if normalize_engine_id(&engine) != "pocket-tts" {
+        return "en";
+    }
+    match pocket_language(&model).as_str() {
+        "french" => "fr",
+        "german" => "de",
+        "spanish" => "es",
+        "italian" => "it",
+        "portuguese" => "pt",
+        "dutch" => "nl",
+        _ => "en",
+    }
+}
+
+/// The voice `engine` speaks with when none is chosen.
+pub fn default_voice(engine: &str, model: &str) -> String {
+    match normalize_engine_id(engine).as_str() {
+        "pocket-tts" => skill_constants::pocket_tts_native_voice(&pocket_language(model)).to_string(),
+        id => voices_for(id).into_iter().next().unwrap_or_default(),
+    }
 }
 
 /// Preset voices for the currently active engine.
@@ -225,6 +241,228 @@ impl Synthesizer for KyutaiSynth {
     }
 }
 
+// ─── Sesame, Gepard, MetaVoice ──────────────────────────────────────────────────
+
+/// The experimental speech language models, each with RLX graphs of its own. A
+/// voice that is a file is a recording to clone (not Gepard).
+enum SpeechLm {
+    Sesame(Box<rlx_sesame::SesameCSM>),
+    Gepard(Box<rlx_gepard::GepardSynthesizer>),
+    MetaVoice(Box<rlx_metavoice::MetaVoice>),
+}
+
+impl SpeechLm {
+    fn load(engine: &str, device: Device) -> Result<Self> {
+        crate::weights_download::ensure_bench_engine_weights(engine)
+            .with_context(|| format!("ensure weights for TTS engine '{engine}'"))?;
+        // Where the download says they are.
+        let dir = |key: &str| {
+            std::env::var_os(key)
+                .map(PathBuf::from)
+                .with_context(|| format!("{key} is not set"))
+        };
+        Ok(match engine {
+            "sesame" => Self::Sesame(Box::new(
+                rlx_sesame::SesameCSM::open(dir("RLX_SESAME_DIR")?, device).context("load Sesame")?,
+            )),
+            "gepard" => {
+                let mut tts =
+                    rlx_gepard::GepardSynthesizer::open(dir("RLX_GEPARD_DIR")?, device).context("load Gepard")?;
+                // Sampled, it says coherent but wrong words.
+                tts.opts.greedy = true;
+                tts.opts.seed = 0;
+                Self::Gepard(Box::new(tts))
+            }
+            "metavoice" => Self::MetaVoice(Box::new(
+                rlx_metavoice::MetaVoice::open(dir("RLX_METAVOICE_DIR")?, device).context("load MetaVoice")?,
+            )),
+            other => anyhow::bail!("unknown TTS engine '{other}'"),
+        })
+    }
+}
+
+impl Synthesizer for SpeechLm {
+    fn synthesize(&mut self, text: &str, voice: &str) -> Result<(Vec<f32>, u32)> {
+        let clip = Some(Path::new(voice.trim())).filter(|p| p.is_file());
+        Ok(match self {
+            Self::Sesame(tts) => {
+                let clip = clip.map(rlx_sesame::load_wav_mono_24k).transpose()?;
+                (tts.synthesize(text, clip.as_deref())?, 24_000)
+            }
+            Self::Gepard(tts) => (tts.synthesize(text, "")?, 22_050),
+            Self::MetaVoice(tts) => {
+                // Its first stage runs on the CPU, over a second a token.
+                let opts = rlx_metavoice::InferOpts {
+                    max_new_tokens: (text.split_whitespace().count().max(1) * 8 + 32).clamp(48, 96),
+                    ..Default::default()
+                };
+                (tts.synthesize(text, clip, &opts)?, rlx_metavoice::SAMPLE_RATE)
+            }
+        })
+    }
+}
+
+// ─── Voxtral-TTS ────────────────────────────────────────────────────────────────
+
+/// Voxtral's voices fetched with it; the first is the default.
+const VOXTRAL_VOICES: [&str; 4] = ["neutral_female", "neutral_male", "cheerful_female", "cheerful_male"];
+
+struct VoxtralSynth {
+    runner: rlx_voxtral_tts::VoxtralTtsRunner,
+    tokenizer: rlx_voxtral_tts::speech_tokenizer::SpeechTokenizer,
+}
+
+impl VoxtralSynth {
+    fn load(device: Device) -> Result<Self> {
+        crate::weights_download::ensure_bench_engine_weights("voxtral-tts")?;
+        let dir = skill_dir().join("models/voxtral-tts");
+        let runner = rlx_voxtral_tts::VoxtralTtsRunnerBuilder::default()
+            .model_dir(&dir)
+            .device(device)
+            .build()
+            .context("load Voxtral-TTS")?;
+        let tokenizer =
+            rlx_voxtral_tts::speech_tokenizer::SpeechTokenizer::from_model_dir(&dir).context("Voxtral's tokenizer")?;
+        Ok(Self { runner, tokenizer })
+    }
+}
+
+impl Synthesizer for VoxtralSynth {
+    fn synthesize(&mut self, text: &str, voice: &str) -> Result<(Vec<f32>, u32)> {
+        let voice = VOXTRAL_VOICES
+            .iter()
+            .find(|v| **v == voice.trim())
+            .unwrap_or(&VOXTRAL_VOICES[0]);
+        let prompt = self
+            .tokenizer
+            .encode_speech(text, voice)
+            .context("voxtral-tts prompt")?;
+        // The runner writes a WAV: read back for the PCM.
+        let tmp = std::env::temp_dir().join(format!("skill-tts-voxtral-{}.wav", std::process::id()));
+        let made = self
+            .runner
+            .synthesize_native(&prompt, voice, &tmp, &rlx_voxtral_tts::GenerationConfig::default())
+            .and_then(|_| {
+                let rate = hound::WavReader::open(&tmp)?.spec().sample_rate;
+                Ok((read_wav_mono_f32(&tmp)?, rate))
+            });
+        let _ = std::fs::remove_file(&tmp);
+        made.context("voxtral-tts synthesize")
+    }
+}
+
+// ─── Pocket TTS ─────────────────────────────────────────────────────────────────
+//
+// The default: Kyutai's Pocket TTS (FlowLM + Mimi decoder), RLX graphs on every
+// backend. A language's weights (219 MB) and a voice (about 6 MB) come from the
+// Hub when first asked for.
+
+struct PocketSynth {
+    tts: rlx_pocket_tts::PocketTts,
+    language: String,
+    /// The voice last used, ready to generate from.
+    voice: Option<(String, rlx_pocket_tts::VoiceState)>,
+}
+
+impl PocketSynth {
+    fn load(model: &str, device: Device) -> Result<Self> {
+        let language = pocket_language(model);
+        let root = pocket_files(
+            &language,
+            &["model.safetensors", "tokenizer.model"],
+            skill_constants::pocket_tts_native_voice(&language),
+        )?;
+        let tts = rlx_pocket_tts::PocketTts::open(&root, &language, device)
+            .with_context(|| format!("open Pocket TTS ({language}) on {device:?}"))?;
+        let mut synth = Self {
+            tts,
+            language,
+            voice: None,
+        };
+        // A device that loads but cannot run it fails here, so the next in
+        // the chain is tried; and the graphs are compiled for the first words.
+        synth.synthesize("Ready.", "").context("Pocket TTS warm-up")?;
+        Ok(synth)
+    }
+
+    fn use_voice(&mut self, name: &str) -> Result<()> {
+        // None chosen, or another engine's (a setting kept from it): the
+        // language's own.
+        let name = skill_constants::POCKET_TTS_VOICES
+            .iter()
+            .find(|v| v.eq_ignore_ascii_case(name.trim()))
+            .copied()
+            .unwrap_or_else(|| skill_constants::pocket_tts_native_voice(&self.language));
+        if self.voice.as_ref().is_some_and(|(v, _)| v == name) {
+            return Ok(());
+        }
+        let root = pocket_files(&self.language, &[], name)?;
+        let file = root.join(format!("languages/{}/embeddings/{name}.safetensors", self.language));
+        let state = self.tts.load_voice(&file.to_string_lossy())?;
+        self.voice = Some(((*name).to_string(), state));
+        Ok(())
+    }
+}
+
+impl Synthesizer for PocketSynth {
+    fn synthesize(&mut self, text: &str, voice: &str) -> Result<(Vec<f32>, u32)> {
+        self.use_voice(voice)?;
+        let (_, state) = self.voice.as_ref().context("no voice")?;
+        let audio = self.tts.generate(text, state).context("pocket-tts synthesize")?;
+        Ok((audio.samples, audio.sample_rate))
+    }
+}
+
+/// The language a `model` setting names (the default for none or another
+/// engine's).
+fn pocket_language(model: &str) -> String {
+    let languages = skill_constants::POCKET_TTS_LANGUAGES;
+    (*languages.iter().find(|l| **l == model.trim()).unwrap_or(&languages[0])).to_string()
+}
+
+/// `names` of `language` and its voice `voice`, fetched if not here yet: the
+/// snapshot they are in, laid out as the repository.
+fn pocket_files(language: &str, names: &[&str], voice: &str) -> Result<PathBuf> {
+    use hf_hub::api::sync::ApiBuilder;
+
+    let cache = skill_dir().join("models/pocket-tts/hf-cache");
+    std::fs::create_dir_all(&cache).ok();
+    let repo_id = skill_constants::POCKET_TTS_HF_REPO;
+    let voice = format!("embeddings/{voice}.safetensors");
+    let wanted: Vec<String> = names
+        .iter()
+        .copied()
+        .chain([voice.as_str()])
+        .map(|n| format!("languages/{language}/{n}"))
+        .collect();
+    // All here: no network.
+    let cached = hf_hub::Cache::new(cache.clone()).model(repo_id.to_string());
+    let repo = if wanted.iter().all(|f| cached.get(f).is_some()) {
+        None
+    } else {
+        Some(
+            ApiBuilder::new()
+                .with_cache_dir(cache)
+                .build()
+                .context("init hf-hub api")?
+                .model(repo_id.to_string()),
+        )
+    };
+    let mut last = None;
+    for f in &wanted {
+        last = Some(match (&repo, cached.get(f)) {
+            (_, Some(path)) => path,
+            (Some(repo), None) => repo.get(f).with_context(|| format!("download {repo_id}/{f}"))?,
+            (None, None) => anyhow::bail!("{f} left the cache"),
+        });
+    }
+    // `<snapshot>/languages/<language>/embeddings/<voice>.safetensors`
+    last.as_deref()
+        .and_then(|p| p.ancestors().nth(4))
+        .map(Path::to_path_buf)
+        .context("unexpected hf-hub cache layout")
+}
+
 // ─── Inflect-Nano ─────────────────────────────────────────────────────────────
 //
 // Inflect-Nano-v1: FastSpeech-style acoustic + Snake HiFi-GAN vocoder, single
@@ -283,6 +521,11 @@ fn resolve_device() -> Device {
     skill_tts_device_override().unwrap_or_else(rlx_orpheus::preferred_synth_device)
 }
 
+/// Where Pocket TTS runs: `SKILL_TTS_DEVICE`, else the best there is.
+fn pocket_device() -> Device {
+    skill_tts_device_override().unwrap_or_else(|| skill_accel::best(skill_accel::parse_device("auto")))
+}
+
 /// `SKILL_TTS_DEVICE` override shared by Qwen3-TTS and Orpheus.
 fn skill_tts_device_override() -> Option<Device> {
     let v = std::env::var("SKILL_TTS_DEVICE").ok()?;
@@ -307,6 +550,7 @@ fn build_synthesizer(engine: &str, model: &str) -> Result<Box<dyn Synthesizer>> 
     let first = match id.as_str() {
         "qwen3-tts" | "qwen3_tts" | "inflect-nano" | "inflect_nano" => resolve_device(),
         "kyutai-tts" | "kyutai" => kyutai_device(),
+        "pocket-tts" | "pocket" => pocket_device(),
         _ => return build_synthesizer_on(engine, model, resolve_device()),
     };
     skill_accel::load_with_fallback(&format!("TTS ({id})"), first, &[], |d| {
@@ -336,6 +580,9 @@ fn build_synthesizer_on(engine: &str, model: &str, device: Device) -> Result<Box
                 .context("build Qwen3-TTS runner")?;
             Ok(Box::new(Qwen3Synth { runner }))
         }
+        id @ ("sesame" | "gepard" | "metavoice") => Ok(Box::new(SpeechLm::load(id, device)?)),
+        "voxtral-tts" | "voxtral" => Ok(Box::new(VoxtralSynth::load(device)?)),
+        "pocket-tts" | "pocket" => Ok(Box::new(PocketSynth::load(model, device)?)),
         "orpheus" => {
             apply_orpheus_tts_env_defaults();
             let (gguf, snac) = ensure_orpheus_models()?;
@@ -373,7 +620,7 @@ fn build_synthesizer_on(engine: &str, model: &str, device: Device) -> Result<Box
         // DISABLED FOR NOW — rlx-tiny-tts reshape bug (see TinyTtsSynth above).
         // "tiny-tts" | "tiny_tts" => { ... }
 
-        // Full native catalog via rlx-tts-bench (no ONNX Runtime).
+        // The rest of the native catalog, via rlx-tts-bench.
         other => build_bench_synthesizer(other),
     }
 }
@@ -397,7 +644,7 @@ fn resolve_bundle_dir(model: &str, env_var: &str, subdir: &str, export_hint: &st
             return Ok(p);
         }
     }
-    // Shipped inside the app bundle (Tauri `resources/tts/<subdir>`).
+    // Shipped inside the app bundle (`resources/tts/<subdir>`).
     if let Some(res) = crate::tts_resource_dir() {
         let p = res.join("tts").join(subdir);
         if is_bundle(&p) {
@@ -856,20 +1103,10 @@ fn orpheus_snac_path(dest: &Path) -> Result<PathBuf> {
 /// Synthesize `text` with the active engine and return mono PCM + sample rate
 /// **without** playing it. Builds a fresh synthesizer each call — intended for
 /// file export / verification, not the hot speak path.
-///
-/// The legacy engines are not in the native catalog: Kitten (the default)
-/// synthesises on its own worker, reusing the model `say` loaded.
 pub fn synthesize_pcm(text: &str) -> Result<(Vec<f32>, u32)> {
     let (engine, model, voice) = crate::active_engine();
-    match engine.trim().to_ascii_lowercase().as_str() {
-        "" | "kitten" => {
-            #[cfg(tts_kitten_active)]
-            return crate::kitten::synthesize_pcm(text, &voice).map(|pcm| (pcm, crate::kitten::SAMPLE_RATE));
-            #[cfg(not(tts_kitten_active))]
-            anyhow::bail!("KittenTTS is not built into this daemon");
-        }
-        "neutts" => anyhow::bail!("NeuTTS can only speak aloud; it can't synthesise to a buffer for validation"),
-        _ => {}
+    if engine == "neutts" {
+        anyhow::bail!("NeuTTS can only speak aloud; it can't synthesise to a buffer for validation");
     }
     let mut synth = build_synthesizer(&engine, &model)?;
     synth.synthesize(text, &voice)
@@ -1001,7 +1238,8 @@ fn ensure_current(cur: &mut Option<Current>) -> Result<()> {
 /// this worker runs on a `OnceLock` thread that never exits.
 fn speak(current: &mut Option<Current>, text: &str, voice: String) {
     if let Err(e) = ensure_current(current) {
-        tts_log!("tts", "engine load failed: {e}");
+        tts_log!("tts", "engine load failed: {e:#}");
+        crate::note_speech_error(&format!("{e:#}"));
         return;
     }
     let voice = if voice.trim().is_empty() {
@@ -1011,7 +1249,10 @@ fn speak(current: &mut Option<Current>, text: &str, voice: String) {
     };
 
     let stream = rodio::DeviceSinkBuilder::open_default_sink()
-        .map_err(|e| tts_log!("tts", "could not open audio: {e}"))
+        .map_err(|e| {
+            tts_log!("tts", "could not open audio: {e}");
+            crate::note_speech_error(&format!("could not open audio: {e}"));
+        })
         .ok();
     let (Some(c), Some(s)) = (current.as_mut(), stream.as_ref()) else {
         tts_log!("tts", "speak skipped: no audio device");
@@ -1025,7 +1266,10 @@ fn speak(current: &mut Option<Current>, text: &str, voice: String) {
         // Blocks until the buffer and its tail silence have played, so the
         // device drop below never clips audio.
         Ok((pcm, sr)) => play_f32_audio(s, pcm, sr),
-        Err(e) => tts_log!("tts", "synthesis error: {e}"),
+        Err(e) => {
+            tts_log!("tts", "synthesis error: {e:#}");
+            crate::note_speech_error(&format!("{e:#}"));
+        }
     }
 }
 
@@ -1088,8 +1332,24 @@ mod tests {
 
     #[test]
     fn unknown_engine_has_no_preset_voices() {
-        assert!(voices_for("kitten").is_empty());
+        assert_eq!(voices_for("kitten"), voices_for("pocket-tts"), "KittenTTS is gone");
         assert!(voices_for("nope").is_empty());
+    }
+
+    #[test]
+    fn pocket_tts_falls_back_to_its_default_language() {
+        assert_eq!(pocket_language(""), "english_2026-10");
+        assert_eq!(pocket_language("french"), "french");
+        assert_eq!(pocket_language("Qwen/Qwen3-TTS"), "english_2026-10");
+        assert_eq!(default_voice("pocket-tts", ""), "alba");
+        assert_eq!(default_voice("pocket-tts", "german"), "juergen");
+        // Every language's own voice is one there is.
+        for l in skill_constants::POCKET_TTS_LANGUAGES {
+            assert!(
+                voices_for("pocket-tts").contains(&default_voice("pocket-tts", l)),
+                "{l}"
+            );
+        }
     }
 
     #[test]

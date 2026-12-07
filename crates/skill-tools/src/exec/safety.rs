@@ -20,7 +20,7 @@ static BASH_EDIT_HOOK: Mutex<Option<BashEditHook>> = Mutex::new(None);
 /// The callback runs on a blocking thread.  It should display the command to the
 /// user, allow editing, and return `Some(final_command)` or `None` to cancel.
 ///
-/// Call this once at process startup (daemon and/or Tauri). Prefer
+/// Call this once at process startup (the daemon). Prefer
 /// [`install_native_approval_hooks`] which registers a deny-safe rfd dialog.
 pub fn set_bash_edit_hook(hook: BashEditHook) {
     *BASH_EDIT_HOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hook);

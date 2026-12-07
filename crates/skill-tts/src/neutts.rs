@@ -23,7 +23,7 @@ use anyhow::Context;
 pub const SAMPLE_RATE: u32 = neutts::codec::SAMPLE_RATE;
 
 /// Runtime path to the bundled preset voice sample files.
-/// Set by `mod.rs::init_neutts_samples_dir()` during Tauri setup.
+/// Set by `mod.rs::init_neutts_samples_dir()` at app start.
 /// Falls back to `resources/neutts-samples` relative to CWD if unset.
 static SAMPLES_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -124,9 +124,8 @@ pub fn apply_config(cfg: &crate::config::NeuttsConfig) {
         g.ref_text = cfg.ref_text.clone();
     }
 
-    // When KittenTTS is also compiled, the `enabled` flag is the runtime switch
-    // stored in `crate::NEUTTS_ENABLED`.  Update it from here.
-    #[cfg(tts_kitten_active)]
+    // The `enabled` flag is the runtime switch stored in
+    // `crate::NEUTTS_ENABLED`.  Update it from here.
     crate::NEUTTS_ENABLED.store(cfg.enabled, Ordering::Relaxed);
 
     if cfg.enabled && was_ready {
@@ -160,7 +159,7 @@ pub enum Cmd {
     /// Blocking shutdown: drops the model synchronously so the Metal/llama.cpp
     /// context is released **before** `exit()` fires C++ static destructors.
     /// Uses a plain `std::sync::mpsc` channel so it can be called from a
-    /// non-async context (e.g. Tauri's `RunEvent::Exit` callback).
+    /// non-async context (e.g. the app's exit handler).
     Shutdown {
         done: std::sync::mpsc::SyncSender<()>,
     },
@@ -274,6 +273,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
                         }
                         Err(e) => {
                             tts_log!("neutts", "lazy init failed: {e:#}");
+                            crate::note_speech_error(&format!("{e:#}"));
                             done.send(()).ok();
                             continue;
                         }
@@ -292,7 +292,10 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
                 // The old sink is dropped (which is fine — it is idle between utterances)
                 // and a fresh one pointing at the *current* default device is created.
                 stream = DeviceSinkBuilder::open_default_sink()
-                    .map_err(|e| tts_log!("neutts", "could not open audio device: {e}"))
+                    .map_err(|e| {
+                        tts_log!("neutts", "could not open audio device: {e}");
+                        crate::note_speech_error(&format!("could not open audio: {e}"));
+                    })
                     .ok();
 
                 // Per-utterance voice override (loads inline without touching stored state).
@@ -377,7 +380,9 @@ where
     };
 
     let hf_cache = Cache::from_env();
-    let api = HfApiBuilder::new().build().context("Failed to init HF client")?;
+    // (`from_env` like the cache above: `new` ignores HF_HOME, so with it set
+    // the files were fetched somewhere the lookup never checks)
+    let api = HfApiBuilder::from_env().build().context("Failed to init HF client")?;
 
     // ── Step 1/3: backbone GGUF → standard HF cache ───────────────────────────
     on_progress(LoadProgress::Fetching {
@@ -641,7 +646,10 @@ fn speak_cached(
             }
             play_f32_audio(stream, audio, SAMPLE_RATE);
         }
-        Err(e) => tts_log!("neutts", "synthesis error: {e}"),
+        Err(e) => {
+            tts_log!("neutts", "synthesis error: {e:#}");
+            crate::note_speech_error(&format!("{e:#}"));
+        }
     }
 }
 

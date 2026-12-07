@@ -15,7 +15,7 @@
 //! | Windows  | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` via `reg`  |
 //!
 //! The plist / desktop file / registry key is always named after `app_name`
-//! (lowercased) so multiple Tauri apps on the same machine can coexist.
+//! (lowercased) so several apps on the same machine can coexist.
 
 use anyhow::Context;
 

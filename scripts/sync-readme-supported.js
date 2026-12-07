@@ -7,8 +7,8 @@ import path from "node:path";
 const ROOT = process.cwd();
 const README_PATH = path.join(ROOT, "README.md");
 const DEVICE_RS_PATH = path.join(ROOT, "crates/skill-data/src/device.rs");
-const EN_I18N_PATH = path.join(ROOT, "src/lib/i18n/en/settings.ts");
-const EXG_CATALOG_PATH = path.join(ROOT, "src-tauri/exg_catalog.json");
+const EN_I18N_PATH = path.join(ROOT, "crates/skill-i18n/i18n/en/settings.ts");
+const EXG_CATALOG_PATH = path.join(ROOT, "catalogs/exg_catalog.json");
 
 const MODE = process.argv.includes("--check") ? "check" : "write";
 

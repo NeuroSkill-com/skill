@@ -98,4 +98,4 @@ CMakeLists.txt text eol=lf
 # what scripts/bundle-tts-weights.sh stages and the app loads at runtime — no
 # line-ending conversion (the catch-all `* text=auto eol=lf` would otherwise
 # rewrite the dictionary/JSON files) and no diff noise.
-src-tauri/resources/tts/inflect-nano/** binary
+app/resources/tts/inflect-nano/** binary

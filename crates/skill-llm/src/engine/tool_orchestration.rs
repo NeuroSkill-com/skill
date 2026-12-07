@@ -433,7 +433,9 @@ where
     // Only the `Smart*` presets cut the list; the rest deliberately show every
     // skill and differ only in layout, so selecting under them would silently
     // hide skills the user asked to see.
-    if allowed_tools.skill_prompt_mode.selects() && allowed_tools.intelligent_selection_enabled {
+    // (and not at all when the block won't be sent: ranking can load an embedder)
+    if can_read_skill_files && allowed_tools.skill_prompt_mode.selects() && allowed_tools.intelligent_selection_enabled
+    {
         if let Some(prompt) = latest_user_prompt(&messages) {
             let top_n = allowed_tools.intelligent_selection_top_n;
             // Prefer meaning over word overlap when both the setting and an

@@ -16,7 +16,7 @@
 #   Linux  — installs kache (cargo) or sccache, plus mold + clang (apt/dnf/pacman)
 #   Windows — see scripts/setup-build-cache.ps1
 #
-# No configuration files are modified. The build wrapper (scripts/tauri-build.js)
+# No configuration files are modified. The build scripts (scripts/compile-product.mjs)
 # auto-detects kache, sccache and mold at build time and sets the env vars.
 # `kache init` (suggested, not run) additionally enables kache for plain `cargo`.
 
@@ -213,14 +213,14 @@ echo "════════════════════════�
 echo ""
 
 if command_exists kache; then
-  ok "kache: enabled (auto-detected by npm run tauri dev/build, scripts/check.mjs and the git hooks)"
+  ok "kache: enabled (auto-detected by npm run dev / npm run build, scripts/check.mjs and the git hooks)"
   if ! grep -qs kache "$HOME/.cargo/config.toml"; then
     info "  Run \`kache init\` to use it for plain \`cargo\` commands too"
     info "  (it edits ~/.cargo/config.toml and your shell profile and shows the changes first)"
   fi
   command_exists sccache && info "  sccache is installed too; kache takes precedence"
 elif command_exists sccache; then
-  ok "sccache: enabled (auto-detected by npm run tauri dev/build)"
+  ok "sccache: enabled (auto-detected by npm run dev / npm run build)"
   info "  Cache location: $(sccache --show-stats 2>/dev/null | grep 'Cache location' | sed 's/.*: *//' || echo "$HOME/.cache/sccache")"
 else
   warn "No compiler cache installed (builds will be slower on clean rebuilds)"
@@ -228,7 +228,7 @@ fi
 
 if [[ "$OS" == "Linux" ]]; then
   if command_exists mold && command_exists clang; then
-    ok "mold: enabled (auto-detected by npm run tauri dev/build)"
+    ok "mold: enabled (auto-detected by npm run dev / npm run build)"
   else
     warn "mold: not installed (linking will use default linker)"
   fi
@@ -236,12 +236,12 @@ fi
 
 echo ""
 info "No config files were modified. The build wrapper auto-detects"
-info "these tools at build time. Just run: npm run tauri dev"
+info "these tools at build time. Just run: npm run dev"
 echo ""
 
 # ── Opt-out reminder ───────────────────────────────────────────────────────────
 info "To disable at build time:"
-echo "  SKILL_NO_KACHE=1 npm run tauri build     # use sccache instead of kache"
-echo "  SKILL_NO_SCCACHE=1 npm run tauri build   # skip sccache"
-echo "  SKILL_NO_MOLD=1 npm run tauri build       # skip mold (Linux)"
+echo "  SKILL_NO_KACHE=1 npm run build     # use sccache instead of kache"
+echo "  SKILL_NO_SCCACHE=1 npm run build   # skip sccache"
+echo "  SKILL_NO_MOLD=1 npm run build       # skip mold (Linux)"
 echo ""

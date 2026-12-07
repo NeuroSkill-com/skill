@@ -1,6 +1,6 @@
 # ── Workspace-level Cargo configuration ────────────────────────────────────────
 #
-# Moved from src-tauri/.cargo/config.toml to the workspace root so that all
+# At the workspace root so that all
 # workspace members share the same build configuration.
 #
 # RLX: Cargo.toml points all rlx* deps at GitHub (MIT-RLX/rlx + rlx-models).
@@ -13,7 +13,20 @@
 # `relative = true` paths are resolved relative to this file's parent
 # directory (the project root).
 
-include = [{ path = "rlx-local.toml", optional = true }]
+# threers (the native app's UI and renderer): skill-app follows its GitHub
+#   `main` the same way, pinned in Cargo.lock. Locally, .cargo/threers-local.toml
+#   (gitignored) may patch it to the sibling ../threers checkout, so fixes
+#   there show up before they are pushed.
+
+# rlsl (LSL streaming): from crates.io. Locally, .cargo/rlsl-local.toml
+#   (gitignored) may patch rlsl and rlsl-iroh to the sibling ../rlsl checkout,
+#   for changes there that are not published yet.
+
+include = [
+    { path = "rlx-local.toml", optional = true },
+    { path = "threers-local.toml", optional = true },
+    { path = "rlsl-local.toml", optional = true },
+]
 
 # ── Default build target ──────────────────────────────────────────────────────
 #
@@ -24,10 +37,10 @@ include = [{ path = "rlx-local.toml", optional = true }]
 # Platform default is therefore left as the host triple.  Per-platform
 # targeting is handled at two levels:
 #
-#   1. npm / Tauri builds (recommended):
-#        npm run tauri:build          ← auto-selects target via scripts/tauri-build.js
+#   1. npm builds (recommended):
+#        npm run build                ← scripts/compile-product.mjs picks the target
 #        macOS  → --target aarch64-apple-darwin
-#        Windows/Linux → host triple (no --target flag)
+#        Windows/Linux → host triple
 #
 #   2. Raw `cargo` on macOS:
 #        Either pass --target aarch64-apple-darwin explicitly, or let direnv
@@ -59,11 +72,9 @@ include = [{ path = "rlx-local.toml", optional = true }]
 #
 # ── Shared target directory ───────────────────────────────────────────────────
 #
-# All workspace members compile into src-tauri/target/.  This keeps the
-# binary output where the Tauri CLI and build scripts (tauri-build.js,
-# assemble-macos-app.sh, etc.) expect it, and avoids the multi-GB
-# duplication that occurred when individual crates had their own target/.
-target-dir = "src-tauri/target"
+# All workspace members compile into target/, which avoids the multi-GB
+# duplication of each crate having its own.
+target-dir = "target"
 #
 # ── Build caching (sccache) ───────────────────────────────────────────────────
 #
@@ -74,8 +85,8 @@ target-dir = "src-tauri/target"
 # command fail with:
 #   "could not execute process `sccache ... rustc.exe -vV` (program not found)"
 #
-# Instead, scripts/tauri-build.js auto-detects sccache and sets
-# RUSTC_WRAPPER only when the executable is present.
+# Instead, kache/sccache are set up per user (scripts/setup-build-cache.sh
+# writes ~/.cargo/config.toml), and only where they are installed.
 
 [env]
 # Dynamic CRT for cmake-based -sys crates (llama-cpp-sys, etc.).
@@ -97,7 +108,6 @@ CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreadedDLL"
 # path doesn't exist, causing cmake-rs to panic with "is `cmake` not installed?"
 # (os error 3 / ENOENT). Instead they are exported only on macOS by:
 #   - .envrc (for `cargo build` via direnv)
-#   - scripts/tauri-build.js (for `npm run tauri:build`)
 
 # ── macOS deployment target ───────────────────────────────────────────────────
 #
@@ -126,32 +136,20 @@ CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreadedDLL"
 # (e.g. set by Xcode to 10.13) cannot silently override these values.
 #
 # ⚠️  After changing either value you MUST delete the stale cmake cache:
-#     rm -rf src-tauri/target/release/build/llama-cpp-sys-2-*/
-#     rm -rf src-tauri/target/debug/build/mlx-sys-burn-*/
+#     rm -rf target/release/build/llama-cpp-sys-2-*/
+#     rm -rf target/debug/build/mlx-sys-burn-*/
 MACOSX_DEPLOYMENT_TARGET    = { value = "14.0", force = true }
 CMAKE_OSX_DEPLOYMENT_TARGET = { value = "14.0", force = true }
 
-# ── macOS: increase main-thread stack size ────────────────────────────────────
-#
-# macOS defaults to an 8 MB main-thread stack.  The Tauri `run()` function
-# has an enormous frame because `generate_handler!` expands ~150 command
-# handlers inline, plus the setup/run closures, `AppState::default()`, and
-# deep generics from serde / HNSW / llama.cpp.  8 MB is not enough.
-#
-# The stack-size flag is emitted from build.rs via `cargo:rustc-link-arg-bins`
-# so it only applies to the final executable, NOT to the lib crate (ld64
-# rejects `-stack_size` on dylibs).  See build.rs for the actual value.
-#
 # NOTE: [target.aarch64-apple-darwin] and [target.x86_64-apple-darwin]
-# sections are intentionally absent here because macOS needs no target-wide
-# rustflags.  The stack size is handled exclusively by build.rs.
+# sections are intentionally absent: macOS needs no target-wide rustflags.
 
 # ── Linux: fast linker (mold) ─────────────────────────────────────────────────
 #
 # mold is a drop-in replacement for ld/lld that is significantly faster for
-# large binaries.  When mold + clang are installed, scripts/tauri-build.js
-# automatically sets CARGO_TARGET_*_LINKER and CARGO_TARGET_*_RUSTFLAGS
-# environment variables so cargo uses mold without hardcoding it here.
+# large binaries.  CI sets CARGO_TARGET_*_LINKER and CARGO_TARGET_*_RUSTFLAGS
+# to use it (see the Linux release workflow); locally, the same two
+# environment variables do, without hardcoding it here.
 #
 # Do NOT hardcode [target.*-unknown-linux-gnu] linker/rustflags here — it
 # breaks builds for developers who don't have mold or clang installed.
@@ -164,9 +162,9 @@ CMAKE_OSX_DEPLOYMENT_TARGET = { value = "14.0", force = true }
 # ── Windows MSVC: increase main-thread stack size ────────────────────────────
 #
 # Windows allocates only 1 MB of stack to the main thread by default (vs 8 MB
-# on macOS / Linux).  The Tauri + llama.cpp initialisation path uses enough
-# stack (serde, HNSW, deep generics) to hit the guard page and produce a
-# STATUS_STACK_OVERFLOW (0xC00000FD) crash before any window is shown.
+# on macOS / Linux).  Start-up (serde, HNSW, deep generics, model setup) uses
+# enough stack to hit the guard page and produce a STATUS_STACK_OVERFLOW
+# (0xC00000FD) crash before any window is shown.
 #
 # /STACK:<reserve>[,<commit>]  — PE header stack reservation.
 #   reserve = 8 MB  (8 * 1024 * 1024 = 8388608)
@@ -182,8 +180,8 @@ CMAKE_OSX_DEPLOYMENT_TARGET = { value = "14.0", force = true }
 # spends most of its time linking).  When LLVM is installed (winget or CI),
 # lld-link.exe is available in the LLVM bin directory.
 #
-# The linker is set via CARGO_TARGET_*_LINKER in the CI workflow and in
-# tauri-build.js (auto-detected).  Do NOT hardcode it here because it
+# The linker is set via CARGO_TARGET_*_LINKER in the CI workflow (set it the
+# same way locally).  Do NOT hardcode it here because it
 # breaks builds for developers who don't have LLVM installed — they
 # fall back to the default MSVC link.exe which always works.
 #

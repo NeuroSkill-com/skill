@@ -49,11 +49,11 @@ windows = [
 # on Apple Silicon (decoder stays on CPU).
 asr = ["skill-asr/asr"]
 asr-metal = ["asr", "skill-asr/asr-metal"]
-# Speak the voice-loop reply from the daemon itself (KittenTTS + pluggable RLX
+# Speak the voice-loop reply from the daemon itself (the pluggable RLX
 # engines), so the loop is self-contained and works headless / when no frontend
 # window is open. When this is off, the daemon only broadcasts the reply text and
 # the UI speaks it.
-voice-tts = ["asr", "skill-tts/tts-kitten", "skill-tts/tts-engines"]
+voice-tts = ["asr", "skill-tts/tts-engines"]
 # `llm` gates the daemon-side glue (routes, init call, settings handlers).
 # Every backend flavor below enables it so the engine is actually wired up;
 # without this, skill-llm::init would never be called and the linker would
@@ -133,18 +133,25 @@ embed-lumamba    = ["skill-exg/lumamba-rlx"]
 # embed-sleeplm = [...]
 # embed-steegformer = [...]
 
+# The daemon is a library so the native app (skill-app) can run it in its
+# own process; the binary is the same daemon as a process of its own.
+[lib]
+name = "skill_daemon"
+path = "src/lib.rs"
+
 [[bin]]
 name = "skill-daemon"
 path = "src/main.rs"
 
 [dependencies]
+skill-i18n = { path = "../skill-i18n" }
 bbtree = { workspace = true }
 anyhow     = { workspace = true }
 thiserror  = { workspace = true }
 glob = "0.3"
 futures = "0.3"
 libc = "0.2"
-zstd = "0.14"
+structured-zstd = { workspace = true }
 axum = { version = "0.8", features = ["ws"] }
 base64 = { workspace = true }
 # BLE advertisement scanning.  One process-wide `Bluetooth::shared()` session
@@ -167,11 +174,11 @@ tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "registry"] }
-ureq       = { version = "3", features = ["native-tls", "json"] }
+ureq       = { version = "3", features = ["json"] }
 urlencoding = "2"
 hex = "0.4"
 async-trait = "0.1"
-hf-hub = "0.5"
+hf-hub = { version = "0.5", default-features = false, features = ["ureq"] }
 sha2 = "0.11"
 image = { version = "0.25", default-features = false, features = ["png"] }
 skill-time = { path = "../skill-time" }
@@ -213,11 +220,17 @@ skill-llm           = { path = "../skill-llm" }
 skill-tts            = { path = "../skill-tts" }
 skill-asr            = { path = "../skill-asr" }
 skill-calendar       = { path = "../skill-calendar" }
+skill-permissions    = { path = "../skill-permissions" }
+skill-extensions     = { path = "../skill-extensions" }
 skill-iroh           = { path = "../skill-iroh" }
 skill-daemon-routes  = { path = "../skill-daemon-routes" }
-notify-rust          = "4"
 uuid                 = { version = "1", features = ["v4"] }
 sysinfo              = "0.40"
+
+# Notifications off macOS (on macOS the app posts them itself: see
+# `set_notifier`; this crate's macOS side is Objective-C, compiled).
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify-rust          = "4"
 
 [build-dependencies]
 
@@ -227,7 +240,7 @@ rusqlite = { workspace = true }
 tempfile             = "3"
 mendi                = { version = "0.0.3", features = ["simulate"] }
 mw75                 = { version = "0.0.8" }
-rlsl                 = { version = "0.1.2" }
+rlsl                 = { version = "0.1.3" }
 tokio-tungstenite    = "0.30"
 
 # macOS: enable Metal backend for ZUNA/LUNA/TRIBEv2 GPU paths (embed-*-gpu).

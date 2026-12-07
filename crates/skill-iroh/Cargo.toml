@@ -11,11 +11,14 @@ thiserror = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 iroh = "1.0.0-rc.0"
+# iroh's hashing (keys, relay tokens: a few bytes at a time) in Rust, not
+# blake3's C and assembly: nothing here hashes enough for the SIMD to matter.
+blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
 # pkcs8 0.11.0 stable is now compatible with iroh 1.0.0-rc.0's ed25519-dalek
 rand = "0.10"
 tokio = { version = "1", features = ["full"] }
 totp-rs = { version = "6.0", features = ["gen_secret", "otpauth", "qr"] }
-ureq = { version = "3", features = ["native-tls", "json"] }
+ureq = { version = "3", features = ["json"] }
 base64 = "0.23"
 qrcodegen = "1.8"
 # Default features pull `avif` → `ravif` → `rav1e` (AV1 encoder, ~5 MB).
@@ -23,7 +26,7 @@ qrcodegen = "1.8"
 # full codec set. Other workspace consumers already do this; we were the
 # lone outlier forcing AVIF into every binary via Cargo feature unification.
 image = { version = "0.25", default-features = false, features = ["png"] }
-zstd = "0.14"
+structured-zstd = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -209,6 +209,10 @@ pub(crate) fn is_auto_pair_eligible(dev: &skill_daemon_common::DiscoveredDeviceR
     if n.contains("neurosky") || n.contains("mindwave") {
         return false;
     }
+    // A wristband goes alongside an EEG device: it is not what to start with.
+    if crate::auto_connect::is_companion(&dev.name) {
+        return false;
+    }
     // BrainVision RDA is a network relay, not a physical device in proximity.
     if n.contains("brainvision") || dev.id.starts_with("brainvision:") {
         return false;
@@ -573,35 +577,22 @@ pub(crate) fn detect_neurofield_devices() -> Vec<DiscoveredDeviceResponse> {
     for bus in online {
         let bus_name = format!("{bus:?}");
         // Try to connect briefly to get device info.
-        match neurofield::q21_api::Q21Api::new(bus) {
-            Ok(mut api) => {
-                let serial = api.eeg_device_serial();
-                let dev_type = api.eeg_device_type();
-                let name = format!("NeuroField Q21 ({dev_type:?} #{serial})");
-                let id = format!("neurofield:{bus_name}:{serial}");
-                api.release();
-                out.push(DiscoveredDeviceResponse {
-                    id,
-                    name,
-                    last_seen: now_unix_secs(),
-                    last_rssi: 0,
-                    is_paired: false,
-                    is_preferred: false,
-                    transport: "usb_serial".to_string(),
-                });
-            }
-            Err(_) => {
-                // PCAN interface online but no Q21 connected — report as available bus.
-                out.push(DiscoveredDeviceResponse {
-                    id: format!("neurofield:{bus_name}"),
-                    name: format!("NeuroField PCAN ({bus_name})"),
-                    last_seen: now_unix_secs(),
-                    last_rssi: 0,
-                    is_paired: false,
-                    is_preferred: false,
-                    transport: "usb_serial".to_string(),
-                });
-            }
+        // (an error: a CAN interface with no amplifier on it)
+        if let Ok(mut api) = neurofield::q21_api::Q21Api::new(bus) {
+            let serial = api.eeg_device_serial();
+            let dev_type = api.eeg_device_type();
+            let name = format!("NeuroField Q21 ({dev_type:?} #{serial})");
+            let id = format!("neurofield:{bus_name}:{serial}");
+            api.release();
+            out.push(DiscoveredDeviceResponse {
+                id,
+                name,
+                last_seen: now_unix_secs(),
+                last_rssi: 0,
+                is_paired: false,
+                is_preferred: false,
+                transport: "usb_serial".to_string(),
+            });
         }
     }
     out
@@ -717,18 +708,6 @@ pub(crate) async fn detect_cortex_devices(state: &AppState) -> Vec<DiscoveredDev
         return Vec::new();
     };
 
-    if headsets.is_empty() {
-        return vec![DiscoveredDeviceResponse {
-            id: "cortex:emotiv".to_string(),
-            name: "Emotiv (Cortex)".to_string(),
-            last_seen: now_unix_secs(),
-            last_rssi: 0,
-            is_paired: false,
-            is_preferred: false,
-            transport: "cortex".to_string(),
-        }];
-    }
-
     headsets
         .into_iter()
         .map(|hs| DiscoveredDeviceResponse {
@@ -776,28 +755,62 @@ pub(crate) fn detect_wifi_devices(cfg: &ScannerWifiConfigRequest) -> Vec<Discove
     out
 }
 
-pub(crate) fn detect_manual_device_hints(state: &AppState) -> Vec<DiscoveredDeviceResponse> {
-    let now = now_unix_secs();
-    let mut out = vec![
-        DiscoveredDeviceResponse {
-            id: "neurosky".to_string(),
-            name: "NeuroSky MindWave (serial)".to_string(),
-            last_seen: now,
-            last_rssi: 0,
-            is_paired: false,
-            is_preferred: false,
-            transport: "usb_serial".to_string(),
-        },
-        DiscoveredDeviceResponse {
-            id: "brainvision:127.0.0.1:51244".to_string(),
-            name: "BrainVision RDA (127.0.0.1:51244)".to_string(),
-            last_seen: now,
+/// Where BrainVision Recorder's RDA server listens.
+const RDA_ADDR: &str = "127.0.0.1:51244";
+
+/// A BrainVision Recorder here that answers as one: every RDA message starts
+/// with this GUID, and one comes at once to
+/// whoever connects while a recording is monitored.
+pub(crate) fn detect_brainvision(addr: &str) -> Option<DiscoveredDeviceResponse> {
+    use std::io::Read;
+    const GUID: [u8; 16] = [
+        0x8E, 0x45, 0x58, 0x43, 0x96, 0xC9, 0x86, 0x4C, 0xAF, 0x4A, 0x98, 0xBB, 0xF6, 0xC9, 0x14, 0x50,
+    ];
+    let to = addr.parse().ok()?;
+    let mut conn = std::net::TcpStream::connect_timeout(&to, Duration::from_millis(300)).ok()?;
+    conn.set_read_timeout(Some(Duration::from_millis(700))).ok()?;
+    let mut head = [0u8; 16];
+    conn.read_exact(&mut head).ok()?;
+    // (or what the client we connect with calls a start)
+    [GUID, brainvision::types::GUID_START]
+        .contains(&head)
+        .then(|| DiscoveredDeviceResponse {
+            id: format!("brainvision:{addr}"),
+            name: format!("BrainVision RDA ({addr})"),
+            last_seen: now_unix_secs(),
             last_rssi: 0,
             is_paired: false,
             is_preferred: false,
             transport: "wifi".to_string(),
-        },
-    ];
+        })
+}
+
+/// The serial ports a NeuroSky MindWave has, by the name it gives them.
+pub(crate) fn neurosky_ports(ports: impl IntoIterator<Item = String>) -> Vec<DiscoveredDeviceResponse> {
+    ports
+        .into_iter()
+        .filter(|p| {
+            let p = p.to_lowercase();
+            // (macOS has each twice: the one to call out on)
+            (p.contains("mindwave") || p.contains("neurosky")) && !p.contains("/tty.")
+        })
+        .map(|port| DiscoveredDeviceResponse {
+            id: format!("neurosky:{port}"),
+            name: format!("NeuroSky MindWave ({port})"),
+            last_seen: now_unix_secs(),
+            last_rssi: 0,
+            is_paired: false,
+            is_preferred: false,
+            transport: "usb_serial".to_string(),
+        })
+        .collect()
+}
+
+/// The devices the user has named: their own, with nothing to ask whether
+/// they are there.
+pub(crate) fn detect_manual_device_hints(state: &AppState) -> Vec<DiscoveredDeviceResponse> {
+    let now = now_unix_secs();
+    let mut out = vec![];
 
     let _ = state;
     let settings_device_id = Some(skill_settings::keychain::get_neurosity_device_id()).filter(|s| !s.trim().is_empty());
@@ -981,7 +994,16 @@ pub(crate) async fn run_usb_scanner_task(state: AppState, mut stop_rx: oneshot::
                 .unwrap_or_default();
                 discovered.extend(brainmaster_discovered);
 
-                // Manual-connect device hints (always visible in scanner list).
+                // What answers, or has a port of its own; none on a guess.
+                let seen = tokio::task::spawn_blocking(|| {
+                    let ports = serialport::available_ports().unwrap_or_default();
+                    let mut seen = neurosky_ports(ports.into_iter().map(|p| p.port_name));
+                    seen.extend(detect_brainvision(RDA_ADDR));
+                    seen
+                });
+                let seen = tokio::time::timeout(Duration::from_secs(3), seen).await;
+                discovered.extend(seen.ok().and_then(std::result::Result::ok).unwrap_or_default());
+
                 discovered.extend(detect_manual_device_hints(&state));
 
                 let discovered_count = discovered.len();
@@ -1424,15 +1446,42 @@ mod tests {
     }
 
     #[test]
-    fn manual_hints_include_usb_serial_and_wifi() {
+    fn no_device_is_listed_on_a_guess() {
         let td = TempDir::new().unwrap();
         let state = AppState::new_for_tests("test".to_string(), td.path().to_path_buf());
         let hints = detect_manual_device_hints(&state);
-
-        assert!(hints.iter().any(|d| d.id == "neurosky" && d.transport == "usb_serial"));
-        assert!(hints
+        assert!(!hints
             .iter()
-            .any(|d| d.id == "brainvision:127.0.0.1:51244" && d.transport == "wifi"));
+            .any(|d| d.id.starts_with("neurosky") || d.id.starts_with("brainvision")));
+
+        let ports = [
+            "/dev/cu.usbserial-1",
+            "/dev/cu.MindWaveMobile-DevA",
+            "/dev/tty.MindWaveMobile-DevA",
+        ];
+        let found = neurosky_ports(ports.map(str::to_string));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "neurosky:/dev/cu.MindWaveMobile-DevA");
+    }
+
+    #[test]
+    fn a_brainvision_server_is_one_that_answers_as_one() {
+        use std::io::Write;
+        let serve = |hello: &'static [u8]| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = l.local_addr().unwrap().to_string();
+            std::thread::spawn(move || {
+                let (mut c, _) = l.accept().unwrap();
+                let _ = c.write_all(hello);
+            });
+            addr
+        };
+        let guid = b"\x8E\x45\x58\x43\x96\xC9\x86\x4C\xAF\x4A\x98\xBB\xF6\xC9\x14\x50\x10\0\0\0";
+        let rda = serve(guid);
+        assert_eq!(detect_brainvision(&rda).unwrap().id, format!("brainvision:{rda}"));
+        assert!(detect_brainvision(&serve(b"HTTP/1.1 400 Bad Request")).is_none());
+        // Nothing listens.
+        assert!(detect_brainvision("127.0.0.1:1").is_none());
     }
 
     #[test]

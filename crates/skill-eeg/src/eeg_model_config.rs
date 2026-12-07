@@ -11,7 +11,7 @@
 //! `~/.skill/model_config.json` and loaded at app startup.
 //!
 //! [`EegModelStatus`] is a live snapshot populated by the background embed
-//! worker and exposed through the `get_eeg_model_status` Tauri command.
+//! worker and exposed through the `get_eeg_model_status` daemon route.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -65,6 +65,24 @@ pub enum ExgModelBackend {
     Lumamba,
     /// ST-EEGFormer — ViT-based EEG foundation model (NeurIPS 2025 winner, ICLR 2026).
     Steegformer,
+}
+
+impl ExgModelBackend {
+    /// The backend a family of `exg_catalog.json` runs on: `luna-base` is
+    /// LUNA, `reve-large` is REVE, `zuna` is ZUNA. `None` for a family no
+    /// backend runs.
+    pub fn for_family(id: &str) -> Option<Self> {
+        let name = match id {
+            _ if id.starts_with("luna-") => "luna",
+            _ if id.starts_with("eegdino-") => "eegdino",
+            _ if id.starts_with("lumamba-") => "lumamba",
+            _ if id.starts_with("steegformer-") => "steegformer",
+            "reve-base" | "reve-large" => "reve",
+            "osf-base" => "osf",
+            other => other,
+        };
+        serde_json::from_value(serde_json::Value::String(name.into())).ok()
+    }
 }
 
 impl std::fmt::Display for ExgModelBackend {
@@ -287,7 +305,7 @@ impl ExgModelConfig {
 /// Live snapshot of the embed worker's state.
 ///
 /// Held in an `Arc<Mutex<EegModelStatus>>` shared between the worker thread
-/// and the Tauri command handler.  The worker writes; the UI polls via
+/// and the daemon route handler.  The worker writes; the UI polls via
 /// `get_eeg_model_status`.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct EegModelStatus {
@@ -477,6 +495,97 @@ pub fn save_model_config(skill_dir: &Path, cfg: &ExgModelConfig) {
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+impl ExgModelConfig {
+    /// Makes catalog family `family` the active model, its weights from
+    /// `repo` (a HuggingFace repo, or `local:<path>` for a file on disk).
+    /// LUNA, EEG-DINO and LuMamba keep their size variant and repo in fields
+    /// of their own; the rest use `hf_repo`.
+    pub fn select_family(&mut self, family: &str, repo: &str) -> Result<(), String> {
+        let backend =
+            ExgModelBackend::for_family(family).ok_or_else(|| format!("no EXG backend runs family {family:?}"))?;
+        let variant = family.split_once('-').map(|(_, v)| v.to_string()).unwrap_or_default();
+        match backend {
+            ExgModelBackend::Luna => (self.luna_variant, self.luna_hf_repo) = (variant, repo.into()),
+            ExgModelBackend::Eegdino => (self.eegdino_variant, self.eegdino_hf_repo) = (variant, repo.into()),
+            ExgModelBackend::Lumamba => (self.lumamba_variant, self.lumamba_hf_repo) = (variant, repo.into()),
+            _ => self.hf_repo = repo.into(),
+        }
+        self.model_backend = backend;
+        Ok(())
+    }
+
+    /// The catalog family this config runs, of `families` (the catalog's ids).
+    pub fn active_family<'a>(&self, families: impl IntoIterator<Item = &'a str>) -> String {
+        match self.model_backend {
+            ExgModelBackend::Zuna => "zuna".into(),
+            ExgModelBackend::Luna => format!("luna-{}", self.luna_variant),
+            ExgModelBackend::Eegdino => format!("eegdino-{}", self.eegdino_variant),
+            ExgModelBackend::Lumamba => format!("lumamba-{}", self.lumamba_variant),
+            ref other => families
+                .into_iter()
+                .find(|id| ExgModelBackend::for_family(id).as_ref() == Some(other))
+                .unwrap_or("zuna")
+                .to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::*;
+
+    #[test]
+    fn families_map_to_their_backend() {
+        assert_eq!(ExgModelBackend::for_family("zuna"), Some(ExgModelBackend::Zuna));
+        assert_eq!(ExgModelBackend::for_family("luna-large"), Some(ExgModelBackend::Luna));
+        assert_eq!(ExgModelBackend::for_family("reve-large"), Some(ExgModelBackend::Reve));
+        assert_eq!(ExgModelBackend::for_family("osf-base"), Some(ExgModelBackend::Osf));
+        assert_eq!(
+            ExgModelBackend::for_family("steegformer-small"),
+            Some(ExgModelBackend::Steegformer)
+        );
+        assert_eq!(ExgModelBackend::for_family("cbramod"), Some(ExgModelBackend::Cbramod));
+        assert_eq!(ExgModelBackend::for_family("not-a-model"), None);
+    }
+
+    #[test]
+    fn selecting_a_family_sets_its_fields_and_reads_back_as_active() {
+        let mut c = ExgModelConfig::default();
+        c.select_family("luna-large", "PulpBio/LUNA").unwrap();
+        assert_eq!(c.model_backend, ExgModelBackend::Luna);
+        assert_eq!(
+            (c.luna_variant.as_str(), c.luna_hf_repo.as_str()),
+            ("large", "PulpBio/LUNA")
+        );
+        assert_eq!(c.active_family(["zuna", "luna-large"]), "luna-large");
+
+        c.select_family("reve-base", "brain-bzh/reve-base").unwrap();
+        assert_eq!(
+            (c.model_backend.clone(), c.hf_repo.as_str()),
+            (ExgModelBackend::Reve, "brain-bzh/reve-base")
+        );
+        assert_eq!(c.active_family(["zuna", "reve-base", "reve-large"]), "reve-base");
+
+        c.select_family("eegdino-small", "local:/tmp/w.safetensors").unwrap();
+        assert_eq!(c.eegdino_hf_repo, "local:/tmp/w.safetensors");
+        assert!(c.select_family("not-a-model", "x/y").is_err());
+        assert_eq!(
+            c.model_backend,
+            ExgModelBackend::Eegdino,
+            "a refused family changes nothing"
+        );
+    }
+
+    #[test]
+    fn every_bundled_family_has_a_backend() {
+        let catalog: serde_json::Value =
+            serde_json::from_str(include_str!("../../../catalogs/exg_catalog.json")).unwrap();
+        for id in catalog["families"].as_object().unwrap().keys() {
+            assert!(ExgModelBackend::for_family(id).is_some(), "{id}");
+        }
+    }
+}
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::field_reassign_with_default)]

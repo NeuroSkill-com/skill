@@ -21,6 +21,10 @@
 //!   [`recover_eeg_parquet`] turns what a crash, a kill or a power cut leaves
 //!   behind back into a complete file. Both side files go away on `close()`.
 //!
+//! The side streams (PPG, IMU, fNIRS, vitals, sensors) are checkpointed the
+//! same way at every row group, with no journal: [`recover_side_parquet`]
+//! brings back all but their last [`SIDE_ROW_GROUP_SECS`].
+//!
 //! Files produced:
 //! - `exg_<ts>.parquet` — raw EEG samples (timestamp + N channel columns)
 //! - `exg_<ts>_ppg.parquet` — PPG optical data
@@ -53,7 +57,12 @@ const EEG_ROW_GROUP_MAX_ROWS: usize = 1 << 16;
 const EEG_ROW_GROUP_DEFAULT_ROWS: usize = 4096;
 /// Seconds of signal that may sit in memory before going to the tail journal.
 pub const EEG_TAIL_SECS: f64 = 0.25;
-const PPG_FLUSH_ROWS: usize = 1024;
+/// Seconds of signal per row group in the side streams (PPG, IMU, fNIRS,
+/// vitals, sensors). They used to cut one on every flush, so a few dozen rows
+/// each: an hour's IMU file was 7,032 groups of 51 rows and 58% headers. Each
+/// group is also checkpointed, so it is the most of a stream a crash costs
+/// ([`recover_side_parquet`]).
+const SIDE_ROW_GROUP_SECS: f64 = 10.0;
 /// Band-metrics rows per row group: a minute of them, or this many rows,
 /// whichever comes first. The metrics file is wide — twelve columns per
 /// channel, 432 for a 32-channel cap — and every row group costs a page
@@ -70,8 +79,59 @@ pub use crate::session_paths::*;
 
 // ── Writer properties ─────────────────────────────────────────────────────────
 
+/// Properties for the side streams. ZSTD: with 10 s row groups, a real
+/// hour of EmotiBit sensors and IMU take 7.4 and 3.0 MB (24.5 and 18.9 MB as
+/// Snappy with a group per flush; `real_side_files_replayed`).
 fn writer_props() -> WriterProperties {
-    WriterProperties::builder().set_compression(Compression::SNAPPY).build()
+    WriterProperties::builder()
+        .set_compression(Compression::ZSTD(parquet::basic::ZstdLevel::default()))
+        .build()
+}
+
+/// After writing a side stream's rows `first_ts..=last_ts` (sample time),
+/// cut the row group once it holds [`SIDE_ROW_GROUP_SECS`] of signal.
+/// `started` is when the open group began.
+/// Cut a side stream's row group once it spans [`SIDE_ROW_GROUP_SECS`], make
+/// it durable and checkpoint the footer beside the file (as the EEG file does
+/// per row group), so a crash costs the stream at most its last group, not
+/// the whole file: [`recover_side_parquet`].
+fn cut_side_group(
+    w: &mut ArrowWriter<std::fs::File>,
+    started: &mut Option<f64>,
+    first_ts: f64,
+    last_ts: f64,
+    path: &Path,
+) {
+    let start = *started.get_or_insert(first_ts);
+    if (last_ts - start).abs() >= SIDE_ROW_GROUP_SECS {
+        cut_and_checkpoint(w, path);
+        *started = None;
+    }
+}
+
+/// End the row group, make it durable and checkpoint the footer.
+fn cut_and_checkpoint(w: &mut ArrowWriter<std::fs::File>, path: &Path) {
+    let durable = w
+        .flush()
+        .map_err(std::io::Error::other)
+        .and_then(|()| w.sync())
+        .and_then(|()| w.inner().sync_data())
+        .and_then(|()| write_checkpoint(path, w, None));
+    if let Err(e) = durable {
+        eprintln!("[parquet] checkpoint failed for {}: {e}", path.display());
+    }
+}
+
+/// Close a side stream's file; once its real footer is in place the
+/// checkpoint has done its job.
+fn close_side(w: ArrowWriter<std::fs::File>, path: &Path) {
+    match w.close() {
+        Ok(_) => {
+            let _ = std::fs::remove_file(eeg_checkpoint_path(path));
+        }
+        // (left: recovery rebuilds the file from it)
+        Err(e) => eprintln!("[parquet] close failed for {}: {e}", path.display()),
+    }
 }
 
 /// Properties for the raw EEG file: every column is a dense `f64` signal, for
@@ -173,6 +233,41 @@ impl<'a> EegColumn<'a> {
             Self::Counts(c, q) => (!c.is_null(i)).then(|| c.value(i) as f64 * q),
         }
     }
+}
+
+/// Keeps rows `from..to` of the EEG Parquet file at `path` (one row a
+/// sample), in place: its schema, its key-value metadata (a counts file's
+/// scale) and its encoding kept. Returns how many rows were kept.
+pub fn keep_eeg_rows(path: &Path, from: u64, to: u64) -> anyhow::Result<u64> {
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(file)?;
+    let schema = builder.schema().clone();
+    let kv = builder.metadata().file_metadata().key_value_metadata().cloned();
+    let reader = builder.build()?;
+    let tmp = path.with_extension("parquet.trim");
+    let props = WriterProperties::builder()
+        .set_compression(Compression::ZSTD(parquet::basic::ZstdLevel::default()))
+        .set_dictionary_enabled(false)
+        .set_encoding(parquet::basic::Encoding::BYTE_STREAM_SPLIT)
+        .set_key_value_metadata(kv)
+        .build();
+    let mut writer = ArrowWriter::try_new(std::fs::File::create(&tmp)?, schema, Some(props))?;
+    let (mut at, mut kept) = (0u64, 0u64);
+    for batch in reader {
+        let batch = batch?;
+        let n = batch.num_rows() as u64;
+        // (this batch's rows that are in `from..to`)
+        let (lo, hi) = (from.max(at), to.min(at + n));
+        if lo < hi {
+            writer.write(&batch.slice((lo - at) as usize, (hi - lo) as usize))?;
+            kept += hi - lo;
+        }
+        at += n;
+    }
+    writer.close()?;
+    std::fs::rename(&tmp, path)?;
+    Ok(kept)
 }
 
 // ── EEG crash journal ─────────────────────────────────────────────────────────
@@ -311,7 +406,7 @@ pub struct ParquetState {
     ppg_schema: Arc<Schema>,
     ppg_bufs: [VecDeque<f64>; 3],
     ppg_ts: [VecDeque<f64>; 3],
-    ppg_rows: usize,
+    ppg_group: Option<f64>,
     ppg_path: PathBuf,
 
     // ── Metrics (lazy) ───────────────────────────────────────────────────────
@@ -328,6 +423,7 @@ pub struct ParquetState {
     imu_wtr: Option<ArrowWriter<std::fs::File>>,
     imu_schema: Arc<Schema>,
     imu_rows: usize,
+    imu_group: Option<f64>,
     imu_path: PathBuf,
     imu_pending: Vec<[f64; 10]>,
 
@@ -335,12 +431,14 @@ pub struct ParquetState {
     fnirs_wtr: Option<ArrowWriter<std::fs::File>>,
     fnirs_schema: Arc<Schema>,
     fnirs_rows: usize,
+    fnirs_group: Option<f64>,
     fnirs_path: PathBuf,
     fnirs_pending: Vec<Vec<f64>>, // [timestamp_s, ch0, ch1, ...]
 
     // ── Vitals ───────────────────────────────────────────────────────────────
     vitals_wtr: Option<ArrowWriter<std::fs::File>>,
     vitals_rows: usize,
+    vitals_group: Option<f64>,
     vitals_path: PathBuf,
     /// Every column but the timestamp is nullable, because a wearable reports
     /// one vital at a time.
@@ -348,6 +446,7 @@ pub struct ParquetState {
 
     // ── Scalar sensor streams ────────────────────────────────────────────────
     sensors_wtr: Option<ArrowWriter<std::fs::File>>,
+    sensors_group: Option<f64>,
     sensors_path: PathBuf,
     sensors_pending: Vec<SensorRow>,
 }
@@ -432,7 +531,7 @@ impl ParquetState {
             ppg_schema,
             ppg_bufs: std::array::from_fn(|_| VecDeque::new()),
             ppg_ts: std::array::from_fn(|_| VecDeque::new()),
-            ppg_rows: 0,
+            ppg_group: None,
             ppg_path: ppg_parquet_path(csv_path),
 
             metrics_wtr: None,
@@ -445,6 +544,7 @@ impl ParquetState {
             imu_wtr: None,
             imu_schema,
             imu_rows: 0,
+            imu_group: None,
             imu_path: imu_parquet_path(csv_path),
             imu_pending: Vec::new(),
 
@@ -452,14 +552,17 @@ impl ParquetState {
             // Schema is built lazily in push_fnirs once channel names are known.
             fnirs_schema: Arc::new(Schema::empty()),
             fnirs_rows: 0,
+            fnirs_group: None,
             fnirs_path: fnirs_parquet_path(csv_path),
             fnirs_pending: Vec::new(),
             vitals_wtr: None,
             vitals_rows: 0,
+            vitals_group: None,
             vitals_path: crate::session_paths::vitals_parquet_path(csv_path),
             vitals_pending: Vec::new(),
             sensors_wtr: None,
             sensors_path: crate::session_paths::sensors_parquet_path(csv_path),
+            sensors_group: None,
             sensors_pending: Vec::new(),
         })
     }
@@ -726,6 +829,7 @@ impl ParquetState {
         }
 
         let ts_col: Vec<f64> = (0..ready).filter_map(|_| self.ppg_ts[0].pop_front()).collect();
+        let span = (ts_col.first().copied(), ts_col.last().copied());
         for ts in self.ppg_ts.iter_mut().take(3).skip(1) {
             for _ in 0..ready {
                 ts.pop_front();
@@ -759,11 +863,9 @@ impl ParquetState {
         if let Some(ref mut wtr) = self.ppg_wtr {
             if let Ok(batch) = RecordBatch::try_new(self.ppg_schema.clone(), columns) {
                 let _ = wtr.write(&batch);
-                self.ppg_rows += ready;
-            }
-            if self.ppg_rows >= PPG_FLUSH_ROWS {
-                let _ = wtr.flush();
-                self.ppg_rows = 0;
+                if let (Some(first), Some(last)) = span {
+                    cut_side_group(wtr, &mut self.ppg_group, first, last, &self.ppg_path);
+                }
             }
         }
     }
@@ -907,7 +1009,9 @@ impl ParquetState {
         if let Ok(batch) = RecordBatch::try_new(self.metrics_schema.clone(), columns) {
             let _ = wtr.write(&batch);
         }
-        let _ = wtr.flush();
+        // (checkpointed like the side streams: a crash costs at most the
+        // rows still buffered, up to METRICS_ROW_GROUP_SECS)
+        cut_and_checkpoint(wtr, &self.metrics_path);
         self.metrics_pending.clear();
         self.metrics_rows = 0;
     }
@@ -971,6 +1075,7 @@ impl ParquetState {
         };
 
         let n_rows = self.imu_pending.len();
+        let (first, last) = (self.imu_pending[0][0], self.imu_pending[n_rows - 1][0]);
         let mut col_data: Vec<Vec<f64>> = (0..10).map(|_| Vec::with_capacity(n_rows)).collect();
 
         for row in &self.imu_pending {
@@ -987,7 +1092,7 @@ impl ParquetState {
         if let Ok(batch) = RecordBatch::try_new(self.imu_schema.clone(), columns) {
             let _ = wtr.write(&batch);
         }
-        let _ = wtr.flush();
+        cut_side_group(wtr, &mut self.imu_group, first, last, &self.imu_path);
         self.imu_pending.clear();
         self.imu_rows = 0;
     }
@@ -1067,8 +1172,10 @@ impl ParquetState {
             .push((timestamp_s, hr_bpm, ibi_ms, spo2_pct, temperature_c));
         self.vitals_rows += 1;
         // A smaller batch than the high-rate streams: vitals arrive about once
-        // per heartbeat, so 256 rows would be minutes of unwritten data.
-        if self.vitals_rows >= 32 {
+        // per heartbeat, so 256 rows would be minutes of unwritten data. And
+        // no more than a row group's time: 32 heartbeats is half a minute.
+        let span = timestamp_s - self.vitals_pending[0].0;
+        if self.vitals_rows >= 32 || span.abs() >= SIDE_ROW_GROUP_SECS {
             self.flush_vitals();
         }
     }
@@ -1081,6 +1188,7 @@ impl ParquetState {
             return;
         };
         let n = self.vitals_pending.len();
+        let (first, last) = (self.vitals_pending[0].0, self.vitals_pending[n - 1].0);
         let mut ts = Vec::with_capacity(n);
         let mut hr = Vec::with_capacity(n);
         let mut ibi = Vec::with_capacity(n);
@@ -1102,7 +1210,7 @@ impl ParquetState {
         ];
         if let Ok(batch) = RecordBatch::try_new(vitals_schema(), columns) {
             let _ = wtr.write(&batch);
-            let _ = wtr.flush();
+            cut_side_group(wtr, &mut self.vitals_group, first, last, &self.vitals_path);
         }
         self.vitals_rows = 0;
     }
@@ -1141,6 +1249,7 @@ impl ParquetState {
             return;
         };
         let n = self.sensors_pending.len();
+        let (first, last) = (self.sensors_pending[0].0, self.sensors_pending[n - 1].0);
         let (mut ts, mut channel, mut unit, mut value) = (
             Vec::with_capacity(n),
             Vec::with_capacity(n),
@@ -1161,7 +1270,7 @@ impl ParquetState {
         ];
         if let Ok(batch) = RecordBatch::try_new(sensors_schema(), columns) {
             let _ = wtr.write(&batch);
-            let _ = wtr.flush();
+            cut_side_group(wtr, &mut self.sensors_group, first, last, &self.sensors_path);
         }
     }
 
@@ -1174,6 +1283,7 @@ impl ParquetState {
         };
         let n_rows = self.fnirs_pending.len();
         let n_cols = self.fnirs_pending[0].len(); // timestamp + channels
+        let (first, last) = (self.fnirs_pending[0][0], self.fnirs_pending[n_rows - 1][0]);
         let mut cols: Vec<Vec<f64>> = (0..n_cols).map(|_| Vec::with_capacity(n_rows)).collect();
         for row in self.fnirs_pending.drain(..) {
             for (c, v) in row.into_iter().enumerate() {
@@ -1186,8 +1296,9 @@ impl ParquetState {
             .collect();
         if let Ok(batch) = RecordBatch::try_new(self.fnirs_schema.clone(), columns) {
             let _ = wtr.write(&batch);
-            let _ = wtr.flush();
+            cut_side_group(wtr, &mut self.fnirs_group, first, last, &self.fnirs_path);
         }
+        self.fnirs_rows = 0;
     }
 
     pub fn flush(&mut self) {
@@ -1198,11 +1309,10 @@ impl ParquetState {
         if let Some(tail) = self.eeg_tail.as_mut() {
             let _ = tail.sync_data();
         }
-        if let Some(ref mut w) = self.ppg_wtr {
-            let _ = w.flush();
-        }
-        // Not the metrics: their row groups are cut by time in `push_metrics`
-        // (see METRICS_ROW_GROUP_SECS), and written out at `close()`.
+        // Not the side streams' row groups: each is cut by time as it is
+        // written (see SIDE_ROW_GROUP_SECS). Not the metrics: their row
+        // groups are cut by time in `push_metrics` (see
+        // METRICS_ROW_GROUP_SECS), and written out at `close()`.
         self.flush_imu();
         self.flush_fnirs();
         self.flush_sensors();
@@ -1242,22 +1352,22 @@ impl ParquetState {
             }
         }
         if let Some(w) = self.ppg_wtr.take() {
-            let _ = w.close();
+            close_side(w, &self.ppg_path);
         }
         if let Some(w) = self.metrics_wtr.take() {
-            let _ = w.close();
+            close_side(w, &self.metrics_path);
         }
         if let Some(w) = self.imu_wtr.take() {
-            let _ = w.close();
+            close_side(w, &self.imu_path);
         }
         if let Some(w) = self.fnirs_wtr.take() {
-            let _ = w.close();
+            close_side(w, &self.fnirs_path);
         }
         if let Some(w) = self.vitals_wtr.take() {
-            let _ = w.close();
+            close_side(w, &self.vitals_path);
         }
         if let Some(w) = self.sensors_wtr.take() {
-            let _ = w.close();
+            close_side(w, &self.sensors_path);
         }
     }
 }
@@ -1478,8 +1588,82 @@ pub fn recover_eeg_parquet(pq_path: &Path) -> anyhow::Result<EegRecovery> {
     Ok(EegRecovery::Recovered { rows })
 }
 
-/// Recover every unfinished EEG Parquet recording in a day directory.
-/// Returns `(path, outcome)` for the files that were not intact.
+/// Make a side stream's Parquet file (PPG, IMU, fNIRS, vitals, sensors, band
+/// metrics) that was never closed whole again from its checkpoint: every row
+/// group written before the crash, so all but the last [`SIDE_ROW_GROUP_SECS`]
+/// at most ([`METRICS_ROW_GROUP_SECS`] for the metrics).
+/// Side streams have no tail journal. A file with a footer is left alone.
+pub fn recover_side_parquet(pq_path: &Path) -> anyhow::Result<EegRecovery> {
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    use std::io::{Read as _, Write as _};
+
+    let ckpt_path = eeg_checkpoint_path(pq_path);
+    if eeg_parquet_is_complete(pq_path) {
+        let _ = std::fs::remove_file(&ckpt_path);
+        return Ok(EegRecovery::Intact);
+    }
+    let Ok(ckpt) = std::fs::read(&ckpt_path) else {
+        return Ok(EegRecovery::Unrecoverable);
+    };
+    let data_end = ckpt
+        .get(..8)
+        .map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()))
+        .filter(|&e| e >= 4 && e <= std::fs::metadata(pq_path).map_or(0, |m| m.len()));
+    let Some(data_end) = data_end else {
+        return Ok(EegRecovery::Unrecoverable);
+    };
+
+    // The data up to the checkpoint plus its footer is a complete file.
+    let head_path = side_path(pq_path, "head.tmp");
+    let read = (|| -> anyhow::Result<_> {
+        let mut head = std::fs::File::create(&head_path).context("recovery scratch file")?;
+        std::io::copy(&mut std::fs::File::open(pq_path)?.take(data_end), &mut head)?;
+        head.write_all(&ckpt[8..])?;
+        drop(head);
+        let builder = ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&head_path)?)?;
+        let schema = builder.schema().clone();
+        // (stop at the first unreadable batch; keep what came before)
+        let batches: Vec<RecordBatch> = builder.build()?.map_while(Result::ok).collect();
+        Ok((schema, batches))
+    })();
+    let _ = std::fs::remove_file(&head_path);
+    let Ok((schema, batches)) = read else {
+        return Ok(EegRecovery::Unrecoverable);
+    };
+    let rows: u64 = batches.iter().map(|b| b.num_rows() as u64).sum();
+    if rows == 0 {
+        return Ok(EegRecovery::Unrecoverable);
+    }
+
+    // Rewrite as a normal file, then swap it in; the broken one and its
+    // checkpoint stay until the new one is on disk.
+    let out_path = side_path(pq_path, "recovered.tmp");
+    let out = std::fs::File::create(&out_path).context("recovery output")?;
+    let is_metrics = pq_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with("_metrics.parquet"));
+    let props = if is_metrics {
+        metrics_writer_props()
+    } else {
+        writer_props()
+    };
+    let mut w = ArrowWriter::try_new(out, schema, Some(props)).context("recovery writer")?;
+    for batch in &batches {
+        w.write(batch).context("recovery write")?;
+        w.flush().context("recovery flush")?;
+    }
+    w.inner().sync_all().ok();
+    w.close().context("recovery close")?;
+    std::fs::rename(&out_path, pq_path).context("recovery swap")?;
+    let _ = std::fs::remove_file(&ckpt_path);
+    Ok(EegRecovery::Recovered { rows })
+}
+
+/// Recover every unfinished Parquet recording in a day directory: raw EEG
+/// files ([`recover_eeg_parquet`]) and their side streams
+/// ([`recover_side_parquet`]). Returns `(path, outcome)` for the files that
+/// were not intact.
 ///
 /// A recording still being written looks just like a crashed one, except that
 /// its journal keeps moving: files touched within `min_idle` are left alone
@@ -1498,20 +1682,25 @@ pub fn recover_eeg_parquets_in(day_dir: &Path, min_idle: std::time::Duration) ->
     };
     for path in entries.flatten().map(|e| e.path()) {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        // Only raw EEG files have side files, not their `_ppg` / `_metrics` / …
-        // sidecars.
-        let is_eeg = name.starts_with("exg_") && name.ends_with(".parquet") && !is_sidecar_file(name);
-        if !is_eeg {
+        if !(name.starts_with("exg_") && name.ends_with(".parquet")) {
             continue;
         }
+        // Raw EEG files have a checkpoint and a tail journal; their `_ppg` /
+        // `_imu` / … side streams a checkpoint only.
+        let is_side = is_sidecar_file(name);
         let (ckpt, tail) = (eeg_checkpoint_path(&path), eeg_tail_path(&path));
-        if !ckpt.exists() && !tail.exists() {
+        if !ckpt.exists() && (is_side || !tail.exists()) {
             continue;
         }
-        if !(idle(&path) && idle(&ckpt) && idle(&tail)) {
+        if !(idle(&path) && idle(&ckpt) && (is_side || idle(&tail))) {
             continue;
         }
-        match recover_eeg_parquet(&path) {
+        let recovered = if is_side {
+            recover_side_parquet(&path)
+        } else {
+            recover_eeg_parquet(&path)
+        };
+        match recovered {
             Ok(EegRecovery::Intact) => {}
             Ok(outcome) => out.push((path, outcome)),
             Err(e) => {
@@ -1916,6 +2105,166 @@ mod tests {
         assert!(imu_path.exists(), "Parquet IMU file should exist");
     }
 
+    /// A real recording's sensor, IMU and vitals files (`SKILL_REPLAY_DIR`,
+    /// `exg_<ts>_{sensors,imu,vitals}.parquet`) pushed through the writer row
+    /// by row, as a session would, with a `flush()` every half second of
+    /// signal: prints the sizes before and after, and checks every row is back.
+    #[test]
+    #[ignore = "needs a real recording: SKILL_REPLAY_DIR=<day dir>"]
+    fn real_side_files_replayed() {
+        use arrow_array::Array as _;
+        use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+        let Ok(day) = std::env::var("SKILL_REPLAY_DIR") else {
+            return;
+        };
+        let day = Path::new(&day);
+        let stem = std::fs::read_dir(day)
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .find_map(|n| n.strip_suffix("_imu.parquet").map(String::from))
+            .expect("an _imu.parquet");
+        let read = |kind: &str| -> Vec<RecordBatch> {
+            let f = std::fs::File::open(day.join(format!("{stem}_{kind}.parquet"))).unwrap();
+            ParquetRecordBatchReaderBuilder::try_new(f)
+                .unwrap()
+                .build()
+                .unwrap()
+                .map(|b| b.unwrap())
+                .collect()
+        };
+        let f64s = |b: &RecordBatch, i: usize| b.column(i).as_any().downcast_ref::<Float64Array>().unwrap().clone();
+        let out = tempfile::tempdir().unwrap();
+        let csv_path = out.path().join(format!("{stem}.csv"));
+        let mut pq = ParquetState::open_with_labels(&csv_path, &["Fp1"]).unwrap();
+        // (all three streams in time order, as they would arrive)
+        let mut events: Vec<(f64, u8, usize, usize)> = Vec::new();
+        let (sensors, imu, vitals) = (read("sensors"), read("imu"), read("vitals"));
+        for (kind, batches) in [(0u8, &sensors), (1, &imu), (2, &vitals)] {
+            for (bi, b) in batches.iter().enumerate() {
+                for (r, t) in f64s(b, 0).values().iter().enumerate() {
+                    events.push((*t, kind, bi, r));
+                }
+            }
+        }
+        events.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let rows = events.len();
+        let mut next_flush = events[0].0 + 0.5;
+        for (t, kind, bi, r) in events {
+            match kind {
+                0 => {
+                    let b = &sensors[bi];
+                    let s = |i: usize| {
+                        b.column(i)
+                            .as_any()
+                            .downcast_ref::<StringArray>()
+                            .unwrap()
+                            .value(r)
+                            .to_string()
+                    };
+                    pq.push_sensor(&csv_path, &s(1), &s(2), t, f64s(b, 3).value(r));
+                }
+                1 => {
+                    let b = &imu[bi];
+                    let v = |i: usize| f64s(b, i).value(r) as f32;
+                    pq.push_imu(
+                        &csv_path,
+                        t,
+                        [v(1), v(2), v(3)],
+                        Some([v(4), v(5), v(6)]),
+                        Some([v(7), v(8), v(9)]),
+                    );
+                }
+                _ => {
+                    let b = &vitals[bi];
+                    let v = |i: usize| {
+                        let c = f64s(b, i);
+                        (!c.is_null(r)).then(|| c.value(r))
+                    };
+                    pq.push_vitals(&csv_path, t, v(1), v(2), v(3), v(4));
+                }
+            }
+            if t >= next_flush {
+                pq.flush();
+                next_flush = t + 0.5;
+            }
+        }
+        pq.close();
+        let mut back = 0;
+        for kind in ["sensors", "imu", "vitals"] {
+            let before = std::fs::metadata(day.join(format!("{stem}_{kind}.parquet")))
+                .unwrap()
+                .len();
+            let path = out.path().join(format!("{stem}_{kind}.parquet"));
+            let after = std::fs::metadata(&path).unwrap().len();
+            let r = ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&path).unwrap()).unwrap();
+            let groups = r.metadata().num_row_groups();
+            back += r.build().unwrap().map(|b| b.unwrap().num_rows()).sum::<usize>();
+            println!(
+                "{kind}: {:.2} MB -> {:.2} MB ({groups} row groups)",
+                before as f64 / 1e6,
+                after as f64 / 1e6
+            );
+        }
+        assert_eq!(back, rows);
+    }
+
+    /// A minute of every side stream, pushed the way a session pushes them
+    /// (with a `flush()` every half second): about one row group per
+    /// SIDE_ROW_GROUP_SECS, not one per flush, ZSTD, and every row back.
+    #[test]
+    fn side_streams_cut_a_row_group_every_ten_seconds() {
+        use parquet::file::reader::{FileReader, SerializedFileReader};
+        let dir = tempfile::tempdir().unwrap();
+        let csv_path = dir.path().join("exg_1700000000.csv");
+        let mut pq = ParquetState::open_with_labels(&csv_path, &["TP9"]).unwrap();
+        let t0 = 1_700_000_000.0;
+        let names = ["S1".to_string(), "S2".to_string()];
+        let secs = 60;
+        // (per half second: 26 IMU rows (52 Hz), 32 PPG samples a channel,
+        // 5 fNIRS rows, 10 sensor values, a vitals row)
+        for tick in 0..secs * 2 {
+            let at = t0 + f64::from(tick) / 2.0;
+            for k in 0..26 {
+                pq.push_imu(&csv_path, at + f64::from(k) / 52.0, [0.1, 0.2, 0.3], None, None);
+            }
+            let ppg: Vec<f64> = (0..32).map(|k| f64::from(tick * 32 + k)).collect();
+            for ch in 0..3 {
+                pq.push_ppg(&csv_path, ch, &ppg, at, None);
+            }
+            for k in 0..5 {
+                pq.push_fnirs(&csv_path, &[1.0, 2.0], &names, at + f64::from(k) / 10.0);
+            }
+            for k in 0..10 {
+                pq.push_sensor(&csv_path, "eda", "uS", at + f64::from(k) / 20.0, f64::from(k));
+            }
+            pq.push_vitals(&csv_path, at, Some(60.0), None, None, None);
+            pq.flush();
+        }
+        pq.close();
+
+        let files = [
+            ("imu", imu_parquet_path(&csv_path), secs * 52),
+            ("ppg", ppg_parquet_path(&csv_path), secs * 64),
+            ("fnirs", fnirs_parquet_path(&csv_path), secs * 10),
+            (
+                "sensors",
+                crate::session_paths::sensors_parquet_path(&csv_path),
+                secs * 20,
+            ),
+            ("vitals", crate::session_paths::vitals_parquet_path(&csv_path), secs * 2),
+        ];
+        for (what, path, rows) in files {
+            let r = SerializedFileReader::new(std::fs::File::open(&path).unwrap()).unwrap();
+            let m = r.metadata();
+            let groups = m.num_row_groups();
+            let got: i64 = m.row_groups().iter().map(|g| g.num_rows()).sum();
+            assert_eq!(got, i64::from(rows), "{what}: rows");
+            assert!((6..=7).contains(&groups), "{what}: {groups} row groups for {secs} s");
+            let codec = m.row_group(0).column(0).compression();
+            assert!(matches!(codec, Compression::ZSTD(_)), "{what}: {codec:?}");
+        }
+    }
+
     // ── Raw EEG: size, row groups, crash recovery ────────────────────────────
 
     /// A 500 Hz 8-channel signal quantised like an amplifier's samples.
@@ -2002,7 +2351,7 @@ mod tests {
         let mut old = ArrowWriter::try_new(
             std::fs::File::create(&old_path).unwrap(),
             eeg_schema_for(&EEG_LABELS),
-            Some(writer_props()),
+            Some(WriterProperties::builder().set_compression(Compression::SNAPPY).build()),
         )
         .unwrap();
         for r in 0..rows {
@@ -2066,6 +2415,111 @@ mod tests {
         let stamps = read_eeg_parquet_timestamps(&pq_path).unwrap();
         assert_eq!((stamps.len(), stamps[1]), (got as usize, 1_700_000_000.002));
         assert_eq!(recover_eeg_parquet(&pq_path).unwrap(), EegRecovery::Intact);
+    }
+
+    /// The process dies without `close()`: the side streams have no footer
+    /// either. Their checkpoints bring back every row group written before,
+    /// so each loses at most its last [`SIDE_ROW_GROUP_SECS`].
+    #[test]
+    fn side_streams_survive_a_crash() {
+        let dir = tempfile::tempdir().unwrap();
+        let csv_path = dir.path().join("exg_1700000000.csv");
+        let mut pq = ParquetState::open_with_labels(&csv_path, &["TP9"]).unwrap();
+        let t0 = 1_700_000_000.0;
+        let names = ["S1".to_string(), "S2".to_string()];
+        let secs = 35; // three whole row groups and 5 s more
+        for tick in 0..secs * 2 {
+            let at = t0 + f64::from(tick) / 2.0;
+            for k in 0..26 {
+                pq.push_imu(&csv_path, at + f64::from(k) / 52.0, [0.1, 0.2, 0.3], None, None);
+            }
+            let ppg: Vec<f64> = (0..32).map(|k| f64::from(tick * 32 + k)).collect();
+            for ch in 0..3 {
+                pq.push_ppg(&csv_path, ch, &ppg, at, None);
+            }
+            for k in 0..5 {
+                pq.push_fnirs(&csv_path, &[1.0, 2.0], &names, at + f64::from(k) / 10.0);
+            }
+            for k in 0..10 {
+                pq.push_sensor(&csv_path, "eda", "uS", at + f64::from(k) / 20.0, f64::from(k));
+            }
+            pq.push_vitals(&csv_path, at, Some(60.0), None, None, None);
+            pq.flush();
+        }
+        // what `kill -9` leaves: no destructor, no footers
+        std::mem::forget(pq);
+
+        let files = [
+            ("imu", imu_parquet_path(&csv_path), 52),
+            ("ppg", ppg_parquet_path(&csv_path), 64),
+            ("fnirs", fnirs_parquet_path(&csv_path), 10),
+            ("sensors", crate::session_paths::sensors_parquet_path(&csv_path), 20),
+            ("vitals", crate::session_paths::vitals_parquet_path(&csv_path), 2),
+        ];
+        for (what, path, _) in &files {
+            assert!(!eeg_parquet_is_complete(path), "{what}: no footer yet");
+            assert!(eeg_checkpoint_path(path).exists(), "{what}: checkpointed");
+        }
+        // (the daemon's startup sweep finds and rebuilds them all)
+        let swept = recover_eeg_parquets_in(dir.path(), std::time::Duration::ZERO);
+        for (what, path, per_sec) in &files {
+            let outcome = swept.iter().find(|(p, _)| p == path).map(|(_, o)| *o);
+            let Some(EegRecovery::Recovered { rows }) = outcome else {
+                panic!("{what}: {outcome:?}")
+            };
+            // every whole 10 s group (30 s), and never more than was written
+            let (least, most) = (30 * per_sec, secs as u64 * per_sec);
+            assert!(
+                (least..=most).contains(&rows),
+                "{what}: {rows} rows, want {least}..={most}"
+            );
+            assert!(eeg_parquet_is_complete(path), "{what}: readable");
+            assert!(!eeg_checkpoint_path(path).exists(), "{what}: checkpoint gone");
+            assert_eq!(recover_side_parquet(path).unwrap(), EegRecovery::Intact);
+        }
+    }
+
+    /// The band-metrics file comes back from a crash too, all but the rows
+    /// still buffered for its last group.
+    #[test]
+    fn metrics_survive_a_crash() {
+        let dir = tempfile::tempdir().unwrap();
+        let csv_path = dir.path().join("exg_1700000000.csv");
+        let labels = ["TP9", "AF7", "AF8", "TP10"];
+        let mut pq = ParquetState::open_with_labels(&csv_path, &labels).unwrap();
+        let base = analysed_snapshot(4);
+        let rows = 2344; // 5 min at one snapshot per 64 samples of a 500 Hz stream
+        for k in 0..rows {
+            pq.push_metrics(&csv_path, &metrics_snapshot(&base, k));
+        }
+        std::mem::forget(pq);
+
+        let path = crate::session_paths::metrics_parquet_path(&csv_path);
+        assert!(!eeg_parquet_is_complete(&path));
+        let swept = recover_eeg_parquets_in(dir.path(), std::time::Duration::ZERO);
+        let outcome = swept.iter().find(|(p, _)| *p == path).map(|(_, o)| *o);
+        let Some(EegRecovery::Recovered { rows: got }) = outcome else {
+            panic!("{outcome:?}")
+        };
+        // (a group a minute: four whole ones, the fifth still buffered)
+        assert!(got >= 4 * 460 && got < rows as u64, "{got} of {rows} rows");
+        assert!(eeg_parquet_is_complete(&path) && !eeg_checkpoint_path(&path).exists());
+    }
+
+    /// A clean close leaves no checkpoints behind.
+    #[test]
+    fn side_stream_checkpoints_go_on_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let csv_path = dir.path().join("exg_1700000000.csv");
+        let mut pq = ParquetState::open_with_labels(&csv_path, &["TP9"]).unwrap();
+        for tick in 0..30 {
+            pq.push_imu(&csv_path, 1_700_000_000.0 + f64::from(tick), [0.0; 3], None, None);
+            pq.flush();
+        }
+        let ckpt = eeg_checkpoint_path(&imu_parquet_path(&csv_path));
+        assert!(ckpt.exists());
+        pq.close();
+        assert!(!ckpt.exists());
     }
 
     /// A sample of an integer source, in nanovolts: a signal of some µV on
@@ -2375,7 +2829,7 @@ mod tests {
         let mut old = ArrowWriter::try_new(
             std::fs::File::create(&old_path).unwrap(),
             schema.clone(),
-            Some(writer_props()),
+            Some(WriterProperties::builder().set_compression(Compression::SNAPPY).build()),
         )
         .unwrap();
 
@@ -2441,5 +2895,65 @@ mod tests {
             }
         }
         assert_eq!(k, rows);
+    }
+}
+
+#[cfg(test)]
+mod keep_rows_tests {
+    use super::*;
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+
+    #[test]
+    fn rows_outside_go_and_the_metadata_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exg_1.parquet");
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("timestamp", DataType::Float64, false),
+            Field::new("TP9", DataType::Float64, false),
+        ]));
+        let props = WriterProperties::builder()
+            .set_key_value_metadata(Some(vec![parquet::file::metadata::KeyValue::new(
+                "scale_uv".into(),
+                "0.5".to_string(),
+            )]))
+            .build();
+        let mut w = ArrowWriter::try_new(std::fs::File::create(&path).unwrap(), schema.clone(), Some(props)).unwrap();
+        // (two batches: the kept rows cross between them)
+        for half in [0..6, 6..10] {
+            let ts: Vec<f64> = half.clone().map(f64::from).collect();
+            let v: Vec<f64> = half.map(|k| f64::from(k) * 10.0).collect();
+            let b = RecordBatch::try_new(
+                schema.clone(),
+                vec![Arc::new(Float64Array::from(ts)), Arc::new(Float64Array::from(v))],
+            )
+            .unwrap();
+            w.write(&b).unwrap();
+            w.flush().unwrap();
+        }
+        w.close().unwrap();
+
+        assert_eq!(keep_eeg_rows(&path, 3, 8).unwrap(), 5);
+        let b = ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&path).unwrap()).unwrap();
+        let kv = b
+            .metadata()
+            .file_metadata()
+            .key_value_metadata()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            kv.iter()
+                .any(|k| k.key == "scale_uv" && k.value.as_deref() == Some("0.5")),
+            "{kv:?}"
+        );
+        let ts: Vec<f64> = b
+            .build()
+            .unwrap()
+            .flat_map(|batch| {
+                let batch = batch.unwrap();
+                let col = batch.column(0).as_any().downcast_ref::<Float64Array>().unwrap().clone();
+                col.values().to_vec()
+            })
+            .collect();
+        assert_eq!(ts, [3.0, 4.0, 5.0, 6.0, 7.0]);
     }
 }

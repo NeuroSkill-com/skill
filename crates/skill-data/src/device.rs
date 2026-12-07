@@ -8,7 +8,7 @@
 //!
 //! **This module is the single source of truth** for device families,
 //! capabilities, and the supported-devices catalog.  The Svelte frontend
-//! receives this data via Tauri commands — it does **not** keep its own copy.
+//! receives this data via daemon routes — it does **not** keep its own copy.
 //!
 //! ## Adding a new device
 //! 1. Add a variant to [`DeviceKind`].
@@ -707,7 +707,7 @@ pub struct SupportedCompany {
 /// The canonical list of supported companies and their devices.
 ///
 /// This is the **single source of truth** — the Svelte frontend fetches
-/// this via the `get_supported_companies` Tauri command.
+/// this via the `get_supported_companies` daemon route.
 pub fn supported_companies() -> Vec<SupportedCompany> {
     // Sorted alphabetically by company name.
     vec![

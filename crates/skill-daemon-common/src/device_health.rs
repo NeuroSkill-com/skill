@@ -37,6 +37,14 @@ pub const INTERMITTENT_BAD_SHARE: f64 = 0.25;
 const INTERMITTENT_MIN_SPAN: Duration = Duration::from_secs(15);
 /// Fair (usable but noisy) this share of the window → "could be improved".
 pub const FAIR_CONTACT_SHARE: f64 = 0.5;
+/// Window over which samples arriving are counted against the device's rate.
+pub const SAMPLE_RATE_WINDOW: Duration = Duration::from_secs(30);
+/// The count must span this long before the rate is judged.
+const SAMPLE_RATE_MIN_SPAN: Duration = Duration::from_secs(20);
+/// Fewer than this share of the stated rate arriving = samples lost (a
+/// headset's measure 256.0-256.5 a second for 256; a weak radio link, or a
+/// source falling behind, a few percent short).
+pub const SAMPLES_SHORT_SHARE: f64 = 0.97;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -164,6 +172,8 @@ pub struct HealthTracker {
     /// improvable contact.
     history: BBTreeMap<String, VecDeque<(Instant, bool, bool)>>,
     last_samples: Option<(u64, Instant)>,
+    /// Recent (time, sample count) readings: how many samples a second come.
+    counts: VecDeque<(Instant, u64)>,
     persistent_after: Duration,
     analysis_limit: Option<usize>,
 }
@@ -174,6 +184,7 @@ impl Default for HealthTracker {
             bad_since: BBTreeMap::new(),
             history: BBTreeMap::new(),
             last_samples: None,
+            counts: VecDeque::new(),
             persistent_after: PERSISTENT_FAULT_AFTER,
             analysis_limit: None,
         }
@@ -205,6 +216,7 @@ impl HealthTracker {
             self.bad_since.clear();
             self.history.clear();
             self.last_samples = None;
+            self.counts.clear();
             return DeviceHealth {
                 connected: false,
                 device_name: status.device_name.clone(),
@@ -212,14 +224,17 @@ impl HealthTracker {
             };
         }
 
-        // Data flow.
+        // Data flow (of a device with EEG: a wristband alone has none to miss).
+        let has_eeg = status.eeg_channel_count > 0 || !status.channel_quality.is_empty();
         let stalled_for = match self.last_samples {
-            Some((n, at)) if n == status.sample_count => Some(now.saturating_duration_since(at)),
+            Some((n, at)) if has_eeg && n == status.sample_count => Some(now.saturating_duration_since(at)),
             _ => {
                 self.last_samples = Some((status.sample_count, now));
                 None
             }
         };
+
+        let short = self.samples_short(status, has_eeg && stalled_for.is_none(), now);
 
         // Electrode history.
         let labels = channel_labels(status);
@@ -313,6 +328,18 @@ impl HealthTracker {
                 channels: intermittent,
             });
         }
+        if let Some((got, rate)) = short {
+            let lost = ((1.0 - got / rate) * 100.0).round();
+            health.issues.push(HealthIssue {
+                code: "samples_short".into(),
+                severity: Severity::Warning,
+                message: format!("{lost:.0}% of the EEG samples are not arriving ({got:.0} a second of {rate:.0})."),
+                advice: "Keep the device close to the computer and away from other wireless devices; \
+                         quit apps that keep the computer very busy."
+                    .into(),
+                channels: vec![],
+            });
+        }
         health.issues.sort_by_key(|i| std::cmp::Reverse(i.severity));
         health.analysis_limit = self.analysis_limit;
         let limit = self.analysis_limit.unwrap_or(usize::MAX);
@@ -322,6 +349,39 @@ impl HealthTracker {
             .filter(|l| health.usable_channels.contains(l))
             .count();
         health
+    }
+}
+
+impl HealthTracker {
+    /// Samples a second arriving over the last [`SAMPLE_RATE_WINDOW`] and
+    /// the device's rate, when under [`SAMPLES_SHORT_SHARE`] of it. Counted
+    /// only while data flows (`flowing`); a count gone back (a reconnect)
+    /// starts afresh.
+    fn samples_short(&mut self, status: &StatusResponse, flowing: bool, now: Instant) -> Option<(f64, f64)> {
+        let rate = status.eeg_sample_rate_hz;
+        let n = status.sample_count;
+        if !flowing || rate <= 0.0 || self.counts.back().is_some_and(|&(_, was)| n < was) {
+            self.counts.clear();
+            if !flowing || rate <= 0.0 {
+                return None;
+            }
+        }
+        self.counts.push_back((now, n));
+        while self.counts.len() > 2
+            && self
+                .counts
+                .get(1)
+                .is_some_and(|(t, _)| now.saturating_duration_since(*t) >= SAMPLE_RATE_WINDOW)
+        {
+            self.counts.pop_front();
+        }
+        let &(t0, n0) = self.counts.front()?;
+        let span = now.saturating_duration_since(t0);
+        if span < SAMPLE_RATE_MIN_SPAN {
+            return None;
+        }
+        let got = (n - n0) as f64 / span.as_secs_f64();
+        (got < rate * SAMPLES_SHORT_SHARE).then_some((got, rate))
     }
 }
 
@@ -566,6 +626,44 @@ mod tests {
 
     const MUSE: [&str; 4] = ["TP9", "AF7", "AF8", "TP10"];
 
+    /// Readings every second for `secs`, `per_s` samples arriving a second
+    /// of a stated 256; the health at the end.
+    fn arriving(t: &mut HealthTracker, t0: Instant, from: u64, per_s: u64, secs: u64) -> DeviceHealth {
+        let mut h = DeviceHealth::default();
+        for k in 0..=secs {
+            let s = StatusResponse {
+                eeg_sample_rate_hz: 256.0,
+                ..status("muse", &MUSE, &["good"; 4], 80.0, from + k * per_s)
+            };
+            h = t.observe(&s, t0 + Duration::from_secs(k));
+        }
+        h
+    }
+
+    /// Fewer samples than the device's rate, for long enough to be sure:
+    /// a warning saying how many are lost. At its rate, or not yet known,
+    /// nothing; a reconnect (the count back to 0) starts the count afresh.
+    #[test]
+    fn samples_arriving_short_of_the_rate_are_reported() {
+        let t0 = Instant::now();
+        let mut t = HealthTracker::new();
+        assert!(arriving(&mut t, t0, 0, 256, 40).is_ok(), "at its rate");
+        let mut t = HealthTracker::new();
+        assert!(arriving(&mut t, t0, 0, 245, 10).is_ok(), "too soon to tell");
+        let h = arriving(&mut t, t0, 0, 245, 40);
+        let issue = h.issues.iter().find(|i| i.code == "samples_short").expect("reported");
+        assert_eq!(issue.severity, Severity::Warning);
+        assert!(issue.message.starts_with("4% of the EEG samples"), "{}", issue.message);
+        assert!(issue.message.contains("245 a second of 256"), "{}", issue.message);
+        // a hair short (a headset's own clock): not lost samples
+        let mut t = HealthTracker::new();
+        assert!(arriving(&mut t, t0, 0, 252, 40).is_ok());
+        // reconnected: counted from there
+        let mut t = HealthTracker::new();
+        arriving(&mut t, t0, 50_000, 200, 40);
+        assert!(arriving(&mut t, t0 + Duration::from_secs(41), 0, 256, 10).is_ok());
+    }
+
     #[test]
     fn healthy_device_has_no_issues_and_no_notice() {
         let mut t = HealthTracker::new();
@@ -605,6 +703,16 @@ mod tests {
         let h = t.observe(&status("muse", &MUSE, &q, 80.0, 2), t0 + BAD_CHANNEL_GRACE);
         assert_eq!(h.issues[0].channels, ["TP9"]);
         assert!(h.issues[0].advice.contains("ears"));
+    }
+
+    #[test]
+    fn a_device_without_eeg_is_not_told_its_eeg_stopped() {
+        let mut t = HealthTracker::new();
+        let t0 = Instant::now();
+        t.observe(&status("emotibit", &[], &[], 80.0, 0), t0);
+        assert!(t
+            .observe(&status("emotibit", &[], &[], 80.0, 0), t0 + DATA_STALL_AFTER)
+            .is_ok());
     }
 
     #[test]

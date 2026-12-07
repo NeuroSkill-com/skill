@@ -129,6 +129,29 @@ pub enum Paradigm {
     Cvep,
 }
 
+/// How a target's brightness moves between dark and lit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Waveform {
+    /// Smoothly: SSVEP, a sine at the target's frequency; cVEP, each bit
+    /// eased in and out with a raised cosine (gentler on the eyes).
+    Sine,
+    /// Hard on and off: SSVEP, a square wave at the target's frequency;
+    /// cVEP, each bit fully on or off.
+    Square,
+}
+
+impl Waveform {
+    /// A paradigm's waveform when a run asks for none: SSVEP's sine, cVEP's
+    /// square (as each was drawn before there was a choice).
+    pub fn default_for(paradigm: Paradigm) -> Self {
+        match paradigm {
+            Paradigm::Ssvep => Waveform::Sine,
+            Paradigm::Cvep => Waveform::Square,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SsvepLayout {
     /// Stable id (`speller`, or the user's own).

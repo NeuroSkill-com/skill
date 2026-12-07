@@ -81,7 +81,7 @@ pub use crate::constants::FILTER_WINDOW as WINDOW;
 /// sampled *before* the LP/HP/notch mask so the spectrogram shows the true
 /// raw spectrum, not the filtered one.
 ///
-/// Sent to the frontend as a `"eeg-spectrogram"` Tauri broadcast event at
+/// Sent to the frontend as a `"eeg-spectrogram"` daemon event at
 /// the filter's hop rate: `HOP / sample_rate = 32 / 256 = 125 ms` (8 Hz).
 #[derive(Clone, Serialize)]
 pub struct SpectrogramColumn {

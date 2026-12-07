@@ -9,7 +9,7 @@
 //!
 //! Invoked as `skill-tty <log-file>` (log path optional). Lives in its own
 //! binary — separate from `skill-daemon` — so blanket process-name kills
-//! (Tauri sidecar reload, kill-old-daemon-on-upgrade) do not terminate
+//! (daemon restarts, kill-old-daemon-on-upgrade) do not terminate
 //! active recorded shells.
 
 #[cfg(not(unix))]

@@ -67,7 +67,7 @@ pub fn spawn(
 ) {
     // Run the iroh tunnel on its own dedicated Tokio runtime in a background thread.
     // Calling tokio::spawn here would panic if no Tokio reactor is running in the
-    // caller's context (e.g. Tauri's async runtime). Spawning a thread with a
+    // caller's context (e.g. the app's async runtime). Spawning a thread with a
     // fresh runtime avoids that dependency.
     std::thread::Builder::new()
         .name("iroh-tunnel".into())
@@ -91,6 +91,14 @@ pub fn spawn(
             }
         })
         .expect("failed to spawn iroh tunnel thread");
+}
+
+/// 10, 100, 1000, …: when a running count is worth a line.
+fn is_power_of_ten(mut n: u64) -> bool {
+    while n >= 10 && n % 10 == 0 {
+        n /= 10;
+    }
+    n == 1
 }
 
 async fn run(
@@ -138,11 +146,20 @@ async fn run(
         String::from_utf8_lossy(IROH_API_ALPN)
     );
 
+    // Refused before any handshake: mostly QUIC Initials that fail to decrypt,
+    // from scanners probing the advertised address. They carry no peer and no
+    // news, so say the first and then how many at each power of ten.
+    let mut refused: u64 = 0;
     while let Some(incoming) = endpoint.accept().await {
         let mut accepting = match incoming.accept() {
             Ok(a) => a,
             Err(e) => {
-                eprintln!("[iroh] incoming accept failed: {e}");
+                refused += 1;
+                if refused == 1 {
+                    eprintln!("[iroh] incoming accept failed: {e} (further ones counted, not printed)");
+                } else if is_power_of_ten(refused) {
+                    eprintln!("[iroh] {refused} incoming packets refused before a handshake so far (last: {e})");
+                }
                 continue;
             }
         };
@@ -543,5 +560,11 @@ mod tests {
         let path = td.path().join(IROH_SECRET_FILE);
         let perms = std::fs::metadata(&path).expect("meta").permissions();
         assert_eq!(perms.mode() & 0o777, 0o600, "secret key file should be owner-only");
+    }
+
+    #[test]
+    fn refusals_are_reported_at_powers_of_ten() {
+        let printed: Vec<u64> = (1..=1000).filter(|&n| super::is_power_of_ten(n)).collect();
+        assert_eq!(printed, [1, 10, 100, 1000]);
     }
 }

@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use skill_eeg::cvep::{CvepConfig, CvepTemplate};
 use skill_eeg::ssvep::{Coverage, SsvepConfig};
-use skill_settings::ssvep::{Paradigm, SsvepLayout};
+use skill_settings::ssvep::{Paradigm, SsvepLayout, Waveform};
 
 /// Marker `source` of everything an SSVEP run records.
 pub const SSVEP_MARKER_SOURCE: &str = "ssvep";
@@ -41,6 +41,8 @@ pub struct SsvepRun {
     pub run_id: u64,
     pub layout: SsvepLayout,
     pub paradigm: Paradigm,
+    /// How the page draws the targets' brightness.
+    pub waveform: Waveform,
     /// SSVEP: frequency (Hz) of target position `i` on every page.
     pub frequencies: Vec<f64>,
     /// cVEP: lag (bits) of target position `i` on every page.

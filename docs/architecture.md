@@ -1,14 +1,22 @@
-# Architecture: Thin Tauri Client + Rust Daemon
+# Architecture: One Binary — Native UI + Daemon Inside
+
+NeuroSkill ships as one executable, `skill-app` (packaged as `NeuroSkill` /
+`neuroskill`). It draws its window with threers-ui (winit + wgpu) and runs the
+daemon (`skill-daemon`, a library) inside the same process on its own tokio
+runtime. The UI is still a thin client: it talks to the daemon over the
+daemon's loopback HTTP API and WebSocket, exactly as other clients do (the
+`neuroskill` CLI, the VS Code and browser extensions, phones over iroh).
 
 ## Boundary Rules
 
-## Tauri Client owns
-- UI rendering and user interaction
-- Window/tray/menu behavior
+## The app (`crates/skill-app`) owns
+- UI rendering and user interaction (pages, Settings tabs)
+- Window/tray/menu behavior, global shortcuts, single instance
 - Local UX state only (view/model)
-- Daemon connection management (HTTP + WS client)
+- Its own updater (`latest.json`), launch at login
+- Starting the embedded daemon and stopping it on exit
 
-## Daemon owns
+## Daemon (`crates/skill-daemon`) owns
 - All business/domain logic
 - Persistent state and migrations
 - Background jobs/scheduling
@@ -16,8 +24,8 @@
 - Activity workers (active-window polling + input-activity monitoring)
 - Chat history persistence (session/message/tool-call CRUD)
 
-## Forbidden in client
-- No business rules in `#[tauri::command]`
+## Forbidden in the app
+- No business rules in page code: a page asks the daemon
 - No direct DB writes
 - No long-running worker ownership
 - No ownership of activity polling/input-monitor loops
@@ -28,37 +36,18 @@
 - WebSocket event stream (`/v1/events`) with same auth
 - Default bind: `127.0.0.1:18444` (`SKILL_DAEMON_ADDR`)
 - Non-loopback binds require `SKILL_DAEMON_ALLOW_LAN=1` (CORS remains open; token is the gate)
-- Future optional transport adapter: UDS/Named Pipe
 
 ## Compatibility
 - Shared protocol models live in `crates/skill-daemon-common`
-- Client validates daemon protocol/version on connect
-- App startup runs a daemon readiness state machine:
-  1. ensure daemon is running
-  2. protocol gate (`/v1/version`)
-  3. restart daemon on mismatch
-  4. fallback to rollback daemon snapshot when mismatch persists
-  5. ensure OS background service is installed/running
-
-### Daemon service ownership (production)
-- macOS: LaunchAgent (`RunAtLoad`, `KeepAlive`)
-- Linux: `systemd --user` service (`Restart=on-failure`)
-- Windows: `sc.exe` auto-start service with failure restart policy
-
-Rollback snapshot location:
-- macOS/Linux: `~/.config/skill/daemon/bin/skill-daemon.rollback`
-- Windows: `%APPDATA%/skill/daemon/bin/skill-daemon.rollback.exe`
-
-## Migration Status (2026-04-04)
-- ✅ Activity worker ownership moved to daemon (`crates/skill-daemon/src/activity.rs`)
-- ✅ Activity tracking/settings read-write moved to daemon API (`/v1/activity/*`)
-- ✅ Chat history persistence moved to daemon API (`/v1/llm/chat/*`)
-- ✅ Screenshot capture worker ownership moved to daemon (Tauri no longer spawns `screenshot-worker`)
-- ✅ Tauri no longer spawns active-window/input monitor threads
-- ✅ All daemon-owned commands (126) routed through `daemonInvoke()` → daemon HTTP
-- ✅ Only native/OS commands (101) remain on Tauri `invoke()`
-- ✅ Tauri `generate_handler!` pruned from 181 → 134 entries
-- ✅ Frontend daemon client layer: typed modules + transitional `invoke-proxy.ts` (`src/lib/daemon/`)
+- Translations live in `crates/skill-i18n` (`i18n/<lang>/*.ts`, embedded): the app
+  and the daemon inside it look strings up there, so the daemon's own words
+  (its notifications) follow the language the app is shown in
+- The app validates the daemon's protocol version on connect (`/v1/version`)
+- `skill-app --external-daemon` uses a daemon already running instead of its
+  own (development, headless setups)
+- On start the app removes the daemon service that builds with a separate
+  daemon installed (`skill_daemon::retire_service`: LaunchAgent, systemd user
+  unit, Windows service), so it cannot hold the port
 
 ## Routes crate extraction (`skill-daemon-routes`)
 
@@ -69,9 +58,14 @@ HTTP modules move into `crates/skill-daemon-routes` when they depend only on
 - ⏳ Remaining: settings/search/brain/core/etc. (blocked on settings_exg/embed
   decoupling and handler extraction)
 
-## Frontend API rule
+## App request rule
 
-Prefer typed clients in `src/lib/daemon/*.ts` (`tokens`, `devices`, `chat`,
-`iroh`, `lsl`, …). Use `daemonInvoke()` only for commands not yet wrapped.
-`npm run check` fails if `daemonInvoke("…")` is used for a
-command that already has a typed wrapper.
+Pages ask the daemon through the shared builders in `crates/skill-app/src/daemon.rs`
+(`Request::get`, `Request::post(..).tagged(..).then(..)`, `Request::patch`), and
+values a page shows live are polled through `Needs` rather than timers of
+their own: a page lists the `daemon::polled` paths it shows in `Needs::reads`
+and reads them back with `Snapshot::read(path)`.
+
+Shared building blocks live in `crates/skill-app/src/widgets.rs` (`note`,
+`hbox`, `field`, `grow`, `on_enter`, `number`, `choice_card`, …): use them
+rather than a page-local copy.

@@ -20,7 +20,7 @@ image           = { version = "0.25", default-features = false, features = ["png
 gif             = "0.14"
 fast-hnsw          = "1.0.1"
 crossbeam-channel  = "0.5"
-ureq            = { version = "3", features = ["native-tls"] }
+ureq            = "3"
 hf-hub          = { version = "0.5", default-features = false, features = ["ureq"], optional = true }
 rlx             = { workspace = true, optional = true, features = ["cpu"] }
 # `rlx-models` provides the `ocr` submodule (rlx-ocr drop-in replacement

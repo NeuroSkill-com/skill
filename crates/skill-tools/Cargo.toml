@@ -24,7 +24,7 @@ skill-time  = { path = "../skill-time" }
 iana-time-zone = "0.1"
 jsonschema  = { version = "0.61", default-features = false }
 regex       = "1"
-ureq        = { version = "3", features = ["native-tls", "json"] }
+ureq        = { version = "3", features = ["json"] }
 urlencoding = "2"
 dirs        = "7"
 rfd         = { version = "0.17", default-features = false, features = ["file-handle-inner", "xdg-portal"] }

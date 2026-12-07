@@ -688,6 +688,7 @@ mod tests {
         let mut cfg = LlmToolConfig::default();
         cfg.date = false;
         cfg.location = false;
+        cfg.web_search = true; // (off by default)
         let tools = enabled_builtin_llm_tools(&cfg);
         let names: Vec<&str> = tools.iter().map(|t| t.function.name.as_str()).collect();
         assert!(!names.contains(&"date"));

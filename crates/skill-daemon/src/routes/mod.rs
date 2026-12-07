@@ -5,10 +5,12 @@ pub mod api;
 pub mod asr;
 pub mod brain;
 pub mod core;
+pub mod extensions;
 pub mod history;
 pub mod labels;
 pub mod models_validate;
 pub mod montage;
+pub mod permissions;
 pub mod search;
 pub mod settings;
 pub(crate) mod settings_calibration;
@@ -26,4 +28,5 @@ pub(crate) mod settings_ui;
 pub mod ssvep;
 #[cfg(debug_assertions)]
 pub(crate) mod test_mode;
+pub mod tts_runtime;
 pub mod validation;

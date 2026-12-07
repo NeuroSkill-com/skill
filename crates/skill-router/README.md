@@ -4,7 +4,7 @@ WebSocket/HTTP command routing, UMAP projection, embedding loaders, and EEG metr
 
 ## Overview
 
-Bridges the Tauri frontend and the embedding/analysis backend. Loads daily embeddings from the per-day DuckDB stores, runs GPU-accelerated parametric UMAP for 2-D projection with disk caching, analyses cluster structure, and provides standardized rounding for EEG metrics sent over the wire.
+Bridges the app's UI and the embedding/analysis backend. Loads daily embeddings from the per-day DuckDB stores, runs GPU-accelerated parametric UMAP for 2-D projection with disk caching, analyses cluster structure, and provides standardized rounding for EEG metrics sent over the wire.
 
 ## Key functions
 

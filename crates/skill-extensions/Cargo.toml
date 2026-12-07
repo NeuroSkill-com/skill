@@ -1,0 +1,13 @@
+[package]
+name = "skill-extensions"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "The NeuroSkill editor and browser extensions: which are installed, and building and installing them"
+
+[dependencies]
+serde_json = { workspace = true }
+dirs = "7"
+
+[lints]
+workspace = true

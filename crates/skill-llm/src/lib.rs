@@ -9,7 +9,7 @@
 //! - **catalog** — model catalog management
 //! - **chat_store** — SQLite chat history persistence
 //! - **tools** — re-export of `skill_tools::parse` (tool-call extraction, parsing, validation)
-//! - **event** — event emitter trait (abstracts tauri::AppHandle)
+//! - **event** — event emitter trait (abstracts the host)
 
 pub mod config;
 pub mod error;
@@ -54,8 +54,9 @@ pub use event::{LlmEventEmitter, NoopEmitter};
 #[cfg(feature = "llm")]
 pub use engine::{
     cell_status, extract_images_from_messages, init, new_log_buffer, new_state_cell, push_log,
-    run_chat_with_builtin_tools, shutdown_cell, AfterToolCallFn, BeforeToolCallFn, GenMetrics, GenParams, InferRequest,
-    InferToken, LlmLogBuffer, LlmLogEntry, LlmLogFile, LlmServerState, LlmStateCell, LlmStatus, ToolEvent,
+    run_chat_with_builtin_tools, shutdown_cell, try_init, AfterToolCallFn, BeforeToolCallFn, GenMetrics, GenParams,
+    InferRequest, InferToken, LlmLogBuffer, LlmLogEntry, LlmLogFile, LlmServerState, LlmStateCell, LlmStatus,
+    ToolEvent,
 };
 pub use error::{ChatStoreError, DownloadError, EngineError};
 #[cfg(feature = "llm")]

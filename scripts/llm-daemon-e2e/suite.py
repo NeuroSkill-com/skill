@@ -32,23 +32,32 @@ class Daemon:
 
     # ── lifecycle ──────────────────────────────────────────────────────────
     def start(self):
-        exe = f"{ROOT}/src-tauri/target/{self.profile}/skill-daemon"
+        exe = f"{ROOT}/target/{self.profile}/skill-daemon"
         if not os.path.exists(exe):
             raise RuntimeError(
                 f"no daemon binary at {exe} — build it first:\n"
                 f"  cargo build --release -p skill-daemon --no-default-features --features apple"
             )
         shutil.rmtree(self.dir, ignore_errors=True)
-        os.makedirs(f"{self.dir}/config"); os.makedirs(f"{self.dir}/data")
+        os.makedirs(f"{self.dir}/config"); os.makedirs(f"{self.dir}/data"); os.makedirs(f"{self.dir}/home")
         wait_port_free(self.port)
+        # A HOME of its own too (the model is given by path; anything else
+        # from Hugging Face comes from the user's cache): what the engine
+        # finds under HOME, the shell's terminal logs included, is not a
+        # test's to read or take.
+        models = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
         env = dict(os.environ,
+                   HOME=f"{self.dir}/home", HF_HOME=models,
                    SKILL_DAEMON_CONFIG_ROOT=f"{self.dir}/config",
                    SKILL_DATA_DIR=f"{self.dir}/data",
-                   SKILL_DAEMON_ADDR=f"127.0.0.1:{self.port}")
+                   SKILL_DAEMON_ADDR=f"127.0.0.1:{self.port}",
+                   # (no iroh tunnel or skills sync: a test daemon has no
+                   # business on the public relay or fetching skills)
+                   SKILL_DAEMON_OFFLINE="1")
         env.update(self.extra_env)
         self.log = open(f"{self.dir}/daemon.log", "wb")
         self.proc = subprocess.Popen(
-            [f"{ROOT}/src-tauri/target/{self.profile}/skill-daemon"],
+            [f"{ROOT}/target/{self.profile}/skill-daemon"],
             stdout=self.log, stderr=subprocess.STDOUT, env=env)
         self.t0 = time.time()
         threading.Thread(target=self._sample, daemon=True).start()
@@ -117,6 +126,13 @@ class Daemon:
             cfg["rlx_prefill_seq"] = int(os.environ["PREFILL"])
         cfg.setdefault("tools", {})
         cfg["tools"]["enabled"] = tools
+        # `TOOLSET=date,location`: those tools on, every other one off (for
+        # comparing answer quality across tool sets).
+        if tools and os.environ.get("TOOLSET"):
+            keep = {t.strip() for t in os.environ["TOOLSET"].split(",") if t.strip()}
+            for name in ("date", "location", "web_search", "web_fetch", "skill_api",
+                         "bash", "read_file", "write_file", "edit_file"):
+                cfg["tools"][name] = name in keep
         self.req("/v1/settings/llm-config", cfg)
 
     def start_llm(self, timeout=900):
@@ -159,6 +175,7 @@ class Daemon:
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=1, text=True)
         chunks, first, text, done = 0, None, "", False
         first_any, phases, reasoning = None, 0, 0
+        first_phase = None   # the phase named before any content, if one was
         for line in proc.stdout:
             line = line.strip()
             if not line.startswith("data:"): continue
@@ -168,7 +185,9 @@ class Daemon:
             try: j = json.loads(payload)
             except Exception: continue
             dl = (j.get("choices") or [{}])[0].get("delta") or {}
-            if dl.get("phase"): phases += 1
+            if dl.get("phase"):
+                phases += 1
+                if first is None and first_phase is None: first_phase = dl["phase"]
             if dl.get("reasoning_content"): reasoning += 1
             delta = dl.get("content")
             if delta:
@@ -176,6 +195,7 @@ class Daemon:
                 chunks += 1; text += delta
         proc.wait(timeout=60)
         return {"chunks": chunks, "first_content": first, "first_any": first_any,
+                "first_phase": first_phase,
                 "phases": phases, "reasoning": reasoning,
                 "total": time.time() - t, "text": text, "done": done}
 

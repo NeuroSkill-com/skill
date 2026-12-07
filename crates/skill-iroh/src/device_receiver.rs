@@ -325,7 +325,17 @@ async fn handle_one_message(
 
     // 3. Decompress if needed
     let raw = if hdr.is_compressed() {
-        let decompressed = zstd::decode_all(std::io::Cursor::new(&payload)).context("zstd")?;
+        // (one byte past the limit is enough to refuse it: a small payload
+        // can expand to gigabytes)
+        let mut decompressed = Vec::new();
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(
+                structured_zstd::decoding::StreamingDecoder::new(&payload[..]),
+                MAX_DECOMPRESSED as u64 + 1,
+            ),
+            &mut decompressed,
+        )
+        .context("zstd")?;
         if decompressed.len() > MAX_DECOMPRESSED {
             let ack = encode_ack(hdr.seq, ACK_ERR);
             let _ = send.write_all(&ack).await;

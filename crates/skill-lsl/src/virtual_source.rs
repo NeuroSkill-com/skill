@@ -547,6 +547,30 @@ fn fault_map(cfg: &VirtualSourceConfig, labels: &[String]) -> Vec<Option<FaultKi
 
 // ── Outlet thread ─────────────────────────────────────────────────────────────
 
+/// What to do once `sent` samples at `sr` a second have gone out,
+/// `elapsed` after pacing began.
+#[derive(Debug, PartialEq)]
+enum Pace {
+    /// Ahead of the clock: wait this long.
+    Wait(Duration),
+    /// Behind a little: on at once, to catch up.
+    Go,
+    /// Far behind (the machine slept, or stalled): pace from now on, not a
+    /// burst of all that was missed.
+    Rebase,
+}
+
+fn pace(elapsed: Duration, sent: u64, sr: f64) -> Pace {
+    let due = Duration::from_secs_f64(sent as f64 / sr);
+    if let Some(ahead) = due.checked_sub(elapsed) {
+        Pace::Wait(ahead)
+    } else if elapsed - due > Duration::from_secs(1) {
+        Pace::Rebase
+    } else {
+        Pace::Go
+    }
+}
+
 fn run_virtual_outlet(shutdown: Arc<AtomicBool>, shared: Arc<Shared>) {
     use rlsl::prelude::*;
     use rlsl::types::ChannelFormat;
@@ -587,9 +611,12 @@ fn run_virtual_outlet(shutdown: Arc<AtomicBool>, shared: Arc<Shared>) {
         initial.faults.len(),
     );
 
-    // Push chunks of ~32 samples at real-time pace.
+    // Push chunks of ~32 samples at real-time pace, by the clock: the time
+    // spent making and pushing a chunk is made up, not added to each wait
+    // (which ran the stream 4-5% slow: 245 samples a second for 256).
     let chunk: usize = (sr / 8.0).ceil() as usize; // ~32 samples at 256 Hz
-    let chunk_delay = Duration::from_secs_f64(chunk as f64 / sr);
+    let mut since = Instant::now();
+    let mut sent: u64 = 0;
 
     let mut t: u64 = 0;
     let mut rng = SmallRng::seed_from_u64(42);
@@ -623,7 +650,12 @@ fn run_virtual_outlet(shutdown: Arc<AtomicBool>, shared: Arc<Shared>) {
             outlet.push_sample_f(&sample, 0.0, true);
             t = t.wrapping_add(1);
         }
-        std::thread::sleep(chunk_delay);
+        sent += chunk as u64;
+        match pace(since.elapsed(), sent, sr) {
+            Pace::Wait(d) => std::thread::sleep(d),
+            Pace::Go => {}
+            Pace::Rebase => (since, sent) = (Instant::now(), 0),
+        }
     }
 
     eprintln!("[lsl-virtual] outlet stopped");
@@ -634,6 +666,29 @@ fn run_virtual_outlet(shutdown: Arc<AtomicBool>, shared: Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Paced by the clock: a chunk made slowly is made up for by a shorter
+    /// wait (not every wait a chunk long); far behind, paced afresh.
+    #[test]
+    fn the_stream_keeps_to_the_clock() {
+        let ms = Duration::from_millis;
+        // 32 at 256 a second is 125 ms: 5 ms spent, 120 ms to wait
+        assert_eq!(pace(ms(5), 32, 256.0), Pace::Wait(ms(120)));
+        // ten chunks out, made in 1.3 s: 50 ms behind, on at once
+        assert_eq!(pace(ms(1300), 320, 256.0), Pace::Go);
+        assert_eq!(pace(ms(4000), 320, 256.0), Pace::Rebase);
+        // a minute at 5 ms a chunk spent: 256 a second all the same
+        let (mut clock, mut sent) = (Duration::ZERO, 0u64);
+        while clock < Duration::from_secs(60) {
+            clock += ms(5);
+            sent += 32;
+            if let Pace::Wait(d) = pace(clock, sent, 256.0) {
+                clock += d;
+            }
+        }
+        let rate = sent as f64 / clock.as_secs_f64();
+        assert!((rate - 256.0).abs() < 0.6, "{rate}");
+    }
     use skill_eeg::eeg_quality::{QualityMonitor, SignalQuality};
 
     /// Run one channel through the real quality classifier for 1 s.

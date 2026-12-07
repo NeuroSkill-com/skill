@@ -4,7 +4,7 @@ Pure data types and utility modules for NeuroSkill.
 
 ## Overview
 
-Houses the shared data layer: DuckDB-backed stores, device descriptors, DND (Do Not Disturb) integration, GPU telemetry, and miscellaneous helpers that multiple crates depend on but that carry no Tauri dependency.
+Houses the shared data layer: DuckDB-backed stores, device descriptors, DND (Do Not Disturb) integration, GPU telemetry, and miscellaneous helpers that multiple crates depend on but that carry no UI-framework dependency.
 
 ## Modules
 
@@ -21,14 +21,14 @@ Houses the shared data layer: DuckDB-backed stores, device descriptors, DND (Do 
 | `gpu_stats` | `GpuStats` — cross-platform GPU utilization/VRAM reader (macOS `powermetrics`, Linux `nvidia-smi`, Windows NVML) |
 | `ppg_analysis` | PPG (photoplethysmography) signal analysis |
 | `session_csv` | CSV import/export for recording sessions |
-| `session_parquet` | Parquet recording writer — columnar Apache Parquet files with Snappy compression as a drop-in alternative to CSV. Produces `exg_<ts>.parquet`, `exg_<ts>_ppg.parquet`, `exg_<ts>_metrics.parquet`. |
+| `session_parquet` | Parquet recording writer — columnar Apache Parquet files with ZSTD compression (pure Rust) and a row group per 10 s of signal, as a drop-in alternative to CSV. Produces `exg_<ts>.parquet`, `exg_<ts>_ppg.parquet`, `exg_<ts>_metrics.parquet`. |
 | `session_writer` | Unified session writer — `SessionWriter` enum that dispatches to either `CsvState` or `ParquetState` based on `StorageFormat` setting |
 | `util` | Miscellaneous shared helpers |
 
 ## Dependencies
 
 - `skill-constants`, `skill-eeg` — shared constants and EEG types
-- `skill-db` / `duckdb` — DuckDB storage (`rusqlite` only reads legacy `.sqlite` files once, on upgrade)
+- `skill-db` / `duckdb` — DuckDB storage (legacy `.sqlite` files are read once, on upgrade, by `skill-db` itself: no SQLite library)
 - `serde` / `serde_json` — serialization
 - `csv` — CSV reading/writing
 - `parquet` / `arrow-array` / `arrow-schema` — Parquet columnar storage

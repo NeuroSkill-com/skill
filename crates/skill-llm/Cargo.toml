@@ -32,7 +32,7 @@ llm                = ["dep:axum", "dep:async-stream"]
 # `rlx-models/runner` gates the `run` module (LmRunner, Qwen3Runner, auto_*,
 # ChatTemplate/ChatMessage). rlx-models 0.2.9+ made model families opt-in, so
 # this must be enabled explicitly now (was default in 0.2.5).
-llm-rlx       = ["dep:skill-accel", "llm", "dep:rlx", "dep:rlx-models", "dep:rlx-text", "rlx-models?/runner", "rlx-models?/qwen35-vlm", "rlx-models?/dual-encoder", "dep:rlx-minicpm5", "dep:rlx-minimax", "dep:rlx-nemotron", "dep:rlx-gemma", "dep:image", "rlx?/cpu"]
+llm-rlx       = ["dep:skill-accel", "llm", "dep:rlx", "dep:rlx-models", "dep:rlx-text", "rlx-models?/runner", "rlx-models?/qwen35-vlm", "rlx-models?/dual-encoder", "rlx-models?/inkling", "dep:rlx-minicpm5", "dep:rlx-minimax", "dep:rlx-nemotron", "dep:rlx-gemma", "dep:image", "rlx?/cpu"]
 llm-rlx-cpu   = ["llm-rlx"]
 llm-rlx-metal = ["llm-rlx", "rlx?/metal", "rlx?/blas-accelerate", "rlx-models?/metal", "rlx-minicpm5?/metal", "rlx-minimax?/metal", "rlx-nemotron?/metal", "rlx-gemma?/metal"]
 llm-rlx-mlx   = ["llm-rlx", "rlx?/mlx", "rlx?/blas-accelerate", "rlx-models?/mlx", "rlx-minicpm5?/mlx", "rlx-minimax?/mlx", "rlx-nemotron?/mlx", "rlx-gemma?/mlx"]
@@ -64,9 +64,9 @@ tokio      = { version = "1", features = ["full"] }
 async-stream = { version = "0.3", optional = true }
 log        = "0.4"
 base64 = { workspace = true }
-ureq       = { version = "3", features = ["native-tls", "json"] }
+ureq       = { version = "3", features = ["json"] }
 either     = "1"
-hf-hub     = "0.5"
+hf-hub     = { version = "0.5", default-features = false, features = ["ureq"] }
 skill-tools  = { path = "../skill-tools", default-features = false }
 skill-skills = { path = "../skill-skills" }
 sha2       = "0.11"

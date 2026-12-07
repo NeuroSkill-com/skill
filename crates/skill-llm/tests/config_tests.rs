@@ -12,6 +12,18 @@ fn default_config_disabled() {
 }
 
 #[test]
+fn starts_at_launch_only_when_enabled_and_asked_to() {
+    for (enabled, autostart) in [(false, false), (true, false), (false, true), (true, true)] {
+        let cfg = LlmConfig {
+            enabled,
+            autostart,
+            ..LlmConfig::default()
+        };
+        assert_eq!(cfg.starts_at_launch(), enabled && autostart);
+    }
+}
+
+#[test]
 fn default_gpu_layers_offload_all() {
     let cfg = LlmConfig::default();
     assert_eq!(cfg.n_gpu_layers, u32::MAX);

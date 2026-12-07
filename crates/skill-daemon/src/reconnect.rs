@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Reconnect state machine and background loop.
 //!
-//! Previously lived in the Tauri `lifecycle.rs` / `background.rs` files.
+//! Previously lived in the Tauri builds' `lifecycle.rs` / `background.rs` files.
 //! Now daemon-authoritative: the daemon owns the reconnect countdown, backoff
-//! schedule, and retry trigger.  The Tauri UI subscribes to `"reconnect-state"`
+//! schedule, and retry trigger.  The app subscribes to `"reconnect-state"`
 //! events via WebSocket.
 
 use std::sync::{Arc, Mutex};
@@ -26,6 +26,32 @@ pub fn retry_delay_secs(attempt: u32) -> u32 {
         1 => 2,
         2 => 3,
         _ => 5,
+    }
+}
+
+/// What to show when reconnecting gives up: the error that kept happening,
+/// and, for a Bluetooth one, what usually clears it. "Reconnect failed after
+/// multiple attempts" alone left the user nothing to act on.
+pub fn give_up_message(attempts: u32, last_error: Option<&str>, identical: bool) -> String {
+    let Some(error) = last_error else {
+        return "Reconnect failed after multiple attempts".to_string();
+    };
+    let head = if identical {
+        format!("Connecting kept failing the same way ({attempts} attempts): {error}")
+    } else {
+        format!("Reconnect failed after {attempts} attempts: {error}")
+    };
+    let lower = error.to_ascii_lowercase();
+    let bluetooth = ["gatt", "bluetooth", "ble ", "service discovery", "hresult"]
+        .iter()
+        .any(|k| lower.contains(k));
+    if bluetooth {
+        format!(
+            "{head}. Close any other app that may be connected to the headset, \
+             turn Bluetooth off and on, then connect again."
+        )
+    } else {
+        head
     }
 }
 
@@ -169,13 +195,17 @@ pub fn spawn_reconnect_loop(state: AppState, reconnect: Arc<Mutex<ReconnectState
                 (device_state, action)
             };
 
-            // Give up after MAX_RETRY_ATTEMPTS.
-            if action.attempt >= MAX_RETRY_ATTEMPTS && action.trigger_retry {
-                info!("[reconnect] giving up after {} attempts", action.attempt);
+            // Give up after MAX_RETRY_ATTEMPTS, or sooner when every attempt
+            // fails with the same error.
+            let identical = reconnect.lock().map(|rc| rc.failing_identically()).unwrap_or(false);
+            if (action.attempt >= MAX_RETRY_ATTEMPTS || identical) && action.trigger_retry {
                 let mut rc = reconnect.lock().unwrap_or_else(|e| e.into_inner());
+                let message = give_up_message(rc.attempt, rc.last_error.as_deref(), identical);
+                info!("[reconnect] giving up after {} attempts: {message}", rc.attempt);
                 rc.pending = false;
                 rc.attempt = 0;
                 rc.countdown = 0;
+                rc.clear_failures();
                 drop(rc);
 
                 // Update status to reflect giving up.
@@ -183,7 +213,7 @@ pub fn spawn_reconnect_loop(state: AppState, reconnect: Arc<Mutex<ReconnectState
                     s.retry_attempt = 0;
                     s.retry_countdown_secs = 0;
                     s.state = "disconnected".to_string();
-                    s.device_error = Some("Reconnect failed after multiple attempts".to_string());
+                    s.device_error = Some(message);
                 }
                 state.broadcast("status", &*state.status.lock().unwrap_or_else(|e| e.into_inner()));
                 state.broadcast("reconnect-state", ReconnectState::default());
@@ -236,6 +266,26 @@ pub fn spawn_reconnect_loop(state: AppState, reconnect: Arc<Mutex<ReconnectState
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// github.com/NeuroSkill-com/skill#112: giving up said only "Reconnect
+    /// failed after multiple attempts", hiding the error that kept recurring.
+    #[test]
+    fn give_up_message_carries_the_error_and_a_bluetooth_hint() {
+        let m = give_up_message(4, Some("Muse connect: GATT connect failed after 3 attempt(s)"), true);
+        assert!(m.contains("kept failing the same way (4 attempts)"), "{m}");
+        assert!(m.contains("GATT connect failed"), "{m}");
+        assert!(m.contains("turn Bluetooth off and on"), "{m}");
+
+        // Not Bluetooth: no advice that would not apply.
+        let m = give_up_message(12, Some("LSL stream not found"), false);
+        assert_eq!(m, "Reconnect failed after 12 attempts: LSL stream not found");
+
+        // Nothing recorded: the old wording.
+        assert_eq!(
+            give_up_message(12, None, false),
+            "Reconnect failed after multiple attempts"
+        );
+    }
 
     /// github.com/NeuroSkill-com/skill#89 bug 2: a failing connect could leave
     /// the device state at "connecting" forever, and `eval_reconnect_tick` waits

@@ -47,12 +47,7 @@ use crate::event::LlmEventEmitter;
 
 const LLM_LOG_DIR: &str = skill_constants::LLM_LOG_DIR;
 
-/// Initialise the LLM server state.
-///
-/// Spawns the inference actor thread and returns the shared state used by the
-/// axum router.  Returns `None` when:
-/// - `config.enabled == false`
-/// - No model is selected or the model file does not exist
+/// Initialise the LLM server state; `None` where [`try_init`] says why not.
 pub fn init(
     config: &LlmConfig,
     catalog: &LlmCatalog,
@@ -60,6 +55,23 @@ pub fn init(
     log_buf: LlmLogBuffer,
     skill_dir: &std::path::Path,
 ) -> Option<Arc<LlmServerState>> {
+    try_init(config, catalog, app, log_buf, skill_dir).ok()
+}
+
+/// Initialise the LLM server state.
+///
+/// Spawns the inference actor thread and returns the shared state used by the
+/// axum router; or, in words a user can act on, why it did not start:
+/// - built without a backend
+/// - `config.enabled == false`
+/// - no model is selected, or the model file does not exist
+pub fn try_init(
+    config: &LlmConfig,
+    catalog: &LlmCatalog,
+    app: Arc<dyn LlmEventEmitter>,
+    log_buf: LlmLogBuffer,
+    skill_dir: &std::path::Path,
+) -> Result<Arc<LlmServerState>, String> {
     if !cfg!(feature = "llm-rlx") {
         push_log(
             &app,
@@ -71,26 +83,28 @@ pub fn init(
             "llm:status",
             json!({"status":"stopped","error":"no LLM backend compiled in"}),
         );
-        return None;
+        return Err("this build has no LLM backend compiled in".into());
     }
 
     if !config.enabled {
         push_log(&app, &log_buf, "info", "LLM server disabled — skipping init");
-        return None;
+        return Err("the LLM server is turned off in Settings → LLM".into());
     }
 
-    let model_path = catalog.model_path_to_load(config.model_path.as_deref()).or_else(|| {
-        let msg = if catalog.active_model.is_empty() {
-            "no model selected — LLM server disabled".to_string()
-        } else {
-            format!(
-                "selected model '{}' is not downloaded — LLM server disabled",
-                catalog.active_model
-            )
-        };
-        push_log(&app, &log_buf, "warn", &msg);
-        None
-    })?;
+    let model_path = catalog
+        .model_path_to_load(config.model_path.as_deref())
+        .ok_or_else(|| {
+            let msg = if catalog.active_model.is_empty() {
+                "no model selected — LLM server disabled".to_string()
+            } else {
+                format!(
+                    "selected model '{}' is not downloaded — LLM server disabled",
+                    catalog.active_model
+                )
+            };
+            push_log(&app, &log_buf, "warn", &msg);
+            msg
+        })?;
 
     if !model_path.exists() {
         push_log(
@@ -99,7 +113,7 @@ pub fn init(
             "error",
             &format!("model file not found: {} — LLM server disabled", model_path.display()),
         );
-        return None;
+        return Err(format!("model file not found: {}", model_path.display()));
     }
 
     // Resolve the mmproj path: explicit selection → auto-detect from catalog →
@@ -234,10 +248,10 @@ pub fn init(
         }
     }
 
-    push_log(
+    super::logging::push_log_always(
         &app,
         &log_buf,
-        "info",
+        None,
         &format!("starting LLM server — model: {model_name}"),
     );
 
@@ -370,7 +384,7 @@ pub fn init(
         }
     }
 
-    Some(Arc::new(LlmServerState {
+    Ok(Arc::new(LlmServerState {
         req_tx,
         model_name,
         api_key: config.api_key.clone(),

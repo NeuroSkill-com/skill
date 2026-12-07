@@ -132,6 +132,9 @@ pub struct AppState {
     /// Multi-token auth store.
     pub token_store: Arc<Mutex<crate::auth::TokenStore>>,
     pub llm_status: Arc<Mutex<String>>,
+    /// Why the last start of the LLM server failed, until one succeeds
+    /// (reported as the status's `start_error`).
+    pub llm_start_error: Arc<Mutex<Option<String>>>,
     pub llm_model_name: Arc<Mutex<String>>,
     #[cfg(not(feature = "llm"))]
     pub llm_mmproj_name: Arc<Mutex<Option<String>>>,
@@ -315,6 +318,7 @@ impl AppState {
             latest_bands: Arc::new(Mutex::new(None)),
             token_store: Arc::new(Mutex::new(token_store)),
             llm_status: Arc::new(Mutex::new("stopped".to_string())),
+            llm_start_error: Arc::new(Mutex::new(None)),
             llm_model_name: Arc::new(Mutex::new(String::new())),
             #[cfg(not(feature = "llm"))]
             llm_mmproj_name: Arc::new(Mutex::new(None)),

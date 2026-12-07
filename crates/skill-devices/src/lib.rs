@@ -2,7 +2,7 @@
 // Copyright (C) 2026 NeuroSkill.com
 //! Pure device-session logic extracted from `muse_session.rs`.
 //!
-//! Everything here is **Tauri-free**: Do Not Disturb decision engine,
+//! Everything here is **framework-free**: Do Not Disturb decision engine,
 //! composite EEG score computation (meditation, cognitive load, drowsiness),
 //! battery EMA smoothing, and band-snapshot enrichment.
 
@@ -420,7 +420,7 @@ pub struct DndDecision {
     pub set_dnd_to: Option<(bool, String, bool)>,
     /// Whether to send a native exit notification after the OS call.
     pub send_exit_notification: bool,
-    /// Human-readable exit reason for the notification body.
+    /// The exit reason, as the i18n key of the notification's body.
     pub exit_body: &'static str,
 }
 
@@ -468,7 +468,7 @@ pub fn dnd_tick(config: &DndConfig, state: &mut DndState, focus_score: f64, snr_
         emit_active = false;
         set_dnd_to = Some((false, String::new(), config.grayscale));
         send_exit_notification = config.exit_notification;
-        exit_body = "Signal quality (SNR) dropped below threshold for 1 minute. Focus mode deactivated.";
+        exit_body = "app.notify.dndSignal";
     } else if config.enabled {
         if avg_score >= config.focus_threshold {
             state.below_ticks = 0;
@@ -490,7 +490,7 @@ pub fn dnd_tick(config: &DndConfig, state: &mut DndState, focus_score: f64, snr_
                     emit_active = false;
                     set_dnd_to = Some((false, String::new(), config.grayscale));
                     send_exit_notification = config.exit_notification;
-                    exit_body = "Your focus score dropped. Focus mode has been deactivated.";
+                    exit_body = "app.notify.dndFocus";
                 }
             }
         } else {
@@ -503,7 +503,7 @@ pub fn dnd_tick(config: &DndConfig, state: &mut DndState, focus_score: f64, snr_
         emit_active = false;
         set_dnd_to = Some((false, String::new(), config.grayscale));
         send_exit_notification = config.exit_notification;
-        exit_body = "Do Not Disturb automation was disabled. Focus mode deactivated.";
+        exit_body = "app.notify.dndDisabled";
     }
 
     DndDecision {

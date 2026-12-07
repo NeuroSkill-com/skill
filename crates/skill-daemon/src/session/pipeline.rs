@@ -136,6 +136,10 @@ pub(crate) struct Pipeline {
     /// leaving the CSV unflushed and no `.meta` written. `roll()` clears it
     /// again for the new chunk. See github.com/NeuroSkill-com/skill#89.
     finalized: bool,
+    /// Some electrode has read good or fair in this file (the headset was on).
+    worn: bool,
+    /// The samples (counted in this file) at which it first and last was.
+    worn_span: Option<(u64, u64)>,
 }
 
 /// Finalise on drop, so a session that ends abnormally still leaves a readable
@@ -281,6 +285,8 @@ impl Pipeline {
             ppg_analyzer: skill_data::ppg_analysis::PpgAnalyzer::new(5.0),
             trace_summary: None,
             finalized: false,
+            worn: false,
+            worn_span: None,
         })
     }
 
@@ -356,7 +362,19 @@ impl Pipeline {
         self.quality_mask_counter += 1;
         if self.quality_mask_counter >= QUALITY_MASK_EVERY {
             self.quality_mask_counter = 0;
-            let mask: Vec<bool> = self.quality.all_qualities().iter().map(|q| q.is_bad()).collect();
+            let qualities = self.quality.all_qualities();
+            let on = qualities.iter().any(|q| {
+                matches!(
+                    q,
+                    skill_eeg::eeg_quality::SignalQuality::Good | skill_eeg::eeg_quality::SignalQuality::Fair
+                )
+            });
+            if on {
+                self.worn = true;
+                let at = self.total_samples;
+                self.worn_span = Some(self.worn_span.map_or((at, at), |(first, _)| (first, at)));
+            }
+            let mask: Vec<bool> = qualities.iter().map(|q| q.is_bad()).collect();
             self.band_analyzer.set_excluded(&mask);
             if let Some(tap) = &mut self.ssvep {
                 tap.detector.set_excluded(&mask);
@@ -592,6 +610,50 @@ impl Pipeline {
         }
     }
 
+    /// Cuts the recording's file to the part the headset was worn in, and a
+    /// margin, when "discard recordings not worn" is on and more than
+    /// `UNWORN` was not (CSV or Parquet: one row a sample). Its start and length
+    /// move with it; its epochs outside go from the day's store.
+    fn trim_unworn(&mut self) {
+        const UNWORN: f64 = 30.0;
+        const MARGIN: f64 = 5.0;
+        let Some((first, last)) = self.worn_span else { return };
+        let rate = self.sample_rate.max(1.0);
+        let total = self.total_samples;
+        let before = first as f64 / rate;
+        let after = total.saturating_sub(last) as f64 / rate;
+        let skill_dir = self.csv_path.parent().and_then(Path::parent);
+        if (before <= UNWORN && after <= UNWORN)
+            || self.csv_path.extension().is_none_or(|e| e != "csv" && e != "parquet")
+            || !skill_dir.is_some_and(|d| skill_settings::load_settings(d).discard_unworn)
+        {
+            return;
+        }
+        let from = first.saturating_sub((MARGIN * rate) as u64);
+        let to = (last + (MARGIN * rate) as u64).min(total);
+        let cut = if self.csv_path.extension().is_some_and(|e| e == "parquet") {
+            skill_data::session_parquet::keep_eeg_rows(&self.csv_path, from, to)
+                .map_err(|e| std::io::Error::other(format!("{e:#}")))
+        } else {
+            keep_rows(&self.csv_path, from, to)
+        };
+        match cut {
+            Ok(kept) => {
+                let old_start = self.start_utc;
+                let old_end = old_start + (total as f64 / rate).ceil() as u64;
+                self.start_utc = old_start + (from as f64 / rate) as u64;
+                self.total_samples = kept;
+                let end = self.start_utc + (kept as f64 / rate).ceil() as u64;
+                if let Some(day) = self.csv_path.parent() {
+                    skill_data::eeg_store::delete_between(day, old_start as i64 * 1000, self.start_utc as i64 * 1000);
+                    skill_data::eeg_store::delete_between(day, end as i64 * 1000, (old_end as i64 + 1) * 1000);
+                }
+                info!(path = %self.csv_path.display(), from, to, "recording trimmed to the time the headset was worn");
+            }
+            Err(e) => tracing::warn!(%e, "the recording could not be trimmed; it is kept whole"),
+        }
+    }
+
     pub(crate) fn finalize(&mut self) {
         // Idempotent: `Drop` calls this too, and a rolled-then-ended session
         // would otherwise write its sidecar twice.
@@ -601,6 +663,9 @@ impl Pipeline {
         self.finalized = true;
         self.writer.flush();
         self.writer.close();
+        // Worn for part of it only: what was before and after (beyond a few
+        // seconds) is not kept either, when the user says so.
+        self.trim_unworn();
         write_session_meta(
             &self.csv_path,
             &self.device_name,
@@ -622,6 +687,19 @@ impl Pipeline {
             samples = self.total_samples,
             "session finalized"
         );
+        // Never on the head: nothing to keep, when the user says so.
+        let skill_dir = self.csv_path.parent().and_then(Path::parent);
+        if !self.worn && skill_dir.is_some_and(|d| skill_settings::load_settings(d).discard_unworn) {
+            let gone = discard_recording(&self.csv_path);
+            // (and its epochs: not found by search, not in a day's metrics)
+            if let Some(day) = self.csv_path.parent() {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as i64);
+                skill_data::eeg_store::delete_between(day, self.start_utc as i64 * 1000, now + 1000);
+            }
+            info!(path = %self.csv_path.display(), files = gone, "recording discarded: the headset was not worn");
+        }
     }
 
     /// Roll the session writer to a new file. Finalises the current chunk
@@ -673,6 +751,9 @@ impl Pipeline {
         self.start_utc = new_start;
         self.total_samples = 0;
         self.flush_counter = 0;
+        // (each file is its own recording: worn or not, by its own samples)
+        self.worn = false;
+        self.worn_span = None;
 
         // 5. Drop a partial sidecar for the new chunk so a crash before
         //    the next finalize still leaves a readable session entry.
@@ -706,6 +787,29 @@ fn recover_unfinished_recordings(skill_dir: &Path) {
             }
         }
     });
+}
+
+/// Deletes the recording at `path` and everything written beside it under
+/// its name (`exg_<ts>.csv`, `exg_<ts>.json`, `exg_<ts>_metrics.csv`, …).
+/// Returns how many files went.
+pub(crate) fn discard_recording(path: &Path) -> usize {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem().and_then(|s| s.to_str())) else {
+        return 0;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut gone = 0;
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        // (its own, not a longer name that starts the same)
+        let ours = name
+            .strip_prefix(stem)
+            .is_some_and(|rest| rest.starts_with('.') || rest.starts_with('_'));
+        if ours && e.path().is_file() && std::fs::remove_file(e.path()).is_ok() {
+            gone += 1;
+        }
+    }
+    gone
 }
 
 #[cfg(test)]
@@ -1251,5 +1355,69 @@ mod tests {
         assert_ne!(p1, p2);
         assert_ne!(p0, p2);
         assert!(p0.exists() && p1.exists() && p2.exists());
+    }
+}
+
+/// Keeps the header and data rows `from..to` (0-based) of the CSV at `path`,
+/// in place; returns how many rows were kept.
+pub(crate) fn keep_rows(path: &Path, from: u64, to: u64) -> std::io::Result<u64> {
+    use std::io::{BufRead, Write};
+    let tmp = path.with_extension("csv.trim");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+    let mut kept = 0;
+    let lines = std::io::BufReader::new(std::fs::File::open(path)?).lines();
+    for (i, line) in lines.enumerate() {
+        let line = line?;
+        let row = i as u64;
+        // (row 0 is the header)
+        if i == 0 || (from + 1..to + 1).contains(&row) {
+            writeln!(out, "{line}")?;
+            kept += u64::from(i > 0);
+        }
+    }
+    out.flush()?;
+    drop(out);
+    std::fs::rename(&tmp, path)?;
+    Ok(kept)
+}
+
+#[cfg(test)]
+mod discard_tests {
+    use super::{discard_recording, keep_rows};
+
+    #[test]
+    fn rows_outside_are_cut_and_the_header_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let csv = dir.path().join("exg_1.csv");
+        let text: String = std::iter::once("t,a\n".to_string())
+            .chain((0..10).map(|k| format!("{k},x\n")))
+            .collect();
+        std::fs::write(&csv, text).unwrap();
+        assert_eq!(keep_rows(&csv, 3, 6).unwrap(), 3);
+        assert_eq!(std::fs::read_to_string(&csv).unwrap(), "t,a\n3,x\n4,x\n5,x\n");
+    }
+
+    #[test]
+    fn a_recordings_own_files_go_and_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("20261128");
+        std::fs::create_dir_all(&day).unwrap();
+        for f in [
+            "exg_1795830433.csv",
+            "exg_1795830433.json",
+            "exg_1795830433_metrics.csv",
+            "exg_1795830433_ppg.csv",
+            "exg_17958304339.csv",
+            "exg_1795830500.csv",
+        ] {
+            std::fs::write(day.join(f), "x").unwrap();
+        }
+        assert_eq!(discard_recording(&day.join("exg_1795830433.csv")), 4);
+        let mut left: Vec<String> = std::fs::read_dir(&day)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["exg_17958304339.csv", "exg_1795830500.csv"]);
     }
 }

@@ -1,6 +1,6 @@
 name: HF downloads cache
 
-# Refreshes src-tauri/hf_downloads_cache.json by crawling HuggingFace Hub
+# Refreshes catalogs/hf_downloads_cache.json by crawling HuggingFace Hub
 # (catalog repos + top mlx-community models by downloads), then opens a PR
 # when the cache drifted. Keeps offline catalog sorting current without
 # requiring network at app runtime.
@@ -50,19 +50,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if git diff --quiet -- src-tauri/hf_downloads_cache.json src/lib/generated/hf-downloads-cache.json; then
+          if git diff --quiet -- catalogs/hf_downloads_cache.json; then
             echo "Cache already current — nothing to do."
             exit 0
           fi
 
-          UPDATED="$(python3 -c 'import json; print(json.load(open("src-tauri/hf_downloads_cache.json")).get("updated_at","unknown"))')"
+          UPDATED="$(python3 -c 'import json; print(json.load(open("catalogs/hf_downloads_cache.json")).get("updated_at","unknown"))')"
           BRANCH="automated/hf-downloads-cache"
           TITLE="chore(llm): refresh HuggingFace downloads cache"
 
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add src-tauri/hf_downloads_cache.json src/lib/generated/hf-downloads-cache.json
+          git add catalogs/hf_downloads_cache.json
           git commit -m "$(cat <<EOF
           ${TITLE}
 
@@ -74,7 +74,7 @@ jobs:
 
           BODY="$(cat <<EOF
           ## Summary
-          - Refresh \`src-tauri/hf_downloads_cache.json\` from HuggingFace Hub
+          - Refresh \`catalogs/hf_downloads_cache.json\` from HuggingFace Hub
           - Catalog repos + top mlx-community models sorted by downloads
           - Used by the LLM picker to sort families by popularity (desc)
 

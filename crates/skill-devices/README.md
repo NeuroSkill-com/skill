@@ -4,7 +4,7 @@ Device-session pure logic — composite EEG scores, battery monitoring, DND focu
 
 ## Overview
 
-Encapsulates the deterministic, side-effect-free algorithms that drive a live EEG session: deriving high-level cognitive scores from band powers, smoothing battery readings, deciding when to toggle the OS Do Not Disturb mode, and providing a unified `DeviceAdapter` trait that each hardware driver implements. Zero Tauri dependencies — every function is a pure computation suitable for unit testing and reuse in CLI tools.
+Encapsulates the deterministic, side-effect-free algorithms that drive a live EEG session: deriving high-level cognitive scores from band powers, smoothing battery readings, deciding when to toggle the OS Do Not Disturb mode, and providing a unified `DeviceAdapter` trait that each hardware driver implements. No UI-framework dependencies — every function is a pure computation suitable for unit testing and reuse in CLI tools.
 
 ## Device adapter system
 

@@ -24,7 +24,7 @@ const SERVICE: &str = "com.neuroskill.skill";
 
 // ── Debug-build in-memory store ──────────────────────────────────────────────
 //
-// Debug builds (`cargo run`, `tauri dev`, `cargo test`) deliberately avoid the
+// Debug builds (`cargo run`, `npm run dev`, `cargo test`) deliberately avoid the
 // OS keychain — every rebuild produces a binary with a different code
 // signature, which on macOS triggers a fresh authorization prompt. The dev
 // loop becomes unbearable.
@@ -96,9 +96,27 @@ fn get_secret(key: &str) -> String {
         Ok(v) => v,
         Err(keyring::Error::NoEntry) => String::new(),
         Err(e) => {
-            eprintln!("[keychain] failed to read {key}: {e}");
+            log_read_failure_once(key, &e.to_string());
             String::new()
         }
+    }
+}
+
+/// Each distinct failure once per key. The scanner reads the Neurosity id
+/// every tick, so with no usable keychain (headless Linux, CI, a test HOME)
+/// the same line went out about once a second, forever. Still read each
+/// time, so a keychain that becomes available is picked up.
+#[cfg(not(debug_assertions))]
+fn log_read_failure_once(key: &str, err: &str) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let first = SEEN
+        .get_or_init(Default::default)
+        .lock()
+        .map_or(true, |mut seen| seen.insert(format!("{key}\0{err}")));
+    if first {
+        eprintln!("[keychain] failed to read {key}: {err} (not repeated)");
     }
 }
 
@@ -109,6 +127,7 @@ fn get_secret(key: &str) -> String {
 
 #[cfg(not(debug_assertions))]
 fn set_secret(key: &str, value: &str) {
+    forget_cached(key);
     let entry = match Entry::new(SERVICE, key) {
         Ok(e) => e,
         Err(e) => {
@@ -129,6 +148,7 @@ fn set_secret(key: &str, value: &str) {
 
 #[cfg(debug_assertions)]
 fn set_secret(key: &str, value: &str) {
+    forget_cached(key);
     dev_store::set(key, value);
 }
 
@@ -195,8 +215,33 @@ pub fn get_neurosity_credentials() -> (String, String, String) {
     )
 }
 
+/// Cached: the device scanner asks on every tick, and each uncached call is a
+/// keychain round trip (on macOS, IPC to `securityd`). A write through this
+/// module drops the copy; otherwise it is re-read after [`NEUROSITY_ID_TTL`],
+/// so a keychain that was locked or missing is picked up later.
 pub fn get_neurosity_device_id() -> String {
-    get_secret(KEY_NEUROSITY_DEVICE_ID)
+    let mut cached = lock_or_recover(&NEUROSITY_ID);
+    if let Some((value, at)) = cached.as_ref() {
+        if at.elapsed() < NEUROSITY_ID_TTL {
+            return value.clone();
+        }
+    }
+    let value = get_secret(KEY_NEUROSITY_DEVICE_ID);
+    *cached = Some((value.clone(), std::time::Instant::now()));
+    value
+}
+
+const NEUROSITY_ID_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+static NEUROSITY_ID: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+fn lock_or_recover<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn forget_cached(key: &str) {
+    if key == KEY_NEUROSITY_DEVICE_ID {
+        *lock_or_recover(&NEUROSITY_ID) = None;
+    }
 }
 
 /// Write device-API secrets supplied in `secrets` to the keychain.
@@ -229,7 +274,7 @@ pub fn save_device_api_secrets(secrets: &Secrets) {
 /// Load all secrets eagerly from the keychain.
 ///
 /// Retained only for the legacy round-trip through [`save_secrets`] used by
-/// the Tauri shell's `save_settings_now`.  New code should use the per-secret
+/// the app's settings save (before the daemon took it).  New code should use the per-secret
 /// accessors above so prompts only fire on user-initiated actions.
 pub fn load_secrets() -> Secrets {
     Secrets {
@@ -328,5 +373,19 @@ mod tests {
         if !got.is_empty() {
             assert_eq!(got, "hello-world");
         }
+    }
+
+    // (debug builds: `dev_store`, never the real keychain)
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_saved_neurosity_id_replaces_the_cached_one() {
+        set_secret(KEY_NEUROSITY_DEVICE_ID, "first");
+        assert_eq!(get_neurosity_device_id(), "first");
+        // (a second read comes from the cache, a save drops it)
+        assert_eq!(get_neurosity_device_id(), "first");
+        set_secret(KEY_NEUROSITY_DEVICE_ID, "second");
+        assert_eq!(get_neurosity_device_id(), "second");
+        set_secret(KEY_NEUROSITY_DEVICE_ID, "");
+        assert_eq!(get_neurosity_device_id(), "");
     }
 }

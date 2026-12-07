@@ -409,7 +409,7 @@ pub(crate) fn searxng_search(agent: &ureq::Agent, base_url: &str, query: &str) -
 
 /// Fetch multiple URLs in parallel and return the rendered text for each.
 ///
-/// For each URL, tries the external renderer (Tauri webview) first, then
+/// For each URL, tries the external renderer (a host webview) first, then
 /// falls back to plain HTTP + HTML stripping.  All URLs are fetched
 /// concurrently using scoped threads so the total time ≈ the slowest URL.
 pub(crate) fn fetch_urls_parallel(urls: &[String]) -> Vec<String> {
@@ -426,13 +426,13 @@ pub(crate) fn fetch_urls_parallel(urls: &[String]) -> Vec<String> {
 /// Fetch a single URL and return its visible text content.
 ///
 /// Tries, in order:
-/// 1. External renderer (Tauri webview — JS-rendered, handles SPAs)
+/// 1. External renderer (a host webview — JS-rendered, handles SPAs)
 /// 2. Plain HTTP fetch + `strip_html_tags` (fast, no JS)
 ///
 /// This is the single source of truth for page fetching — used by both
 /// `web_search render=true` and the HTTP fallback in `web_fetch`.
 pub(crate) fn fetch_page_content(url: &str, max_chars: usize) -> String {
-    // Try external renderer (Tauri webview with JS rendering).
+    // Try external renderer (a host webview with JS rendering).
     #[cfg(feature = "headless")]
     {
         if skill_headless::Browser::has_external_renderer() {
@@ -555,7 +555,7 @@ pub(crate) fn score_rendered_text(text: &str) -> u32 {
 /// optional CSS-selector waiting, custom JS evaluation, and configurable
 /// wait time.
 ///
-/// On macOS inside a Tauri app, the headless browser may fail because tao
+/// On macOS inside a webview app, the headless browser may fail because tao
 /// requires the event loop on the main thread.  In that case, this function
 /// returns an error JSON so the caller can fall back to plain HTTP fetch.
 pub(crate) fn headless_fetch_url(url: &str, wait_ms: u64, selector: Option<&str>, eval_js: Option<&str>) -> Value {

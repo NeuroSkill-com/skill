@@ -137,8 +137,8 @@ case "$expect_arch" in
   *)       want_elf="$expect_arch" ;;
 esac
 
-# The shipped executables. `skill` is the Tauri app, `skill-daemon` the service,
-# `skill-tty` the PTY proxy; all three are installed side by side and all three
+# The shipped executables. `neuroskill` is the app (the daemon inside),
+# `skill-tty` the PTY proxy; both are installed side by side and both
 # have to match the package's declared architecture and link cleanly.
 found_elf=0
 while IFS= read -r candidate; do

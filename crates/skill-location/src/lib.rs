@@ -17,6 +17,10 @@
 //! crate falls back to IP-based geolocation which is typically accurate to the
 //! city level (~1-25 km).
 //!
+//! IP geolocation sends the computer's IP address to `ipwho.is`, so it runs
+//! only once the host allows it with [`set_ip_lookup_allowed`]. Until then it
+//! fails with [`LocationError::IpLookupOff`] without a request.
+//!
 //! # Quick start
 //!
 //! ```rust,ignore
@@ -103,11 +107,27 @@ pub fn request_access(timeout_secs: f64) -> bool {
     }
 }
 
+/// Whether IP lookups may run: each one sends this computer's IP address to
+/// `ipwho.is`. Off until the host says otherwise ([`set_ip_lookup_allowed`]);
+/// the daemon sets it from the user's settings.
+static IP_LOOKUP_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Allow or forbid IP lookups ([`fetch_ip_location`], and the fallback in
+/// [`fetch_location`]). Off by default.
+pub fn set_ip_lookup_allowed(allowed: bool) {
+    IP_LOOKUP_ALLOWED.store(allowed, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether [`set_ip_lookup_allowed`] has allowed IP lookups.
+pub fn ip_lookup_allowed() -> bool {
+    IP_LOOKUP_ALLOWED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Fetch the current location.
 ///
 /// * **macOS** — uses CoreLocation.  If CoreLocation fails or is denied, falls
-///   back to IP geolocation automatically.
-/// * **Linux / Windows** — uses the `ipwho.is` API.
+///   back to IP geolocation, if [allowed](set_ip_lookup_allowed).
+/// * **Linux / Windows** — uses the `ipwho.is` API, if allowed.
 ///
 /// `timeout_secs` controls the CoreLocation timeout on macOS.  On other
 /// platforms the HTTP request uses its own 5-second timeout.
@@ -116,20 +136,22 @@ pub fn fetch_location(timeout_secs: f64) -> Result<LocationFix, LocationError> {
     {
         match macos::fetch(timeout_secs) {
             Ok(fix) => Ok(fix),
-            Err(e) => {
+            Err(e) if ip_lookup_allowed() => {
                 eprintln!("[location] CoreLocation failed ({e}), falling back to IP geolocation");
                 // On macOS we still have ureq available via the ip_fallback_stub
                 // which re-implements the same logic inline to avoid the cfg
                 // dependency split.
                 ip_fallback_stub::fetch_ip_location()
             }
+            // (no lookup the user has not allowed: CoreLocation's own error)
+            Err(e) => Err(e),
         }
     }
 
     #[cfg(not(target_os = "macos"))]
     {
         let _ = timeout_secs;
-        ip_fallback::fetch_ip_location()
+        fetch_ip_location()
     }
 }
 
@@ -138,6 +160,9 @@ pub fn fetch_location(timeout_secs: f64) -> Result<LocationFix, LocationError> {
 /// This is useful when you want the city/country/timezone metadata that
 /// CoreLocation does not provide.
 pub fn fetch_ip_location() -> Result<LocationFix, LocationError> {
+    if !ip_lookup_allowed() {
+        return Err(LocationError::IpLookupOff);
+    }
     #[cfg(not(target_os = "macos"))]
     return ip_fallback::fetch_ip_location();
 

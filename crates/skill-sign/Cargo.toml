@@ -1,0 +1,16 @@
+[package]
+name = "skill-sign"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Signs release files for the app's updater (minisign, the format the Tauri signer wrote)"
+
+[dependencies]
+minisign = "0.7"
+base64 = "0.22"
+
+[dev-dependencies]
+minisign-verify = "0.3"
+
+[lints]
+workspace = true

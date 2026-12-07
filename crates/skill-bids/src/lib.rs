@@ -23,6 +23,7 @@
 //! by `bids-eeg`'s BrainVision/physio writers and the finished dataset is
 //! checked with `bids-validate`.
 
+pub mod edf;
 pub mod source;
 
 use bbtree::unsync::BBTreeMap;
@@ -38,6 +39,7 @@ use bids_eeg::{Channel, ChannelType, EegEvent, EegMetadata};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub use edf::{export_edf, EdfOptions, EdfSummary};
 pub use source::Recording;
 
 /// BIDS specification version the export targets.
@@ -92,6 +94,18 @@ pub struct ExportOptions {
     /// recording are not touched: its streams and events share one clock.
     /// The measured offset is stated in the EEG sidecar either way.
     pub correct_clock: bool,
+    /// Set (from anywhere) to stop the export; what it wrote is removed.
+    #[serde(skip)]
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// The error an export stopped by its `cancel` flag ends with.
+pub const CANCELLED: &str = "export cancelled";
+
+/// Whether `flag` asks to stop.
+pub(crate) fn cancelled(flag: &Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> bool {
+    flag.as_ref()
+        .is_some_and(|f| f.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 impl Default for ExportOptions {
@@ -110,6 +124,7 @@ impl Default for ExportOptions {
             include_ppg: true,
             include_imu: true,
             correct_clock: true,
+            cancel: None,
         }
     }
 }
@@ -131,6 +146,8 @@ pub struct ExportProgress {
     pub done: usize,
     pub total: usize,
     pub current: Option<String>,
+    /// How far, 0–1: the recordings done and the way through the current one.
+    pub fraction: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -282,12 +299,38 @@ pub fn export(
             done: i,
             total,
             current: Some(source.clone()),
+            fraction: i as f64 / total.max(1) as f64,
         });
+        // How far through this recording, every quarter second; and whether
+        // to stop.
+        let (from, to) = (rec.start_utc, rec.end_utc.unwrap_or(rec.start_utc + 1.0));
+        let mut sent = std::time::Instant::now();
+        let mut at = |wall: f64| -> Result<()> {
+            if cancelled(&opts.cancel) {
+                bail!(CANCELLED);
+            }
+            if sent.elapsed() >= std::time::Duration::from_millis(250) {
+                sent = std::time::Instant::now();
+                let within = ((wall - from) / (to - from).max(1e-6)).clamp(0.0, 1.0);
+                progress(ExportProgress {
+                    done: i,
+                    total,
+                    current: Some(source.clone()),
+                    fraction: (i as f64 + within) / total.max(1) as f64,
+                });
+            }
+            Ok(())
+        };
 
         let clipped_start = opts.start_utc.map_or(rec.start_utc, |s| rec.start_utc.max(s));
         let session = local_day_label(clipped_start, opts.tz_offset_secs);
         let run = runs.get(&session).copied().unwrap_or(0) + 1;
-        match export_recording(&ctx, rec, &session, run, labels) {
+        let done = export_recording(&ctx, rec, &session, run, labels, &mut at);
+        if cancelled(&opts.cancel) {
+            let _ = std::fs::remove_dir_all(&out_dir);
+            bail!(CANCELLED);
+        }
+        match done {
             Ok(Some((summary, files))) => {
                 runs.insert(session.clone(), run);
                 scans.entry(session).or_default().extend(files);
@@ -307,6 +350,7 @@ pub fn export(
         done: total,
         total,
         current: None,
+        fraction: 1.0,
     });
 
     if exported.is_empty() {
@@ -389,6 +433,7 @@ fn export_recording(
     session: &str,
     run: u32,
     labels: &[LabelEvent],
+    at: &mut dyn FnMut(f64) -> Result<()>,
 ) -> Result<Option<(ExportedRecording, Vec<ScanEntry>)>> {
     let opts = ctx.opts;
     let eeg = |suffix: &str, ext: &str| {
@@ -455,6 +500,7 @@ fn export_recording(
             Some(_) => {}
         }
         prev_wall = wall;
+        at(wall)?;
         writer.write_frame(frame).map_err(anyhow::Error::from)
     });
     let n_samples = writer.n_samples();

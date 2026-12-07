@@ -39,11 +39,11 @@ jobs:
 
       - name: Validate Windows app manifest
         shell: bash
-        run: node scripts/check-windows-manifest.mjs src-tauri/manifest.xml
+        run: node scripts/check-windows-manifest.mjs app/manifest.xml
 
       # ── Resolve version ─────────────────────────────────────────────────────
-      # Tag push: verify tag matches VERSION (and derived package.json /
-      # tauri.conf.json / Cargo.toml). workflow_dispatch: read VERSION.
+      # Tag push: verify tag matches VERSION (and the Cargo workspace
+      # version). workflow_dispatch: read VERSION.
       - name: Resolve version
         id: version_meta
         shell: bash
@@ -69,7 +69,7 @@ jobs:
             Write-Error "mt.exe not found in PATH"
             exit 1
           }
-          & $mt.Source -nologo -manifest src-tauri/manifest.xml -validate_manifest
+          & $mt.Source -nologo -manifest app/manifest.xml -validate_manifest
           if ($LASTEXITCODE -ne 0) {
             Write-Error "mt.exe manifest validation failed"
             exit $LASTEXITCODE
@@ -101,15 +101,14 @@ jobs:
             }
           }
 
-      # ── Release setup: Rust + rust-cache + Node + frontend ───────────────────
-      - name: Release setup (Rust + Node + frontend)
+      # ── Release setup: Rust + rust-cache + Node ───────────────────
+      - name: Release setup (Rust + Node)
         uses: ./.github/actions/release-setup
         with:
           target: x86_64-pc-windows-msvc
           cache-key: windows-release-x86_64-msvc-v2
           cache-save-if: always()
           windows-protoc: "true"
-          build-frontend: "true"
 
       # ── ONNX Runtime — no longer used on any platform ─────────────────────
       # KittenTTS was the only `ort` consumer and now runs natively on RLX, so
@@ -216,7 +215,7 @@ jobs:
 
       # ── Ensure VC++ Redistributable DLLs are available ───────────────────────
       # The binary uses dynamic CRT (/MD).  The NSIS installer bundles the CRT
-      # DLLs app-locally alongside skill.exe.  This step ensures they exist on
+      # DLLs app-locally alongside neuroskill.exe.  This step ensures they exist on
       # the runner — either via the VS installation or by downloading the
       # official VC++ Redistributable from Microsoft.
       - name: Ensure VC++ CRT DLLs available
@@ -246,7 +245,7 @@ jobs:
       #                                Optional — if omitted the installer is built
       #                                unsigned (SmartScreen will warn on first run).
       #
-      # TAURI_SIGNING_PRIVATE_KEY    — Ed25519 private key for signing Tauri
+      # TAURI_SIGNING_PRIVATE_KEY    — Ed25519 (minisign) private key for signing the
       #                                updater artifacts (same key as macOS/Linux)
       - name: Verify signing secrets are present
         if: steps.version_meta.outputs.dry_run != 'true'
@@ -255,10 +254,10 @@ jobs:
         env:
           WINDOWS_CERTIFICATE:          ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          TAURI_SIGNING_PRIVATE_KEY:    ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY:    ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          # TAURI_SIGNING_PRIVATE_KEY is always required (updater artifact signing).
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+          # The release key is always required (updater artifact signing).
+          if [ -z "$SKILL_SIGNING_PRIVATE_KEY" ]; then
             echo "::error::Secret 'TAURI_SIGNING_PRIVATE_KEY' is empty or not set."
             exit 1
           fi
@@ -378,7 +377,7 @@ jobs:
 
       # ── Compile Rust (shared compile-product recipe) ─────────────────────────
       #
-      # Daemon gets `--features windows` (CUDA + wgpu); app gets `custom-protocol` only.
+      # The app (the daemon inside) gets `--features windows` (CUDA + wgpu).
       - name: Compile (Rust)
         shell: bash
         env:
@@ -396,7 +395,7 @@ jobs:
             --release --locked --timings
 
       # rlx-cpu and turbovec resolve cblas_sgemm via openblas.dll at runtime.
-      # Bundle it next to skill.exe / skill_daemon.exe so the installed app
+      # Bundle it next to neuroskill.exe so the installed app
       # works on machines without OpenBLAS preinstalled. The upstream 0.3.30
       # DLL is statically linked against the MinGW runtime (depends only on
       # KERNEL32.dll + msvcrt.dll), so no extra runtime DLLs need shipping.
@@ -413,8 +412,8 @@ jobs:
           }
 
           $releaseDirs = @(
-            "src-tauri/target/release",
-            "src-tauri/target/x86_64-pc-windows-msvc/release"
+            "target/release",
+            "target/x86_64-pc-windows-msvc/release"
           )
 
           foreach ($dir in $releaseDirs) {
@@ -431,7 +430,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: cargo-timings-windows
-          path: src-tauri/target/cargo-timings/
+          path: target/cargo-timings/
           retention-days: 30
 
       # ── Log binary dependencies (diagnostic) ──────────────────────────────
@@ -441,8 +440,7 @@ jobs:
         shell: powershell
         run: |
           $exeCandidates = @(
-            "src-tauri/target/x86_64-pc-windows-msvc/release/skill.exe",
-            "src-tauri/target/release/skill.exe"
+            "target/x86_64-pc-windows-msvc/release/skill-app.exe"
           )
           
           $exe = $null
@@ -454,7 +452,7 @@ jobs:
           }
           
           if (-not $exe) {
-            Write-Error "skill.exe not found. Checked: $(($exeCandidates -join ', '))"
+            Write-Error "skill-app.exe not found. Checked: $(($exeCandidates -join ', '))"
             exit 1
           }
 
@@ -464,10 +462,32 @@ jobs:
           Write-Host ""
           Write-Host "CRT DLLs will be bundled from: $env:CRT_REDIST_DIR"
 
+      # ── The app's folder: the exe (signed), resources, openblas, the CRT ─────
+      - name: Assemble app folder
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $built = "target/x86_64-pc-windows-msvc/release/skill-app.exe"
+          if ($env:CERTIFICATE_THUMBPRINT) {
+            & signtool sign /sha1 $env:CERTIFICATE_THUMBPRINT /fd sha256 `
+              /tr http://timestamp.digicert.com /td sha256 $built
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $out = node scripts/assemble-native.mjs `
+            --target x86_64-pc-windows-msvc `
+            --version "${{ steps.version_meta.outputs.version }}" `
+            --extra $env:OPENBLAS_DLL `
+            --extra-dir $env:CRT_REDIST_DIR
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = ($out | Select-String '^exe=').ToString().Substring(4)
+          # Starts, parses its arguments and exits without a window.
+          & $exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # ── Package NSIS installer ───────────────────────────────────────────────
       #
-      # Runs the NSIS packaging script against the pre-built binary, then
-      # optionally signs the installer and creates updater artifacts.
+      # Packages that folder (scripts/create-windows-nsis.ps1); the next step
+      # signs the installer and makes the updater zip.
       - name: Package NSIS installer
         shell: powershell
         run: |
@@ -478,8 +498,7 @@ jobs:
           }
 
           $bundleDirCandidates = @(
-            (Join-Path $PWD "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"),
-            (Join-Path $PWD "src-tauri/target/release/bundle/nsis")
+            (Join-Path $PWD "target/x86_64-pc-windows-msvc/release/bundle/nsis")
           )
 
           $bundleDir = $null
@@ -522,12 +541,11 @@ jobs:
         if: steps.version_meta.outputs.dry_run != 'true'
         shell: powershell
         env:
-          TAURI_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SKILL_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $bundleDirCandidates = @(
-            (Join-Path $PWD "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"),
-            (Join-Path $PWD "src-tauri/target/release/bundle/nsis")
+            (Join-Path $PWD "target/x86_64-pc-windows-msvc/release/bundle/nsis")
           )
 
           $bundleDir = $null
@@ -568,10 +586,8 @@ jobs:
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           if (Test-Path $sigPath) { Remove-Item $sigPath -Force }
 
-          # Use Deflate (CompressionLevel.Optimal) for the updater zip.
-          # zip 4.6.1 now has flate2 + deflate64 enabled via the workspace
-          # dependency in Cargo.toml, so both method 8 (Deflate) and method
-          # 9 (Deflate64) are supported by tauri-plugin-updater at extract time.
+          # Deflate (CompressionLevel.Optimal): what both the app's updater and
+          # the Tauri builds' (which older installs still run) unpack.
           Add-Type -AssemblyName System.IO.Compression
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = [System.IO.Compression.ZipFile]::Open(
@@ -587,9 +603,9 @@ jobs:
           $zip.Dispose()
           Write-Host "[ok] created updater zip (Deflate): $zipPath"
 
-          & npx tauri signer sign $zipPath
+          & cargo run --locked -q -p skill-sign -- $zipPath
           if ($LASTEXITCODE -ne 0) {
-            Write-Host "[error] tauri signer failed for updater zip"
+            Write-Host "[error] skill-sign failed for updater zip"
             exit $LASTEXITCODE
           }
 
@@ -607,8 +623,7 @@ jobs:
         shell: bash
         run: |
           CANDIDATES=(
-            "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
-            "src-tauri/target/release/bundle/nsis"
+            "target/x86_64-pc-windows-msvc/release/bundle/nsis"
           )
 
           BUNDLE_DIR=""
@@ -664,12 +679,13 @@ jobs:
       - name: Stage release assets
         if: steps.version_meta.outputs.dry_run != 'true'
         shell: bash
-        run: >-
-          node scripts/ci.mjs stage-release-assets
-          --platform windows-x86_64 --dir release-assets
-          --updater "${{ steps.artifacts.outputs.nsis_zip }}"
-          --sig-file "${{ steps.artifacts.outputs.nsis_sig }}"
-          "${{ steps.artifacts.outputs.nsis_exe }}"
+        run: |
+          set -euo pipefail
+          node scripts/ci.mjs stage-release-assets \
+            --platform windows-x86_64 --dir release-assets \
+            --updater "${{ steps.artifacts.outputs.nsis_zip }}" \
+            --sig-file "${{ steps.artifacts.outputs.nsis_sig }}" \
+            "${{ steps.artifacts.outputs.nsis_exe }}"
 
       - name: Upload release assets
         if: steps.version_meta.outputs.dry_run != 'true'
@@ -686,8 +702,8 @@ jobs:
         with:
           name: NeuroSkill-Windows-${{ steps.version_meta.outputs.version }}
           path: |
-            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/nsis/*.exe
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            target/release/bundle/nsis/*.exe
           if-no-files-found: warn
           retention-days: 14
 

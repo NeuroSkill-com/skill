@@ -242,25 +242,28 @@ pub(crate) fn sample_entropy_fn(x: &[f32]) -> f32 {
     let mean = x.iter().sum::<f32>() / n as f32;
     let std = (x.iter().map(|&v| (v - mean).powi(2)).sum::<f32>() / n as f32).sqrt();
     let r = 0.2 * std;
-    if r < 1e-10 {
+    // (a gap's NaN: no regularity to measure, as for a flat line)
+    if !r.is_finite() || r < 1e-10 {
         return 0.0;
     }
-    // Count template matches
+    // Count template matches: pairs within `r` at each of the first `m`
+    // points (b), and of those, at the next too (a). A pair can only match
+    // if its first points do, so with the templates sorted by their first
+    // point, each is compared only with those after it within `r` of it:
+    // the same pairs as comparing all of them (|a-b| is the same either way
+    // round), a tenth of the work for EEG (r = 0.2 std).
+    let templates = n - m;
+    let mut order: Vec<usize> = (0..templates).collect();
+    order.sort_unstable_by(|&i, &j| x[i].total_cmp(&x[j]));
     let mut b_count = 0u64; // matches of length m
     let mut a_count = 0u64; // matches of length m+1
-    for i in 0..(n - m) {
-        for j in (i + 1)..(n - m) {
-            // Check length m match
-            let mut match_m = true;
-            for k in 0..m {
-                if (x[i + k] - x[j + k]).abs() > r {
-                    match_m = false;
-                    break;
-                }
+    for (p, &i) in order.iter().enumerate() {
+        for &j in &order[p + 1..] {
+            if (x[j] - x[i]).abs() > r {
+                break;
             }
-            if match_m {
+            if (1..m).all(|k| (x[i + k] - x[j + k]).abs() <= r) {
                 b_count += 1;
-                // Check length m+1
                 if (x[i + m] - x[j + m]).abs() <= r {
                     a_count += 1;
                 }
@@ -448,6 +451,14 @@ pub(crate) fn echt_fn(x: &[f32], sr: f32) -> f32 {
         k_im[j] = -env * arg.sin();
     }
 
+    // The detrended phase's cos and sin (`atan2` of the output less the
+    // expected advance ω·k, then cos and sin: three trig calls a sample)
+    // come as well from turning the output back by ω·k and dividing by its
+    // length; the turn's cos and sin step along by one rotation a sample
+    // (in f64: no drift over a window).
+    let (step_c, step_s) = (f64::from(omega).cos(), f64::from(omega).sin());
+    let start = (kernel_len - 1) as f64 * f64::from(omega);
+    let (mut c, mut s) = (start.cos(), start.sin());
     let mut cs_acc = 0.0f32;
     let mut sn_acc = 0.0f32;
     let mut count: u32 = 0;
@@ -460,12 +471,20 @@ pub(crate) fn echt_fn(x: &[f32], sr: f32) -> f32 {
             re += xv * k_re[j];
             im += xv * k_im[j];
         }
-        // Detrend by subtracting the expected phase advance ω·k so that a
+        // Detrend by turning back the expected phase advance ω·k so that a
         // perfectly rhythmic oscillation maps to a constant residual phase.
-        let phase = im.atan2(re) - omega * k as f32;
-        cs_acc += phase.cos();
-        sn_acc += phase.sin();
+        let (cf, sf) = (c as f32, s as f32);
+        let len = re.hypot(im);
+        if len > 0.0 {
+            cs_acc += (re * cf + im * sf) / len;
+            sn_acc += (im * cf - re * sf) / len;
+        } else {
+            // (no output: a phase of 0, less the advance)
+            cs_acc += cf;
+            sn_acc -= sf;
+        }
         count += 1;
+        (c, s) = (c * step_c - s * step_s, s * step_c + c * step_s);
     }
     if count == 0 {
         return 0.0;
@@ -548,6 +567,175 @@ mod tests {
         let signal: Vec<f32> = (0..256).map(|i| i as f32).collect();
         let pe = permutation_entropy(&signal);
         assert!(pe < 0.3, "monotonic signal should have low PE={pe}");
+    }
+
+    /// Sample entropy as it was first written: every pair compared.
+    fn sample_entropy_every_pair(x: &[f32]) -> f32 {
+        let (n, m) = (x.len(), 2usize);
+        if n < m + 2 {
+            return 0.0;
+        }
+        let mean = x.iter().sum::<f32>() / n as f32;
+        let std = (x.iter().map(|&v| (v - mean).powi(2)).sum::<f32>() / n as f32).sqrt();
+        let r = 0.2 * std;
+        if r < 1e-10 {
+            return 0.0;
+        }
+        let (mut b, mut a) = (0u64, 0u64);
+        for i in 0..(n - m) {
+            for j in (i + 1)..(n - m) {
+                if (0..m).all(|k| (x[i + k] - x[j + k]).abs() <= r) {
+                    b += 1;
+                    if (x[i + m] - x[j + m]).abs() <= r {
+                        a += 1;
+                    }
+                }
+            }
+        }
+        match (b, a) {
+            (0, _) => 0.0,
+            (b, 0) => (b as f32).ln(),
+            (b, a) => -((a as f32) / (b as f32)).ln(),
+        }
+    }
+
+    /// Sorted, only near neighbours compared: exactly what comparing every
+    /// pair gives, on noise, rhythms, steps (many equal values) and the
+    /// edge cases; and quicker.
+    #[test]
+    fn sample_entropy_by_neighbours_is_every_pair_s() {
+        let mut seed = 7u64;
+        let mut noise = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as f32 / (1u64 << 31) as f32) - 0.5
+        };
+        let signals: Vec<Vec<f32>> = vec![
+            (0..512).map(|_| noise() * 40.0).collect(),
+            (0..512)
+                .map(|i| (i as f32 * 0.25).sin() * 20.0 + noise() * 5.0)
+                .collect(),
+            (0..512).map(|i| ((i / 7) % 5) as f32).collect(),
+            (0..300).map(|i| if i % 2 == 0 { 1.0 } else { -1.0 }).collect(),
+            vec![3.0; 100],
+            vec![1.0, 2.0, 3.0],
+            vec![1.0, 5.0, 2.0, 8.0],
+        ];
+        for x in &signals {
+            assert_eq!(
+                sample_entropy_fn(x).to_bits(),
+                sample_entropy_every_pair(x).to_bits(),
+                "{} samples",
+                x.len()
+            );
+        }
+        let x = &signals[1];
+        let time = |f: fn(&[f32]) -> f32| {
+            let t = std::time::Instant::now();
+            for _ in 0..20 {
+                std::hint::black_box(f(std::hint::black_box(x)));
+            }
+            t.elapsed()
+        };
+        assert_eq!(
+            sample_entropy_fn(&[1.0, f32::NAN, 2.0, 3.0, 4.0, 1.0]),
+            0.0,
+            "a gap: nothing measured"
+        );
+        let (every, near) = (time(sample_entropy_every_pair), time(sample_entropy_fn));
+        eprintln!("sample entropy of 512: every pair {every:?}, by neighbours {near:?}");
+        assert!(near < every, "{near:?} not under {every:?}");
+    }
+
+    /// ECHT as it was first written: the phase by `atan2`, detrended, then
+    /// its cos and sin.
+    fn echt_by_angles(x: &[f32], sr: f32) -> f32 {
+        if sr <= 0.0 || x.len() < 64 {
+            return 0.0;
+        }
+        let (f0, cycles) = (10.0f32, 5.0f32);
+        let kernel_len = (((cycles / f0) * sr).round() as usize).clamp(8, x.len() / 2);
+        let omega = 2.0 * std::f32::consts::PI * f0 / sr;
+        let sigma = kernel_len as f32 / 6.0;
+        let mid = kernel_len as f32 / 2.0;
+        let two_sig2 = 2.0 * sigma * sigma;
+        let k_re: Vec<f32> = (0..kernel_len)
+            .map(|j| (-((j as f32 - mid).powi(2)) / two_sig2).exp() * (omega * j as f32).cos())
+            .collect();
+        let k_im: Vec<f32> = (0..kernel_len)
+            .map(|j| -(-((j as f32 - mid).powi(2)) / two_sig2).exp() * (omega * j as f32).sin())
+            .collect();
+        let (mut cs, mut sn, mut n) = (0.0f32, 0.0f32, 0u32);
+        for k in (kernel_len - 1)..x.len() {
+            let base = k + 1 - kernel_len;
+            let (mut re, mut im) = (0.0f32, 0.0f32);
+            for j in 0..kernel_len {
+                re += x[base + j] * k_re[j];
+                im += x[base + j] * k_im[j];
+            }
+            let phase = im.atan2(re) - omega * k as f32;
+            cs += phase.cos();
+            sn += phase.sin();
+            n += 1;
+        }
+        let n = n as f32;
+        ((cs / n).powi(2) + (sn / n).powi(2)).sqrt().clamp(0.0, 1.0)
+    }
+
+    /// ECHT by turning the output back, not by angles: the same to 1e-4 on
+    /// rhythmic alpha, noise, a mix, silence and other rates.
+    #[test]
+    fn echt_without_angles_is_echt() {
+        let mut seed = 11u64;
+        let mut noise = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as f32 / (1u64 << 31) as f32) - 0.5
+        };
+        let alpha = |sr: f32, n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| (2.0 * std::f32::consts::PI * 10.0 * i as f32 / sr).sin() * 20.0)
+                .collect()
+        };
+        let cases: Vec<(Vec<f32>, f32)> = vec![
+            (alpha(256.0, 512), 256.0),
+            ((0..512).map(|_| noise() * 40.0).collect(), 256.0),
+            (alpha(256.0, 512).iter().map(|v| v + noise() * 30.0).collect(), 256.0),
+            (vec![0.0; 512], 256.0),
+            (alpha(1000.0, 2000), 1000.0),
+            (
+                (0..600).map(|i| (i as f32 * 0.37).sin() * 5.0 + noise()).collect(),
+                500.0,
+            ),
+        ];
+        for (x, sr) in &cases {
+            let (now, was) = (echt_fn(x, *sr), echt_by_angles(x, *sr));
+            assert!((now - was).abs() < 1e-4, "{now} for {was} ({} at {sr})", x.len());
+        }
+        assert!(echt_fn(&cases[0].0, 256.0) > 0.9, "rhythmic alpha: near 1");
+    }
+
+    /// How long each per-window metric takes on a 512-sample window (two
+    /// seconds at 256 Hz): what is worth making quicker. Timing, so not run
+    /// by default: `cargo test --release -p skill-eeg --lib what_each_metric_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing"]
+    fn what_each_metric_costs() {
+        let x: Vec<f32> = (0..512)
+            .map(|i| (i as f32 * 0.25).sin() * 20.0 + ((i * 7919) % 101) as f32 * 0.1)
+            .collect();
+        let time = |name: &str, f: &dyn Fn(&[f32]) -> f32| {
+            let t = std::time::Instant::now();
+            for _ in 0..200 {
+                std::hint::black_box(f(std::hint::black_box(&x)));
+            }
+            eprintln!("{name:>20}: {:>8.1} µs", t.elapsed().as_secs_f64() * 1e6 / 200.0);
+        };
+        time("hjorth", &|x| hjorth_params(x).0);
+        time("permutation entropy", &permutation_entropy);
+        time("higuchi fd", &higuchi_fd);
+        time("dfa", &dfa_exponent);
+        time("sample entropy", &sample_entropy_fn);
+        time("pac theta-gamma", &|x| pac_theta_gamma_fn(x, 256.0));
+        time("echt", &|x| echt_fn(x, 256.0));
     }
 
     #[test]

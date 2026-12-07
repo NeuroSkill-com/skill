@@ -37,7 +37,7 @@ use serde_json::json;
 use skill_daemon_state::ssvep::{SsvepPhase, SsvepRun};
 use skill_eeg::cvep::{CvepConfig, CvepTemplate};
 use skill_eeg::ssvep::{SsvepConfig, SsvepUpdate};
-use skill_settings::ssvep::{Paradigm, SsvepAction, SsvepLayout};
+use skill_settings::ssvep::{Paradigm, SsvepAction, SsvepLayout, Waveform};
 
 use crate::routes::settings_io::load_user_settings;
 use crate::state::AppState;
@@ -70,6 +70,9 @@ pub(crate) struct StartRequest {
     /// cVEP: calibrate even when a saved template fits.
     #[serde(default)]
     pub recalibrate: bool,
+    /// How the targets are drawn; the paradigm's own when none is given.
+    #[serde(default)]
+    pub waveform: Option<Waveform>,
 }
 
 /// What a selection did, for the `SsvepSelect` event.
@@ -153,11 +156,39 @@ struct StoredTemplate {
     template: CvepTemplate,
 }
 
-/// A template is for one headset, montage, sample rate and code.
-fn template_key(device_kind: &str, device_id: Option<&str>, channels: &[String], sr: f64, cvep: &CvepConfig) -> String {
+/// Fastest a sine-shaped code runs (bits/s): four frames a bit on a 60 Hz
+/// screen, so each bit's ease is really drawn, not caught at one point.
+pub const SINE_MAX_BIT_RATE_HZ: f64 = 15.0;
+
+/// The cVEP configuration a run uses: the settings', with a sine-shaped
+/// code slowed to [`SINE_MAX_BIT_RATE_HZ`].
+fn cvep_for(settings: &CvepConfig, waveform: Waveform) -> CvepConfig {
+    let mut cvep = settings.clone();
+    if waveform == Waveform::Sine {
+        cvep.bit_rate_hz = cvep.bit_rate_hz.min(SINE_MAX_BIT_RATE_HZ);
+    }
+    cvep
+}
+
+/// A template is for one headset, montage, sample rate, code and waveform
+/// (the response to a sine-shaped code is not the square one's). Square
+/// keys have no suffix, so templates saved before there was a choice still
+/// fit.
+fn template_key(
+    device_kind: &str,
+    device_id: Option<&str>,
+    channels: &[String],
+    sr: f64,
+    cvep: &CvepConfig,
+    waveform: Waveform,
+) -> String {
     let code: String = cvep.code.iter().map(|b| if *b == 1 { '1' } else { '0' }).collect();
+    let shape = match waveform {
+        Waveform::Square => "",
+        Waveform::Sine => "|sine",
+    };
     format!(
-        "{device_kind}|{}|{}|{sr}|{}|{code}|{}-{}",
+        "{device_kind}|{}|{}|{sr}|{}|{code}|{}-{}{shape}",
         device_id.unwrap_or(""),
         channels.join(","),
         cvep.bit_rate_hz,
@@ -232,6 +263,7 @@ pub(crate) fn start(state: &AppState, req: StartRequest) -> Result<SsvepRun, Str
     let mut run = SsvepRun {
         run_id: 0,
         paradigm: layout.paradigm,
+        waveform: req.waveform.unwrap_or(Waveform::default_for(layout.paradigm)),
         layout,
         frequencies: Vec::new(),
         lags: Vec::new(),
@@ -282,13 +314,21 @@ pub(crate) fn start(state: &AppState, req: StartRequest) -> Result<SsvepRun, Str
             format!("SSVEP run start: {} (baseline {baseline_s:.0} s)", run.layout.name)
         }
         Paradigm::Cvep => {
-            let cvep = &settings.cvep;
+            run.cvep = cvep_for(&settings.cvep, run.waveform);
+            let cvep = &run.cvep.clone();
             let lags = run.layout.lags_or(cvep)?;
             cvep.validate(sample_rate, &lags)?;
             run.lags = lags;
             run.code = Some(cvep.code.clone());
             run.bit_rate_hz = Some(cvep.bit_rate_hz);
-            run.template_key = template_key(&device_kind, device_id.as_deref(), &channel_names, sample_rate, cvep);
+            run.template_key = template_key(
+                &device_kind,
+                device_id.as_deref(),
+                &channel_names,
+                sample_rate,
+                cvep,
+                run.waveform,
+            );
             run.template = if req.recalibrate {
                 None
             } else {
@@ -301,7 +341,9 @@ pub(crate) fn start(state: &AppState, req: StartRequest) -> Result<SsvepRun, Str
                 }
                 None => {
                     let min = cvep.cycle_s() * cvep.min_calibration_cycles as f64 + 1.0;
-                    let calibration_s = req.calibration_s.unwrap_or(settings.calibration_s);
+                    // The settings' length stretches to a slower code's minimum;
+                    // a length asked for is checked as it is.
+                    let calibration_s = req.calibration_s.unwrap_or(settings.calibration_s.max(min));
                     if !(calibration_s.is_finite() && (min..=MAX_CALIBRATION_S).contains(&calibration_s)) {
                         return Err(format!("calibrationS must be {min:.0}–{MAX_CALIBRATION_S:.0} s"));
                     }
@@ -599,6 +641,7 @@ mod tests {
         SsvepRun {
             run_id: 1,
             paradigm: layout.paradigm,
+            waveform: Waveform::default_for(layout.paradigm),
             layout,
             frequencies,
             lags,
@@ -696,6 +739,32 @@ mod tests {
         assert_eq!(select(&mut r, 0, 0.2).describe(), "cVEP select: A (lag 0)");
     }
 
+    /// A sine-shaped code runs slow enough to be drawn; a square one at
+    /// the settings' rate.
+    #[test]
+    fn a_sine_code_is_slowed_to_be_drawn() {
+        let settings = CvepConfig::default();
+        assert_eq!(cvep_for(&settings, Waveform::Square).bit_rate_hz, settings.bit_rate_hz);
+        assert_eq!(cvep_for(&settings, Waveform::Sine).bit_rate_hz, SINE_MAX_BIT_RATE_HZ);
+        let slow = CvepConfig {
+            bit_rate_hz: 10.0,
+            ..settings
+        };
+        assert_eq!(cvep_for(&slow, Waveform::Sine).bit_rate_hz, 10.0, "already slow enough");
+    }
+
+    /// A sine-shaped code's template is not a square one's; a square key is
+    /// as it was before there was a choice.
+    #[test]
+    fn the_waveform_is_part_of_a_templates_key() {
+        let cvep = CvepConfig::default();
+        let key = |w| template_key("muse", Some("a"), &["TP9".into()], 256.0, &cvep, w);
+        assert_ne!(key(Waveform::Sine), key(Waveform::Square));
+        assert!(!key(Waveform::Square).contains("sine"), "old keys still fit");
+        assert_eq!(Waveform::default_for(Paradigm::Ssvep), Waveform::Sine);
+        assert_eq!(Waveform::default_for(Paradigm::Cvep), Waveform::Square);
+    }
+
     #[test]
     fn templates_are_saved_per_key_and_replaced() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -715,16 +784,17 @@ mod tests {
         let mut r = run("cvep-speller");
         let cvep = CvepConfig::default();
         let names = vec!["O1".to_string(), "O2".to_string()];
-        r.template_key = template_key("openbci", Some("cap-1"), &names, 256.0, &cvep);
+        r.template_key = template_key("openbci", Some("cap-1"), &names, 256.0, &cvep, Waveform::Square);
         save_template(&state, &r, &template(0.5)).unwrap();
         save_template(&state, &r, &template(0.9)).unwrap();
         assert_eq!(saved_template(&state, &r.template_key).unwrap().reliability, 0.9);
         assert_eq!(load_templates(&templates_path(&state)).templates.len(), 1);
-        // Another headset, montage or rate has its own.
+        // Another headset, montage, rate or waveform has its own.
         for other in [
-            template_key("openbci", Some("cap-2"), &names, 256.0, &cvep),
-            template_key("openbci", Some("cap-1"), &names[..1], 256.0, &cvep),
-            template_key("openbci", Some("cap-1"), &names, 250.0, &cvep),
+            template_key("openbci", Some("cap-2"), &names, 256.0, &cvep, Waveform::Square),
+            template_key("openbci", Some("cap-1"), &names[..1], 256.0, &cvep, Waveform::Square),
+            template_key("openbci", Some("cap-1"), &names, 250.0, &cvep, Waveform::Square),
+            template_key("openbci", Some("cap-1"), &names, 256.0, &cvep, Waveform::Sine),
         ] {
             assert!(saved_template(&state, &other).is_none());
         }

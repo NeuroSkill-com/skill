@@ -8,7 +8,7 @@
 # Ubuntu 22.04+. The .deb's Depends come from dpkg-shlibdeps against the same
 # image, so they name versions that exist there too.
 #
-# Steps, all inside the container: system packages, Rust + Node, frontend,
+# Steps, all inside the container: system packages, Rust + Node (scripts),
 # product compile (scripts/compile-product.mjs, the release recipe), glibc
 # floor report, ISA portability check (rlx's isa_portability.py: no ungated
 # above-ARMv8.0 code, plus `--version` under an emulated Cortex-A72 = Pi 4),
@@ -22,7 +22,7 @@
 #   --scope daemon   build only skill-daemon (packaged in the app's place; quick)
 #   CARGO_BUILD_JOBS limits parallel compiles (a Docker VM can run out of RAM);
 #   ISA_STRICT=1 makes ISA-scan findings fail the build.
-#   --volumes        keep node_modules and src-tauri/target in Docker volumes,
+#   --volumes        keep node_modules and target in Docker volumes,
 #                    not the checkout. Default on macOS, where the checkout's
 #                    node_modules and target hold macOS builds.
 set -euo pipefail
@@ -71,7 +71,7 @@ if [[ "$in_container" == 0 ]]; then
   tag="$(echo "$image" | tr ':/' '--')-${target%%-*}"
   mounts=(-v "$ROOT_DIR:/src" -v "skill-linux-${tag}-cargo:/root/.cargo-cache")
   if [[ "$volumes" == 1 ]]; then
-    mounts+=(-v "skill-linux-${tag}-target:/src/src-tauri/target"
+    mounts+=(-v "skill-linux-${tag}-target:/src/target"
              -v "skill-linux-${tag}-node_modules:/src/node_modules")
   fi
   extra=()
@@ -91,7 +91,7 @@ export DEBIAN_FRONTEND=noninteractive
 [[ -n "${CARGO_BUILD_JOBS:-}" ]] || unset CARGO_BUILD_JOBS
 # Cargo's registry and git checkouts persist in a volume; the toolchain does not.
 export CARGO_HOME=/root/.cargo-cache RUSTUP_HOME=/root/.rustup PATH="/root/.cargo-cache/bin:/opt/node/bin:$PATH"
-release_dir="src-tauri/target/$target/release"
+release_dir="target/$target/release"
 out_dir="dist/linux-container/$target"
 
 step "system packages ($(grep -oP '^PRETTY_NAME="\K[^"]*' /etc/os-release))"
@@ -124,9 +124,6 @@ if [[ "$scope" == "app" ]]; then
   npm install -g npm@latest --no-audit --no-fund >/dev/null
   echo "node $(node --version), npm $(npm --version)"
 
-  step "frontend"
-  npm ci --no-audit --no-fund
-  npm run build
 fi
 
 step "compile ($scope, $target)"
@@ -147,11 +144,12 @@ if [[ "$scope" == "app" ]]; then
   node scripts/compile-product.mjs --target "$target" --release --locked
 else
   cargo build -p skill-daemon --features "$features" --release --locked --target "$target"
-  cp "$release_dir/skill-daemon" "$release_dir/skill"
+  cargo build -p skill-tty --release --locked --target "$target"
+  cp "$release_dir/skill-daemon" "$release_dir/skill-app"
   echo "note: packaged the daemon binary as a stand-in for the app"
 fi
 bins=()
-for b in skill skill-daemon skill-tty; do [[ -f "$release_dir/$b" ]] && bins+=("$release_dir/$b"); done
+for b in skill-app skill-tty; do [[ -f "$release_dir/$b" ]] && bins+=("$release_dir/$b"); done
 
 step "glibc floor"
 glibc_here="$(ldd --version | head -1 | grep -o '[0-9.]*$')"
@@ -180,7 +178,7 @@ for p in json.load(sys.stdin)["packages"]:
     echo "isa_portability.py not found under ${rlx_cpu_dir:-<rlx-cpu not resolved>}; scan skipped"
   fi
   for b in "${bins[@]}"; do
-    [[ "$(basename "$b")" == skill ]] && continue # the app needs a display
+    [[ "$(basename "$b")" == skill-app ]] && continue # the app needs a display
     for cpu in cortex-a72 cortex-a76; do
       if qemu-aarch64-static -cpu "$cpu" "$b" --version >/tmp/qemu.out 2>&1; then
         echo "ok   $(basename "$b") --version on emulated $cpu: $(head -1 /tmp/qemu.out)"
@@ -205,5 +203,5 @@ for b in "${bins[@]}"; do cp "$b" "$out_dir/"; done
 ls -la "$out_dir"
 
 if [[ -n "${HOST_UID:-}" && "${HOST_UID}" != 0 ]]; then
-  chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" dist src-tauri/target node_modules build .svelte-kit 2>/dev/null || true
+  chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" dist target node_modules build .svelte-kit 2>/dev/null || true
 fi

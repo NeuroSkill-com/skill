@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = process.cwd();
-const I18N_DIR = path.join(ROOT, "src", "lib", "i18n");
+const I18N_DIR = path.join(ROOT, "crates", "skill-i18n", "i18n");
 const SOURCE_LOCALE = "en";
 const TODO_MARKER = "TODO: translate";
 
@@ -38,7 +38,7 @@ const locales = discoverLocales();
 let failed = false;
 
 if (locales.length === 0) {
-  console.error("[i18n-locales] No non-source locales found under src/lib/i18n");
+  console.error("[i18n-locales] No non-source locales found under crates/skill-i18n/i18n");
   process.exit(1);
 }
 

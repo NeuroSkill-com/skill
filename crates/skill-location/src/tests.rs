@@ -429,3 +429,11 @@ fn non_macos_auth_status_always_authorized() {
 fn non_macos_request_access_always_true() {
     assert!(crate::request_access(0.0));
 }
+
+#[test]
+fn ip_lookups_are_refused_until_allowed() {
+    // (off by default; no test turns it on, so no request leaves the machine)
+    assert!(!crate::ip_lookup_allowed());
+    assert!(matches!(crate::fetch_ip_location(), Err(LocationError::IpLookupOff)));
+    assert!(LocationError::IpLookupOff.to_string().contains("ipwho.is"));
+}
