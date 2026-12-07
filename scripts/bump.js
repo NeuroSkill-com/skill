@@ -409,11 +409,6 @@ async function main() {
       execSync("npm run clean:rust", { stdio: "inherit" });
     }
 
-    // ── regenerate derived indexes ─────────────────────────────────────────────
-
-    execSync("npm run build:settings-index", { stdio: "inherit" });
-    checkpoint();
-
     // ── create bump commit ────────────────────────────────────────────────────
 
     execSync("git add -A", { stdio: "inherit" });
