@@ -80,6 +80,25 @@ pub struct PairedDeviceResponse {
     pub last_seen: u64,
 }
 
+/// A device recorded alongside the session's own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CompanionStatus {
+    pub name: String,
+    /// There and recorded, or still looked for.
+    pub connected: bool,
+    /// Let go of by hand (or not connected automatically): not looked for
+    /// till asked to.
+    #[serde(default)]
+    pub released: bool,
+    /// Percent.
+    #[serde(default)]
+    pub battery: Option<f32>,
+    /// What it last measured: `heart_rate` (bpm), `spo2` (%), `temperature`
+    /// (°C), `eda` (µS).
+    #[serde(default)]
+    pub readings: std::collections::BTreeMap<String, f64>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StatusResponse {
     pub state: String,
@@ -104,6 +123,9 @@ pub struct StatusResponse {
     pub retry_attempt: u32,
     pub retry_countdown_secs: u32,
     pub paired_devices: Vec<PairedDeviceResponse>,
+    /// The devices recorded alongside this session's.
+    #[serde(default)]
+    pub companions: Vec<CompanionStatus>,
 
     // ── Device descriptor fields (set on connect) ─────────────────────────
     /// CSV recording path for the current session.
@@ -251,6 +273,13 @@ pub struct SetPreferredDeviceRequest {
     pub id: String,
 }
 
+/// A companion recorded alongside, or let go of (`/control/companion`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompanionRequest {
+    pub name: String,
+    pub on: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairDeviceRequest {
     pub id: String,
@@ -297,6 +326,122 @@ pub struct LslDiscoveredStreamResponse {
 pub struct ApiError {
     pub code: &'static str,
     pub message: String,
+}
+
+/// A model file's download state, as `GET /v1/llm/downloads` reports it.
+/// Mirrors `skill_llm::catalog::DownloadState` (same wire names); the daemon
+/// converts with an exhaustive match, so a new state there fails to compile
+/// until it is added here.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LlmDownloadState {
+    #[default]
+    NotDownloaded,
+    Downloading,
+    Paused,
+    Downloaded,
+    Failed,
+    Cancelled,
+}
+
+/// One entry of `GET /v1/llm/downloads`: a model file that is downloading,
+/// paused, failed, cancelled or on disk.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LlmDownloadItem {
+    pub repo: String,
+    pub filename: String,
+    pub quant: String,
+    pub size_gb: f32,
+    pub description: String,
+    pub is_mmproj: bool,
+    pub state: LlmDownloadState,
+    pub status_msg: Option<String>,
+    /// `0.0..=1.0` of the current shard (or the file).
+    pub progress: f32,
+    pub initiated_at_unix: Option<u64>,
+    pub local_path: Option<std::path::PathBuf>,
+    pub shard_count: usize,
+    /// 1-based shard being fetched; 0 when nothing is in flight.
+    pub current_shard: usize,
+}
+
+/// A label (an annotation over a stretch of EEG), as `GET /v1/labels`
+/// lists them and `POST /v1/labels` returns one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LabelEntry {
+    pub id: i64,
+    pub text: String,
+    /// `""` when none was given (older databases may hold `null`).
+    pub context: Option<String>,
+    pub eeg_start: u64,
+    pub eeg_end: u64,
+    /// Unix seconds.
+    pub created_at: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embedding_model: Option<String>,
+}
+
+/// Body of `PUT /v1/labels/{id}`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateLabelRequest {
+    pub text: String,
+    pub context: Option<String>,
+}
+
+/// Body of `POST /v1/labels/search`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SearchLabelsRequest {
+    pub query: String,
+    pub k: Option<usize>,
+    pub ef: Option<usize>,
+    /// "text" (default), "context", or "eeg"
+    pub mode: Option<String>,
+}
+
+/// One hit of `POST /v1/labels/search` (the fields a client needs; the
+/// daemon sends the label's text and metrics too).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LabelSearchHit {
+    pub label_id: i64,
+    /// Cosine distance: 0 = identical, 2 = opposite.
+    pub distance: f32,
+}
+
+/// `POST /v1/labels/search`: an object, not a bare list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LabelSearchResponse {
+    #[serde(default)]
+    pub results: Vec<LabelSearchHit>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// `GET /v1/labels/embedding-status`: how many labels were embedded by a
+/// model other than the current one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LabelEmbeddingStatus {
+    pub current_model: String,
+    pub total: i64,
+    pub stale: i64,
+    /// Labels per embedding model; `null` when the database could not be read.
+    #[serde(default)]
+    pub models: Option<std::collections::BTreeMap<String, i64>>,
+}
+
+/// `POST /v1/labels/reembed`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReembedResponse {
+    pub ok: bool,
+    #[serde(default)]
+    pub updated: Option<u64>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// Body of the `/v1/llm/download/{start,cancel,pause,resume,delete}` routes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmFilenameRequest {
+    pub filename: String,
 }
 
 #[cfg(test)]
@@ -396,4 +541,83 @@ mod tests {
         assert!(c.wifi_shield_ip.is_empty());
         assert!(c.galea_ip.is_empty());
     }
+}
+
+/// The app's global keyboard shortcuts (`GET /v1/settings/shortcuts`):
+/// accelerators such as `"CmdOrCtrl+Shift+L"`, `""` for none. Each opens a
+/// screen, except `theme`, which switches the colour theme.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shortcuts {
+    pub label: String,
+    pub search: String,
+    pub settings: String,
+    pub calibration: String,
+    pub help: String,
+    pub history: String,
+    pub api: String,
+    pub theme: String,
+    pub focus_timer: String,
+    pub chat: String,
+    pub compare: String,
+}
+
+/// Body of `POST /v1/settings/shortcuts`: the shortcuts to change, the rest
+/// left as they are. An unknown name is refused rather than ignored.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShortcutsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_timer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare: Option<String>,
+}
+
+/// The shortcut that brings the app to the front, always on (not a setting).
+pub const SHOW_APP_SHORTCUT: &str = "CmdOrCtrl+Shift+O";
+
+/// `GET /v1/permissions`: the OS privacy permissions the daemon's process
+/// holds (inside the native app, the app's own). `calendar` and `location`
+/// are `authorized`, `denied`, `restricted` or `not_determined`; the rest
+/// are `true` off macOS, where there is nothing to grant.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionStatus {
+    pub accessibility: bool,
+    pub screen_recording: bool,
+    pub automation: bool,
+    pub bluetooth_powered: bool,
+    pub calendar: String,
+    pub location: String,
+}
+
+/// `POST /v1/permissions/open`: the settings pane to open — `accessibility`,
+/// `screen_recording`, `automation`, `notifications`, `calendars`,
+/// `input_monitoring`, `focus`, `location`, `bluetooth`, `full_disk_access`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenPermissionPane {
+    pub pane: String,
+}
+
+/// `POST /v1/permissions/request`: ask the OS for `calendar` or `location`
+/// (macOS shows its prompt once; afterwards only the settings pane helps).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestPermission {
+    pub kind: String,
 }

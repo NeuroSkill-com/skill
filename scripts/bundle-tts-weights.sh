@@ -3,8 +3,8 @@
 # Copyright (C) 2026 NeuroSkill.com
 #
 # Stage the pre-exported Inflect-Nano and TinyTTS bundles into
-# src-tauri/resources/tts/<engine>/ so `tauri build` ships them inside the app
-# (see tauri.conf.json `bundle.resources`). Run before packaging.
+# app/resources/tts/<engine>/ so the app bundles ship them
+# (see app/app.json `resources`). Run before packaging.
 #
 # Source bundles come from the sibling rlx-models checkout's exported `weights/`
 # dirs (produced by rlx-inflect-nano/scripts/export_inflect_nano.py and
@@ -30,7 +30,7 @@ fi
 
 SRC_IN="$RLX_MODELS_ROOT/weights/inflect-nano-rlx"
 # SRC_TT="$RLX_MODELS_ROOT/weights/tiny-tts-rlx"  # DISABLED FOR NOW — see below
-DST="$REPO_ROOT/src-tauri/resources/tts"
+DST="$REPO_ROOT/app/resources/tts"
 
 fail() { echo "bundle-tts-weights: $*" >&2; exit 1; }
 
@@ -48,7 +48,7 @@ cp "$SRC_IN/vocoder.safetensors" "$DST/inflect-nano/"
 cp -R "$SRC_IN/frontend" "$DST/inflect-nano/"
 
 # ── TinyTTS: DISABLED FOR NOW — rlx-tiny-tts reshape bug (Metal + MLX). ────────
-# Re-enable alongside the engine wiring in skill-tts + tauri.conf.json.
+# Re-enable alongside the engine wiring in skill-tts + app/app.json.
 # rm -rf "$DST/tiny-tts"
 # mkdir -p "$DST/tiny-tts"
 # cp "$SRC_TT/config.json" "$DST/tiny-tts/"

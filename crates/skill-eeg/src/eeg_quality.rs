@@ -53,6 +53,13 @@
 /// 3. If mains is ≥ 75 % of the raw power, the electrode is picking up hum
 ///    through a loose contact → `Fair`.
 ///
+/// # Lapses
+///
+/// A channel that goes flat for a tenth of a second or more (samples lost, a
+/// contact that opens and closes) and comes back passes every rule above,
+/// which look at a second as a whole: it is at best `Fair` for the next
+/// [`QUALITY_NOISE_WINDOWS`] seconds.
+///
 /// Thresholds come from Muse S recordings (see `skill-constants`).
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -123,6 +130,16 @@ pub struct QualityMonitor {
     window: usize,
     /// Minimum samples before quality is reported.
     min_samples: usize,
+    /// Per channel: the last sample, how many have been just that in a row,
+    /// and how many have come since such a run was a lapse.
+    lapses: Vec<Lapse>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Lapse {
+    last: Option<f64>,
+    run: usize,
+    since: Option<usize>,
 }
 
 /// RBJ notch biquad coefficients (normalised by a0).
@@ -242,6 +259,7 @@ impl QualityMonitor {
             notches,
             window,
             min_samples: window / 4,
+            lapses: vec![Lapse::default(); channels],
         }
     }
 
@@ -257,6 +275,16 @@ impl QualityMonitor {
         }
         while buf.len() > self.window {
             buf.pop_front();
+        }
+        let lapse = &mut self.lapses[channel];
+        for &s in samples {
+            lapse.run = if lapse.last == Some(s) { lapse.run + 1 } else { 1 };
+            lapse.last = Some(s);
+            lapse.since = if lapse.run >= self.window / 10 {
+                Some(0)
+            } else {
+                lapse.since.map(|n| n.saturating_add(1))
+            };
         }
         let (notched, state) = (&mut self.notched[channel], &mut self.notch_state[channel]);
         if notched.is_empty() {
@@ -330,6 +358,7 @@ impl QualityMonitor {
         for st in &mut self.notch_state {
             st.fill(BiquadState::default());
         }
+        self.lapses.fill(Lapse::default());
     }
 
     // ── private ───────────────────────────────────────────────────────────────
@@ -372,7 +401,10 @@ impl QualityMonitor {
             return SignalQuality::Poor;
         }
 
-        let by_amplitude = if rms > THRESH_FAIR_RMS {
+        let lapsed = self.lapses[channel]
+            .since
+            .is_some_and(|n| n < self.window * QUALITY_NOISE_WINDOWS);
+        let by_amplitude = if rms > THRESH_FAIR_RMS || lapsed {
             SignalQuality::Fair
         } else {
             SignalQuality::Good
@@ -435,6 +467,27 @@ mod tests {
             .map(|i| 4200.0 + 30.0 * (2.0 * std::f64::consts::PI * 10.0 * i as f64 / 256.0).sin())
             .collect();
         fill(&mut m, &samples);
+        assert_eq!(q(&m), SignalQuality::Good);
+    }
+
+    /// Flat for 0.2 s in good EEG: fair for a while after, then good again;
+    /// a sample or two the same is nothing.
+    #[test]
+    fn a_lapse_is_fair_for_a_while() {
+        let mut m = monitor();
+        let eeg = |n: usize| -> Vec<f64> {
+            (0..n)
+                .map(|i| 30.0 * (2.0 * std::f64::consts::PI * 10.0 * i as f64 / 256.0).sin())
+                .collect()
+        };
+        let mut twice = eeg(WINDOW);
+        twice[100] = twice[99];
+        fill(&mut m, &twice);
+        assert_eq!(q(&m), SignalQuality::Good);
+        m.push(0, &[0.0; 52]);
+        m.push(0, &eeg(WINDOW * 2));
+        assert_eq!(q(&m), SignalQuality::Fair);
+        m.push(0, &eeg(WINDOW * QUALITY_NOISE_WINDOWS));
         assert_eq!(q(&m), SignalQuality::Good);
     }
 

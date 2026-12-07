@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ── Development environment setup ──────────────────────────────────────────────
 #
-# Installs all platform-specific build dependencies so that `npm run tauri dev`
-# and `npm run tauri build` work out of the box.
+# Installs all platform-specific build dependencies so that `npm run dev`
+# and `npm run build` work out of the box.
 #
 # Usage:
 #   npm run setup              # interactive — prompts before installing
@@ -384,5 +384,5 @@ info "Optional next steps:"
 echo "  npm run setup:build-cache      # kache (preferred) or sccache, plus mold"
 echo ""
 info "Start developing:"
-echo "  npm run tauri dev"
+echo "  npm run dev"
 echo ""

@@ -3,7 +3,7 @@
 //!
 //! All inputs/outputs are JSON.  The daemon is the single source of truth
 //! for validation config and prompt scheduling; the VS Code extension and
-//! the Tauri preferences pane are dumb clients that POST/GET against this
+//! the app's Settings tab are dumb clients that POST/GET against this
 //! module.
 
 use axum::{
@@ -131,7 +131,7 @@ async fn disable_today(State(state): State<AppState>, Json(req): Json<DisableTod
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 struct ShouldPromptQuery {
-    /// VS Code or Tauri tells the daemon what *just* finished, so the
+    /// VS Code or the app tells the daemon what *just* finished, so the
     /// scheduler can decide whether a TLX prompt is appropriate.  Optional —
     /// callers that don't know just omit it.
     #[serde(default)]
@@ -583,7 +583,7 @@ mod tests {
             "effort": 200,    // > 100, invalid
             "frustration": 50,
             "task_kind": "manual",
-            "surface": "tauri",
+            "surface": "native",
         });
         let resp = app
             .oneshot(

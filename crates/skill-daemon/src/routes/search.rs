@@ -122,6 +122,8 @@ pub fn router() -> Router<AppState> {
         .route("/search/eeg/stream", post(search_eeg_stream))
         .route("/search/compare", post(compare_search))
         .route("/search/commands", post(search_commands))
+        .route("/search/body", post(search_body))
+        .route("/analysis/body", post(body_metrics))
         .route("/search/global-index/stats", get(global_index_stats))
         .route("/search/global-index/rebuild", post(global_index_rebuild))
 }
@@ -154,6 +156,55 @@ fn cosine_sim(a: &[f32], b: &[f32]) -> f32 {
 
 /// Semantic search over Cmd-K command candidates using text embeddings.
 /// Embeds the query and all candidate texts, returns top-5 by cosine similarity.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BodyRange {
+    start_utc: u64,
+    end_utc: u64,
+}
+
+/// The body's signals (EDA, heart, temperature, fNIRS) over a stretch of time.
+async fn body_metrics(State(state): State<AppState>, Json(req): Json<BodyRange>) -> Json<serde_json::Value> {
+    let dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let signals = tokio::task::spawn_blocking(move || skill_history::body::metrics(&dir, req.start_utc, req.end_utc))
+        .await
+        .unwrap_or_default();
+    Json(serde_json::json!({ "signals": signals }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BodySearch {
+    start_utc: u64,
+    end_utc: u64,
+    signal: String,
+    #[serde(default)]
+    above: bool,
+    value: f64,
+    #[serde(default)]
+    least_secs: f64,
+}
+
+/// The stretches a body signal was above, or below, a value.
+async fn search_body(State(state): State<AppState>, Json(req): Json<BodySearch>) -> Json<serde_json::Value> {
+    let dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let results = tokio::task::spawn_blocking(move || {
+        let q = skill_history::body::Query {
+            start: req.start_utc,
+            end: req.end_utc,
+            signal: req.signal,
+            above: req.above,
+            value: req.value,
+            least_s: req.least_secs,
+            limit: 100,
+        };
+        skill_history::body::search(&dir, &q)
+    })
+    .await
+    .unwrap_or_default();
+    Json(serde_json::json!({ "results": results }))
+}
+
 async fn search_commands(
     State(state): State<AppState>,
     Json(req): Json<CommandSearchRequest>,
@@ -1228,7 +1279,7 @@ async fn global_index_stats(State(state): State<AppState>) -> Json<serde_json::V
 }
 
 async fn global_index_rebuild(State(state): State<AppState>) -> Json<serde_json::Value> {
-    // Placeholder daemon-owned endpoint; full global-index lifecycle moved out of Tauri.
+    // Placeholder daemon-owned endpoint; full global-index lifecycle moved out of the old app.
     global_index_stats(State(state)).await
 }
 

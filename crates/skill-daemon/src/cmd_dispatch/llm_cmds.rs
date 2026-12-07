@@ -88,8 +88,8 @@ pub(super) async fn cmd_llm_start(state: &AppState) -> Result<Value, String> {
         let emitter: std::sync::Arc<dyn skill_llm::LlmEventEmitter> = std::sync::Arc::new(CmdLlmEmitter {
             events_tx: state.events_tx.clone(),
         });
-        match tokio::task::spawn_blocking(move || skill_llm::init(&cfg, &cat, emitter, log_buf, &skill_dir)).await {
-            Ok(Some(srv)) => {
+        match tokio::task::spawn_blocking(move || skill_llm::try_init(&cfg, &cat, emitter, log_buf, &skill_dir)).await {
+            Ok(Ok(srv)) => {
                 let model_name = srv.model_name.clone();
                 if let Ok(mut g) = cell.lock() {
                     *g = Some(srv);
@@ -102,7 +102,7 @@ pub(super) async fn cmd_llm_start(state: &AppState) -> Result<Value, String> {
                 }
                 return Ok(json!({"result": "starting"}));
             }
-            Ok(None) => return Err("LLM init returned none".into()),
+            Ok(Err(why)) => return Err(why),
             Err(e) => return Err(e.to_string()),
         }
     }

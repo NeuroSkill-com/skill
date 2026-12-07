@@ -457,15 +457,20 @@ impl Default for LlmToolConfig {
             enabled: true,
             date: true,
             location: true,
-            web_search: true,
-            web_fetch: true,
+            // Web search / fetch and the skill API: off until turned on. With
+            // them, the default Qwen3.5-0.8B got 0 of 8 turns of the chat test
+            // right (it searched the web, then gave every question the same
+            // answer) on a 2,159-token prompt; with date + location only, 8 of 8
+            // on 1,058 tokens at half the time a turn.
+            web_search: false,
+            web_fetch: false,
             web_search_provider: WebSearchProvider::default(),
             bash: false,
             require_bash_edit: true,
             read_file: false,
             write_file: false,
             edit_file: false,
-            skill_api: true,
+            skill_api: false,
             skill_api_port: 0,
             skill_api_token: SkillApiToken::default(),
             execution_mode: default_tool_execution_mode(),
@@ -504,9 +509,9 @@ mod tests {
     fn default_config_has_tools_enabled() {
         let cfg = LlmToolConfig::default();
         assert!(cfg.enabled);
-        assert!(cfg.date);
-        assert!(cfg.web_search);
-        assert!(cfg.skill_api);
+        assert!(cfg.date && cfg.location);
+        // (on request only: they cost a small model its answers)
+        assert!(!cfg.web_search && !cfg.web_fetch && !cfg.skill_api);
     }
 
     #[test]

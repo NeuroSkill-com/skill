@@ -49,12 +49,12 @@ run_headless() {
 
   echo "→ smoke (headless) — log: $app_log  timeout: ${TIMEOUT_SECS}s"
 
-  # Enable job control so the background `npm run tauri dev` becomes its own
-  # process group leader (PGID = PID). Without this, the npm → tauri → cargo →
+  # Enable job control so the background `npm run dev` becomes its own
+  # process group leader (PGID = PID). Without this, the npm → cargo →
   # app chain inherits the script's PGID and a single SIGTERM only hits npm,
   # leaving cargo + the app holding the listening port.
   set -m
-  npm run tauri dev >"$app_log" 2>&1 &
+  npm run dev >"$app_log" 2>&1 &
   local app_pid=$!
   set +m
   echo "→ app pid: $app_pid (process group leader)"
@@ -62,8 +62,8 @@ run_headless() {
   cleanup() {
     if kill -0 "$app_pid" 2>/dev/null; then
       echo "→ stopping app (PID $app_pid)"
-      # Kill the whole process group: `npm run tauri dev` spawns a chain
-      # (npm → tauri → cargo → app), and SIGTERM on the parent alone leaves
+      # Kill the whole process group: `npm run dev` spawns a chain
+      # (npm → cargo → app), and SIGTERM on the parent alone leaves
       # the cargo+app children orphaned to occupy the port.
       kill -TERM -- "-$app_pid" 2>/dev/null || kill -TERM "$app_pid" 2>/dev/null || true
       for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -107,7 +107,7 @@ run_tmux() {
   test_args="$*"
   tmux kill-session -t "$session" 2>/dev/null || true
   tmux new-session -d -s "$session" -c "$DIR" \
-    "echo '═══ Starting Skill app ═══'; npm run tauri dev; echo '═══ App exited ═══'; read" \; \
+    "echo '═══ Starting Skill app ═══'; npm run dev; echo '═══ App exited ═══'; read" \; \
     split-window -h -c "$DIR" "\
       echo '═══ Waiting for Skill to start… ═══'
       sleep 5

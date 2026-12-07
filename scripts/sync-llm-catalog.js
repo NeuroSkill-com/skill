@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const ROOT = process.cwd();
-const CATALOG_PATH = path.join(ROOT, "src-tauri", "llm_catalog.json");
+const CATALOG_PATH = path.join(ROOT, "catalogs", "llm_catalog.json");
 const HUGGING_FACE_API = "https://huggingface.co/api/models/";
 
 const args = new Set(process.argv.slice(2));
@@ -314,7 +314,9 @@ async function syncCatalog() {
         .filter((name) => typeof name === "string")
         .filter((name) => name.toLowerCase().endsWith(".gguf"))
         .filter((name) => !name.includes("/"))
-        .filter((name) => !name.toLowerCase().includes("imatrix")),
+        .filter((name) => !name.toLowerCase().includes("imatrix"))
+        // Superseded uploads a repo keeps around (`…-Q8_0_Old.gguf`).
+        .filter((name) => !/[_-]old\.gguf$/i.test(name)),
     );
 
     const existingFilenames = new Set(existing.map((entry) => entry.filename));

@@ -390,7 +390,7 @@ fn idle_reembed_throttle_user_chosen_value_is_preserved() {
 
 // ── Settings parse cache ──────────────────────────────────────────────────────
 
-/// A cache is only safe if a write invalidates it. The daemon and the Tauri
+/// A cache is only safe if a write invalidates it. The daemon and the app
 /// shell are separate processes writing the same file, so staleness here would
 /// mean one process silently ignoring the other's settings changes.
 #[test]

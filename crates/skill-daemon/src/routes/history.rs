@@ -51,6 +51,9 @@ pub fn router() -> Router<AppState> {
         .route("/history/daily-recording-mins", post(daily_recording_mins))
         .route("/history/export/bids/preview", post(bids_export_preview))
         .route("/history/export/bids", post(bids_export))
+        .route("/history/export/edf", post(edf_export))
+        .route("/history/export/cancel", post(export_cancel))
+        .route("/history/raw", post(raw_window))
 }
 
 /// POST /history/export/bids/preview — recordings a BIDS export with these
@@ -72,50 +75,203 @@ static BIDS_EXPORT_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::A
 /// POST /history/export/bids — write a BIDS-EEG dataset for the requested
 /// range. Progress is broadcast as `bids-export-progress` events; the reply
 /// is the export summary (output folder, runs, skipped, validation).
-async fn bids_export(
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawWindowRequest {
+    csv_path: String,
+    /// From (unix seconds; default: the recording's start).
+    from_utc: Option<f64>,
+    /// How long (seconds, at most 30).
+    seconds: Option<f64>,
+    /// With all the recording's labels too (default): asked once, not with
+    /// every window (ten a second, playing).
+    all_labels: Option<bool>,
+}
+
+/// A recording's samples over a window, a column a channel: what its raw
+/// signal is drawn from (Raw Signal, looking back at a recording).
+async fn raw_window(State(state): State<AppState>, Json(req): Json<RawWindowRequest>) -> Json<serde_json::Value> {
+    let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let read = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
+        // (only a recording under the data folder)
+        let canonical = std::path::Path::new(&req.csv_path).canonicalize()?;
+        anyhow::ensure!(canonical.starts_with(&skill_dir), "not a recording here");
+        let rec = skill_bids::source::discover(&skill_dir, None, None, std::slice::from_ref(&req.csv_path))
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("no such recording"))?;
+        let seconds = req.seconds.unwrap_or(10.0).clamp(1.0, 30.0);
+        // (a window asked from before the recording began: what of it there is)
+        let asked = req.from_utc.unwrap_or(rec.start_utc);
+        let from = asked.max(rec.start_utc);
+        let mut data: Vec<Vec<f32>> = vec![vec![]; rec.channel_names.len()];
+        // (when the first sample read was: the window may start before the
+        // recording's samples do)
+        let mut first: Option<f64> = None;
+        // (and the last: how fast the samples came, by the clock)
+        let mut last: Option<f64> = None;
+        skill_bids::source::read_eeg(&rec, Some(from), Some(asked + seconds), |at, frame| {
+            first.get_or_insert(at);
+            last = Some(at);
+            for (col, v) in data.iter_mut().zip(frame) {
+                col.push(*v);
+            }
+            Ok(())
+        })?;
+        // (the labels in the window: lines where they were)
+        let labels: Vec<serde_json::Value> = labels_between(&skill_dir, Some(from), Some(asked + seconds))
+            .into_iter()
+            .map(|l| serde_json::json!({ "at": l.start_utc, "text": l.text }))
+            .collect();
+        // (and all of the recording's, to go to, if asked)
+        let all: Option<Vec<serde_json::Value>> = req.all_labels.unwrap_or(true).then(|| {
+            labels_between(&skill_dir, Some(rec.start_utc), rec.end_utc.or(Some(f64::MAX)))
+                .into_iter()
+                .map(|l| serde_json::json!({ "at": l.start_utc, "text": l.text }))
+                .collect()
+        });
+        let mut out = serde_json::json!({
+            "ok": true,
+            "labels": labels,
+            "rate": rec.sample_rate,
+            "channels": rec.channel_names,
+            "startUtc": rec.start_utc,
+            "endUtc": rec.end_utc,
+            "fromUtc": asked,
+            "firstUtc": first,
+            "lastUtc": last,
+            "data": data,
+        });
+        if let Some(all) = all {
+            out["allLabels"] = serde_json::json!(all);
+        }
+        Ok(out)
+    })
+    .await;
+    match read {
+        Ok(Ok(v)) => Json(v),
+        Ok(Err(e)) => Json(serde_json::json!({ "ok": false, "error": format!("{e:#}") })),
+        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
+    }
+}
+
+/// An export's error in the app's language where it is one of those known
+/// (cancelled stays as it is: the app words that itself), else as it came.
+fn export_error(e: &anyhow::Error) -> String {
+    let said = format!("{e:#}");
+    if said == skill_bids::CANCELLED {
+        return said;
+    }
+    if said.starts_with("none of those recordings were found") {
+        return skill_i18n::t("export.err.notFound");
+    }
+    if let Some(why) = said.strip_prefix("nothing exported: ") {
+        return skill_i18n::tf("export.err.nothing", &[("why", why)]);
+    }
+    said
+}
+
+/// Set to stop the export under way (BIDS or EDF); cleared as one starts.
+fn export_cancel_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    static FLAG: std::sync::OnceLock<std::sync::Arc<std::sync::atomic::AtomicBool>> = std::sync::OnceLock::new();
+    FLAG.get_or_init(Default::default).clone()
+}
+
+/// Stops the export under way; it ends with "export cancelled" and leaves
+/// nothing behind.
+async fn export_cancel() -> Json<serde_json::Value> {
+    export_cancel_flag().store(true, std::sync::atomic::Ordering::SeqCst);
+    Json(serde_json::json!({ "ok": true }))
+}
+
+/// `progress` as an event of `kind` (`bids-export-progress`, …).
+fn progress_event(kind: &str, p: &skill_bids::ExportProgress) -> skill_daemon_common::EventEnvelope {
+    skill_daemon_common::EventEnvelope {
+        r#type: kind.into(),
+        ts_unix_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+        correlation_id: None,
+        payload: serde_json::to_value(p).unwrap_or_default(),
+    }
+}
+
+/// The user's labels from `start` to `end` (unix seconds; open ends: all).
+fn labels_between(skill_dir: &std::path::Path, start: Option<f64>, end: Option<f64>) -> Vec<skill_bids::LabelEvent> {
+    skill_data::label_store::LabelStore::open(skill_dir)
+        .map(|store| {
+            let from = start.map_or(0, |t| t.max(0.0) as u64);
+            let to = end.map_or(u64::MAX >> 1, |t| t.max(0.0).ceil() as u64);
+            store
+                .query_range(from, to)
+                .into_iter()
+                .map(|l| skill_bids::LabelEvent {
+                    start_utc: l.eeg_start as f64,
+                    end_utc: l.eeg_end as f64,
+                    text: l.text,
+                    context: l.context,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Recordings as EDF files, one each (see `skill_bids::edf`), its progress
+/// as `edf-export-progress` events.
+async fn edf_export(
     State(state): State<AppState>,
-    Json(opts): Json<skill_bids::ExportOptions>,
+    Json(mut opts): Json<skill_bids::EdfOptions>,
 ) -> Json<serde_json::Value> {
     use std::sync::atomic::Ordering;
     if BIDS_EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
-        return Json(serde_json::json!({ "ok": false, "error": "an export is already running" }));
+        return Json(serde_json::json!({ "ok": false, "error": skill_i18n::t("export.err.busy") }));
     }
+    let cancel = export_cancel_flag();
+    cancel.store(false, Ordering::SeqCst);
+    opts.cancel = Some(cancel);
     let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
     let events_tx = state.events_tx.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let labels: Vec<skill_bids::LabelEvent> = skill_data::label_store::LabelStore::open(&skill_dir)
-            .map(|store| {
-                let from = opts.start_utc.map_or(0, |t| t.max(0.0) as u64);
-                let to = opts.end_utc.map_or(u64::MAX >> 1, |t| t.max(0.0).ceil() as u64);
-                store
-                    .query_range(from, to)
-                    .into_iter()
-                    .map(|l| skill_bids::LabelEvent {
-                        start_utc: l.eeg_start as f64,
-                        end_utc: l.eeg_end as f64,
-                        text: l.text,
-                        context: l.context,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        skill_bids::export(&skill_dir, &opts, &labels, &mut |p| {
-            let _ = events_tx.send(skill_daemon_common::EventEnvelope {
-                r#type: "bids-export-progress".into(),
-                ts_unix_ms: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0),
-                correlation_id: None,
-                payload: serde_json::to_value(&p).unwrap_or_default(),
-            });
+        // (the labels go in as EDF+ annotations)
+        opts.labels = labels_between(&skill_dir, None, None);
+        skill_bids::export_edf(&skill_dir, &opts, &mut |p| {
+            let _ = events_tx.send(progress_event("edf-export-progress", &p));
         })
     })
     .await;
     BIDS_EXPORT_RUNNING.store(false, Ordering::SeqCst);
     match result {
         Ok(Ok(summary)) => Json(serde_json::json!({ "ok": true, "summary": summary })),
-        Ok(Err(e)) => Json(serde_json::json!({ "ok": false, "error": format!("{e:#}") })),
+        Ok(Err(e)) => Json(serde_json::json!({ "ok": false, "error": export_error(&e) })),
+        Err(e) => Json(serde_json::json!({ "ok": false, "error": format!("export task failed: {e}") })),
+    }
+}
+
+async fn bids_export(
+    State(state): State<AppState>,
+    Json(mut opts): Json<skill_bids::ExportOptions>,
+) -> Json<serde_json::Value> {
+    use std::sync::atomic::Ordering;
+    if BIDS_EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
+        return Json(serde_json::json!({ "ok": false, "error": skill_i18n::t("export.err.busy") }));
+    }
+    let cancel = export_cancel_flag();
+    cancel.store(false, Ordering::SeqCst);
+    opts.cancel = Some(cancel);
+    let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let events_tx = state.events_tx.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let labels = labels_between(&skill_dir, opts.start_utc, opts.end_utc);
+        skill_bids::export(&skill_dir, &opts, &labels, &mut |p| {
+            let _ = events_tx.send(progress_event("bids-export-progress", &p));
+        })
+    })
+    .await;
+    BIDS_EXPORT_RUNNING.store(false, Ordering::SeqCst);
+    match result {
+        Ok(Ok(summary)) => Json(serde_json::json!({ "ok": true, "summary": summary })),
+        Ok(Err(e)) => Json(serde_json::json!({ "ok": false, "error": export_error(&e) })),
         Err(e) => Json(serde_json::json!({ "ok": false, "error": format!("export task failed: {e}") })),
     }
 }
@@ -135,7 +291,9 @@ async fn sessions_post(State(state): State<AppState>, Json(req): Json<SessionsPo
     if let Some(local_key) = req.local_key {
         // list_sessions_for_local_day
         let sessions = tokio::task::spawn_blocking(move || {
-            skill_history::list_sessions_for_local_day(&local_key, tz, &skill_dir, None)
+            // (with each recording's labels: History shows them in its day)
+            let labels = skill_data::label_store::LabelStore::open(&skill_dir);
+            skill_history::list_sessions_for_local_day(&local_key, tz, &skill_dir, labels.as_ref())
         })
         .await
         .unwrap_or_default();
@@ -326,5 +484,94 @@ mod tests {
             assert!(row.get("day").and_then(|d| d.as_str()).unwrap_or("").len() >= 10);
             assert!(row.get("minutes").and_then(|m| m.as_u64()).is_some());
         }
+    }
+
+    /// A recording of 20 s at 256 Hz, from `t0`, under a day folder.
+    fn twenty_seconds(dir: &std::path::Path, t0: f64) -> String {
+        let day = dir.join("20261026");
+        std::fs::create_dir_all(&day).unwrap();
+        let eeg = day.join(format!("exg_{}.csv", t0 as u64));
+        let mut csv = String::from("timestamp_s,TP9,AF7\n");
+        for k in 0..20 * 256 {
+            csv.push_str(&format!("{:.6},{k},{}\n", t0 + f64::from(k) / 256.0, -k));
+        }
+        std::fs::write(&eeg, csv).unwrap();
+        let sidecar = serde_json::json!({
+            "channel_names": ["TP9", "AF7"],
+            "csv_file": eeg.file_name().unwrap().to_str(),
+            "device_kind": "muse",
+            "device_name": "MuseS-test",
+            "sample_rate_hz": 256.0,
+            "session_start_utc": t0 as u64,
+            "session_end_utc": (t0 + 20.0) as u64,
+        });
+        std::fs::write(eeg.with_extension("json"), sidecar.to_string()).unwrap();
+        eeg.to_string_lossy().into_owned()
+    }
+
+    /// A window says when its first and last samples were (`firstUtc`,
+    /// `lastUtc`) and the start asked for (`fromUtc`): one asked from before
+    /// the recording began has what of it there is, one past its end
+    /// nothing.
+    #[tokio::test]
+    async fn a_raw_window_says_where_its_samples_begin() {
+        let td = TempDir::new().unwrap();
+        // (the folder as the route checks it: resolved)
+        let dir = td.path().canonicalize().unwrap();
+        let t0 = 1_793_008_760.0;
+        let path = twenty_seconds(&dir, t0);
+        let state = AppState::new_for_tests("t".into(), dir.clone());
+        let ask = |from: f64| {
+            let state = state.clone();
+            let path = path.clone();
+            async move {
+                let req = RawWindowRequest {
+                    csv_path: path,
+                    from_utc: Some(from),
+                    seconds: Some(5.0),
+                    all_labels: None,
+                };
+                raw_window(State(state), Json(req)).await.0
+            }
+        };
+        let inside = ask(t0 + 4.0).await;
+        assert_eq!(inside["ok"], true, "{inside}");
+        assert_eq!(inside["fromUtc"], t0 + 4.0);
+        assert!(
+            (inside["firstUtc"].as_f64().unwrap() - (t0 + 4.0)).abs() < 0.01,
+            "{}",
+            inside["firstUtc"]
+        );
+        let n = |v: &serde_json::Value| v["data"][0].as_array().map_or(0, Vec::len);
+        assert!((5 * 256 - 2..=5 * 256 + 1).contains(&n(&inside)), "{}", n(&inside));
+        // (and its last: the samples' pace by the clock)
+        let span = inside["lastUtc"].as_f64().unwrap() - inside["firstUtc"].as_f64().unwrap();
+        assert!(((n(&inside) - 1) as f64 / span - 256.0).abs() < 1.0, "{span}");
+
+        let before = ask(t0 - 2.0).await;
+        assert_eq!(before["fromUtc"], t0 - 2.0, "the start asked for");
+        assert!((before["firstUtc"].as_f64().unwrap() - t0).abs() < 0.01);
+        assert!(
+            (3 * 256 - 2..=3 * 256 + 1).contains(&n(&before)),
+            "three seconds of it: {}",
+            n(&before)
+        );
+
+        assert!(inside["allLabels"].is_array(), "all its labels, by default");
+        // (asked without them: a window alone)
+        let req = RawWindowRequest {
+            csv_path: path.clone(),
+            from_utc: Some(t0 + 4.0),
+            seconds: Some(5.0),
+            all_labels: Some(false),
+        };
+        let bare = raw_window(State(state.clone()), Json(req)).await.0;
+        assert_eq!(bare["ok"], true);
+        assert!(bare.get("allLabels").is_none() && bare["data"][0].is_array(), "{bare}");
+
+        let after = ask(t0 + 30.0).await;
+        assert_eq!(after["ok"], true);
+        assert!(after["firstUtc"].is_null() && after["lastUtc"].is_null());
+        assert_eq!(n(&after), 0);
     }
 }

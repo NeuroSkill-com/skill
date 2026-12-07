@@ -496,13 +496,10 @@ async fn terminal_output(
             return serde_json::json!({ "found": false });
         };
         let raw_b64 = if want_raw {
-            raw_zstd
-                .as_ref()
-                .and_then(|z| zstd::decode_all(&z[..]).ok())
-                .map(|bytes| {
-                    use base64::Engine as _;
-                    base64::engine::general_purpose::STANDARD.encode(bytes)
-                })
+            raw_zstd.as_ref().and_then(|z| crate::zst::decode(z).ok()).map(|bytes| {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            })
         } else {
             None
         };
@@ -567,13 +564,10 @@ async fn terminal_session_output(
         for cmd_id in cmd_ids {
             if let Some((start, end, raw_zstd, stripped)) = s.get_terminal_output(cmd_id) {
                 let raw_b64 = if want_raw {
-                    raw_zstd
-                        .as_ref()
-                        .and_then(|z| zstd::decode_all(&z[..]).ok())
-                        .map(|bytes| {
-                            use base64::Engine as _;
-                            base64::engine::general_purpose::STANDARD.encode(bytes)
-                        })
+                    raw_zstd.as_ref().and_then(|z| crate::zst::decode(z).ok()).map(|bytes| {
+                        use base64::Engine as _;
+                        base64::engine::general_purpose::STANDARD.encode(bytes)
+                    })
                 } else {
                     None
                 };
@@ -603,7 +597,7 @@ async fn terminal_session_text(
         let Some((blob, original_size)) = s.get_terminal_session_text(&session_id) else {
             return serde_json::json!({ "found": false });
         };
-        let text = match zstd::decode_all(&blob[..]) {
+        let text = match crate::zst::decode(&blob) {
             Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
             Err(e) => return serde_json::json!({ "found": false, "error": e.to_string() }),
         };

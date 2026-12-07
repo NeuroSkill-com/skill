@@ -20,8 +20,9 @@
 //!
 //! # Migrating from SQLite
 //!
-//! [`import_sqlite`] copies the tables of an old `*.sqlite` file into the
-//! DuckDB tables a store has just created, coercing SQLite's per-value types
+//! [`import_sqlite`] copies the tables of an old `*.sqlite` file (read by
+//! `sqlite_file`, with no SQLite library) into the DuckDB tables a store has
+//! just created, coercing SQLite's per-value types
 //! to each DuckDB column's declared type. Row counts are verified, the import
 //! is recorded in `_skill_import`, and only then is the old file renamed to
 //! `*.sqlite.bak` — kept, not deleted, so a release can be rolled back.
@@ -37,6 +38,8 @@
 //! - `/` on integers is float division (`//` is integer division); `LIKE`
 //!   is case-sensitive (`ILIKE` is not); two-argument `max(a, b)` is
 //!   `greatest(a, b)`; bare columns outside `GROUP BY` are an error.
+
+mod sqlite_file;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -394,12 +397,8 @@ pub fn import_sqlite(conn: &Connection, sqlite_path: &Path, tables: &[&str]) -> 
         return Ok(None);
     }
 
-    let sqlite = rusqlite::Connection::open_with_flags(
-        sqlite_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .with_context(|| format!("open {}", sqlite_path.display()))?;
-    let _ = sqlite.busy_timeout(std::time::Duration::from_secs(5));
+    let mut sqlite =
+        sqlite_file::SqliteFile::open(sqlite_path).with_context(|| format!("open {}", sqlite_path.display()))?;
 
     let mut report = ImportReport {
         source: sqlite_path.to_path_buf(),
@@ -409,7 +408,8 @@ pub fn import_sqlite(conn: &Connection, sqlite_path: &Path, tables: &[&str]) -> 
     let result = (|| -> anyhow::Result<u64> {
         let mut total = 0u64;
         for &table in tables {
-            let Some(n) = import_table(&sqlite, conn, table).with_context(|| format!("import table {table}"))? else {
+            let Some(n) = import_table(&mut sqlite, conn, table).with_context(|| format!("import table {table}"))?
+            else {
                 continue;
             };
             report.tables.push((table.to_string(), n));
@@ -457,59 +457,45 @@ pub fn import_sqlite(conn: &Connection, sqlite_path: &Path, tables: &[&str]) -> 
 }
 
 /// Copy one table. `None` if the SQLite file has no such table.
-fn import_table(sqlite: &rusqlite::Connection, duck: &Connection, table: &str) -> anyhow::Result<Option<u64>> {
-    let exists: i64 = sqlite.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        [table],
-        |r| r.get(0),
-    )?;
-    if exists == 0 {
+fn import_table(sqlite: &mut sqlite_file::SqliteFile, duck: &Connection, table: &str) -> anyhow::Result<Option<u64>> {
+    let Some(source) = sqlite.table(table)? else {
         return Ok(None);
-    }
-    let sqlite_cols: Vec<String> = {
-        let mut stmt = sqlite.prepare(&format!("PRAGMA table_info(\"{table}\")"))?;
-        let cols = stmt.query_map([], |r| r.get::<_, String>(1))?;
-        cols.collect::<Result<_, _>>()?
     };
     let duck_cols = table_columns(duck, table)?;
-    let shared: Vec<(String, String)> = duck_cols
-        .into_iter()
-        .filter(|(name, _)| sqlite_cols.iter().any(|c| c.eq_ignore_ascii_case(name)))
+    // Each DuckDB column the SQLite table has too, and where it is there.
+    let shared: Vec<(String, String, usize)> = (duck_cols.into_iter())
+        .filter_map(|(name, ty)| {
+            let at = (source.columns.iter()).position(|c| c.name.eq_ignore_ascii_case(&name))?;
+            Some((name, ty, at))
+        })
         .collect();
     if shared.is_empty() {
         anyhow::bail!("no columns in common");
     }
-
-    let select = format!(
-        "SELECT {} FROM \"{table}\"",
-        shared
-            .iter()
-            .map(|(n, _)| format!("\"{n}\""))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let names: Vec<&str> = shared.iter().map(|(n, _)| n.as_str()).collect();
-    let kinds: Vec<Kind> = shared.iter().map(|(_, t)| Kind::of(t)).collect();
+    let before: i64 = duck.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))?;
+    let names: Vec<&str> = shared.iter().map(|(n, _, _)| n.as_str()).collect();
+    let kinds: Vec<(Kind, usize)> = shared.iter().map(|(_, t, at)| (Kind::of(t), *at)).collect();
     let mut appender = duck.appender_with_columns(table, &names)?;
-    let mut stmt = sqlite.prepare(&select)?;
-    let mut rows = stmt.query([])?;
     let mut n = 0u64;
     let mut values: Vec<duckdb::types::Value> = Vec::with_capacity(names.len());
-    while let Some(row) = rows.next()? {
+    sqlite.rows(&source, &mut |row| {
         values.clear();
-        for (i, kind) in kinds.iter().enumerate() {
-            values.push(kind.coerce(row.get_ref(i)?));
+        for &(kind, at) in &kinds {
+            values.push(kind.coerce(row.get(at).unwrap_or(&sqlite_file::Value::Null)));
         }
         appender.append_row(duckdb::appender_params_from_iter(values.iter()))?;
         n += 1;
-    }
+        Ok(())
+    })?;
     appender.flush()?;
     drop(appender);
 
-    let source_count: i64 = sqlite.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))?;
     let dest_count: i64 = duck.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))?;
-    if source_count as u64 != n || dest_count < source_count {
-        anyhow::bail!("row count mismatch: sqlite {source_count}, read {n}, duckdb {dest_count}");
+    if dest_count - before != n as i64 {
+        anyhow::bail!(
+            "row count mismatch: read {n} from sqlite, duckdb gained {}",
+            dest_count - before
+        );
     }
     Ok(Some(n))
 }
@@ -540,23 +526,23 @@ impl Kind {
         }
     }
 
-    fn coerce(self, v: rusqlite::types::ValueRef<'_>) -> duckdb::types::Value {
+    fn coerce(self, v: &sqlite_file::Value) -> duckdb::types::Value {
         use duckdb::types::Value as D;
-        use rusqlite::types::ValueRef as S;
+        use sqlite_file::Value as S;
         match (self, v) {
             (_, S::Null) => D::Null,
-            (Self::Int, S::Integer(i)) => D::BigInt(i),
-            (Self::Int, S::Real(f)) => D::BigInt(f as i64),
+            (Self::Int, S::Int(i)) => D::BigInt(*i),
+            (Self::Int, S::Real(f)) => D::BigInt(*f as i64),
             (Self::Int, S::Text(t)) => parse_num(t).map_or(D::Null, |f| D::BigInt(f as i64)),
-            (Self::Float, S::Integer(i)) => D::Double(i as f64),
-            (Self::Float, S::Real(f)) => D::Double(f),
+            (Self::Float, S::Int(i)) => D::Double(*i as f64),
+            (Self::Float, S::Real(f)) => D::Double(*f),
             (Self::Float, S::Text(t)) => parse_num(t).map_or(D::Null, D::Double),
-            (Self::Bool, S::Integer(i)) => D::Boolean(i != 0),
-            (Self::Bool, S::Real(f)) => D::Boolean(f != 0.0),
-            (Self::Bool, S::Text(t)) => D::Boolean(matches!(t, b"1" | b"true" | b"TRUE")),
-            (Self::Blob, S::Blob(b) | S::Text(b)) => D::Blob(b.to_vec()),
+            (Self::Bool, S::Int(i)) => D::Boolean(*i != 0),
+            (Self::Bool, S::Real(f)) => D::Boolean(*f != 0.0),
+            (Self::Bool, S::Text(t)) => D::Boolean(matches!(t.as_slice(), b"1" | b"true" | b"TRUE")),
+            (Self::Blob, S::Blob(b) | S::Text(b)) => D::Blob(b.clone()),
             (Self::Text, S::Text(t) | S::Blob(t)) => D::Text(String::from_utf8_lossy(t).into_owned()),
-            (Self::Text, S::Integer(i)) => D::Text(i.to_string()),
+            (Self::Text, S::Int(i)) => D::Text(i.to_string()),
             (Self::Text, S::Real(f)) => D::Text(f.to_string()),
             (_, S::Blob(_)) | (Self::Blob, _) => D::Null,
         }

@@ -6,10 +6,10 @@
 // catalog (and surface mlx-community popularity) offline.
 //
 // Sources:
-//   1. Every unique `repo` in src-tauri/llm_catalog.json (GGUF + mlx packs)
+//   1. Every unique `repo` in catalogs/llm_catalog.json (GGUF + mlx packs)
 //   2. A crawl of huggingface.co/mlx-community sorted by downloads
 //
-// Output (committed): src-tauri/hf_downloads_cache.json
+// Output (committed): catalogs/hf_downloads_cache.json
 //
 //   node scripts/update-hf-downloads-cache.mjs --write
 //   node scripts/update-hf-downloads-cache.mjs --check
@@ -23,10 +23,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CATALOG_PATH = path.join(ROOT, "src-tauri", "llm_catalog.json");
-const CACHE_PATH = path.join(ROOT, "src-tauri", "hf_downloads_cache.json");
+const CATALOG_PATH = path.join(ROOT, "catalogs", "llm_catalog.json");
+const CACHE_PATH = path.join(ROOT, "catalogs", "hf_downloads_cache.json");
 /** Frontend import path — keep in sync with CACHE_PATH on every --write. */
-const GENERATED_CACHE_PATH = path.join(ROOT, "src", "lib", "generated", "hf-downloads-cache.json");
 
 const args = new Set(process.argv.slice(2));
 const writeMode = args.has("--write");
@@ -209,20 +208,14 @@ function stableStringify(value) {
 
 async function writeCacheFiles(cache) {
   const body = stableStringify(cache);
-  await fs.mkdir(path.dirname(GENERATED_CACHE_PATH), { recursive: true });
   await fs.writeFile(CACHE_PATH, body, "utf8");
-  await fs.writeFile(GENERATED_CACHE_PATH, body, "utf8");
 }
 
 async function loadExistingCache() {
   try {
     return JSON.parse(await fs.readFile(CACHE_PATH, "utf8"));
   } catch {
-    try {
-      return JSON.parse(await fs.readFile(GENERATED_CACHE_PATH, "utf8"));
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
@@ -233,24 +226,6 @@ async function checkCache() {
     console.error("  run: npm run sync:hf:downloads");
     process.exitCode = 1;
     return;
-  }
-
-  // Keep the frontend mirror in lockstep with the canonical src-tauri copy.
-  try {
-    const gen = await fs.readFile(GENERATED_CACHE_PATH, "utf8");
-    const canon = await fs.readFile(CACHE_PATH, "utf8");
-    if (gen !== canon) {
-      console.error(
-        "hf-downloads-cache: src/lib/generated/hf-downloads-cache.json is out of sync with " +
-          "src-tauri/hf_downloads_cache.json — run: npm run sync:hf:downloads",
-      );
-      process.exitCode = 1;
-    }
-  } catch {
-    console.error(
-      `hf-downloads-cache: missing ${path.relative(ROOT, GENERATED_CACHE_PATH)} — run: npm run sync:hf:downloads`,
-    );
-    process.exitCode = 1;
   }
 
   const repos = await catalogRepos();
@@ -291,7 +266,6 @@ async function main() {
     await writeCacheFiles(cache);
     console.log(
       `hf-downloads-cache: wrote ${path.relative(ROOT, CACHE_PATH)} ` +
-        `+ ${path.relative(ROOT, GENERATED_CACHE_PATH)} ` +
         `(${cache.fetched_repos} repos, ${cache.mlx_community_top.length} mlx top` +
         (failures.length ? `, ${failures.length} failures` : "") +
         `)`,

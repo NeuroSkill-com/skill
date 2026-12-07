@@ -197,12 +197,12 @@ export function rewriteTargetArgs(args, canonicalTriple) {
 }
 
 /**
- * Resolve env-based target overrides (TAURI_TARGET, CARGO_BUILD_TARGET, SKILL_DAEMON_TARGET).
+ * Resolve env-based target overrides (CARGO_BUILD_TARGET, SKILL_DAEMON_TARGET).
  *
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function resolveEnvTargets(env = process.env) {
-  for (const key of ["TAURI_TARGET", "CARGO_BUILD_TARGET", "SKILL_DAEMON_TARGET"]) {
+  for (const key of ["CARGO_BUILD_TARGET", "SKILL_DAEMON_TARGET"]) {
     const raw = env[key];
     if (!raw) continue;
     const resolved = resolveTargetTriple(raw);

@@ -25,7 +25,7 @@ Select by looking. Two paradigms share one window, API and run machinery:
 | `crates/skill-daemon/src/session/pipeline.rs` | `push_ssvep`: the session's detector follows the run |
 | `crates/skill-daemon/src/ssvep.rs` | The run: phases, selections, actions, events, markers |
 | `crates/skill-daemon/src/routes/ssvep.rs` | HTTP API |
-| `src/routes/ssvep/+page.svelte` | Stimulus and feedback (draws only) |
+| `crates/skill-app/src/pages/ssvep.rs` | Stimulus and feedback (draws only) |
 | `src/lib/daemon/ssvep.ts` | Typed client and event subscriptions |
 
 ## SSVEP detection
@@ -97,12 +97,29 @@ page of six characters + back); and for cVEP `cvep-yes-no` (lags 0, 31),
 A–Z, space, backspace, `.`, `?`, send). `send` and `chat` open the chat with
 the text as a draft; nothing is sent without the user.
 
+## Waveform
+
+Each run draws its targets as a `sine` or a `square` (chosen on the page, or
+`waveform` when starting). SSVEP: a sine at the target's frequency, or a
+square wave (fully on for the sine's top half) — square gives a stronger
+response with harmonics, sine is gentler on the eyes. cVEP: each code bit
+fully on or off (square), or eased from the bit before with a raised cosine
+(sine). A sine code runs at most 15 bits/s (`SINE_MAX_BIT_RATE_HZ`, four
+frames a bit on a 60 Hz screen — at the default 60 bits/s each bit would get
+one frame, catching the ease at a drifting point and blurring the code), so a
+code cycle takes ~4 s instead of ~1 s and selections are slower; the default
+calibration length stretches to the slower code's minimum. The default is the
+one each paradigm had before there was a choice
+(SSVEP sine, cVEP square). A cVEP template is learned for one waveform: the
+template key gains `|sine` for sine runs, so square templates saved earlier
+still fit and a sine run calibrates once.
+
 ## API
 
 | | |
 |---|---|
 | `GET  /v1/ssvep/status` | `{running, run}` |
-| `POST /v1/ssvep/start` | `{layoutId \| layout, baselineS?, calibrationS?, recalibrate?}` — needs a streaming EEG device |
+| `POST /v1/ssvep/start` | `{layoutId \| layout, baselineS?, calibrationS?, recalibrate?, waveform?}` — needs a streaming EEG device; `waveform` is `"sine"` or `"square"` (default: SSVEP sine, cVEP square) |
 | `POST /v1/ssvep/stop` | end the run |
 | `POST /v1/ssvep/pause` | `{paused}` (not during a baseline or calibration) |
 | `POST /v1/ssvep/stimulus` | cVEP: `{runId, t0UnixMs}`, when the page started drawing the code |

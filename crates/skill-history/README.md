@@ -2,8 +2,7 @@
 
 Session history, metrics, time-series, sleep staging, and cross-session analysis.
 
-Pure library crate — **zero Tauri dependencies**. Thin IPC wrappers live in
-`src-tauri/src/{history_cmds,session_analysis}.rs`.
+Pure library crate; the daemon's history routes call into it.
 
 ## Modules
 

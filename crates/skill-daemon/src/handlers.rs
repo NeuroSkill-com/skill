@@ -49,9 +49,9 @@ pub(crate) async fn readyz(State(state): State<AppState>) -> Json<serde_json::Va
 //
 //  1. Extension generates random session_id (256 bits), stores it locally.
 //  2. Extension opens deep link: neuroskill://pair-browser?session_id=...&name=...
-//  3. Tauri app catches deep link, shows approval prompt.
-//  4. User clicks "Approve" in Tauri.
-//  5. Tauri calls POST /v1/pair/approve { session_id, name }  (authed).
+//  3. The app catches the deep link, shows an approval prompt.
+//  4. User clicks "Approve" in the app.
+//  5. The app calls POST /v1/pair/approve { session_id, name }  (authed).
 //  6. Daemon stores (session_id → auth_token), 5-min expiry, single-use.
 //  7. Extension polls POST /pair/claim { session_id }.
 //  8. Once approved, daemon returns { token, ... }; entry is consumed.
@@ -61,7 +61,7 @@ pub(crate) async fn readyz(State(state): State<AppState>) -> Json<serde_json::Va
 //  - 256 bits of entropy = computationally impossible to brute-force
 //  - Localhost-only on /pair/claim (refuses non-loopback)
 //  - Single-use, 5-min expiry, brute-force locked (3 wrongs → wipe)
-//  - User approval is explicit click in Tauri (visible UX)
+//  - User approval is explicit click in the app (visible UX)
 //  - Auth token never appears in any URL — only in POST response
 
 #[derive(serde::Deserialize)]
@@ -72,7 +72,7 @@ pub(crate) struct PairApproveRequest {
     pub name: Option<String>,
 }
 
-/// Authed: Tauri calls this after the user approves the pairing prompt.
+/// Authed: the app calls this after the user approves the pairing prompt.
 /// Stores (session_id → auth_token) so the extension can claim it.
 pub(crate) async fn pair_approve(
     State(state): State<AppState>,
@@ -564,6 +564,13 @@ pub(crate) async fn openai_models_alias(
     Json(serde_json::json!({ "object": "list", "data": data }))
 }
 
+/// `SKILL_DAEMON_OFFLINE=1`: no remote-access tunnel and no community-skills
+/// sync. For test daemons, which otherwise published themselves through the
+/// iroh relay (and drew stray QUIC probes) and fetched skills on every run.
+pub(crate) fn daemon_offline() -> bool {
+    std::env::var("SKILL_DAEMON_OFFLINE").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
 pub(crate) async fn service_install() -> Json<serde_json::Value> {
     if std::env::var("SKILL_DAEMON_SKIP_SERVICE")
         .map(|v| {
@@ -615,9 +622,9 @@ pub(crate) async fn version() -> Json<VersionResponse> {
 /// `GET /v1/log/recent?since=<seq>`
 ///
 /// Returns daemon log lines (from the tracing ring buffer) whose sequence
-/// number is >= `since`.  The Tauri dev process polls this endpoint every
+/// number is >= `since`.  The dev tooling polls this endpoint every
 /// second and pipes new lines to its own stderr so all daemon output appears
-/// in the same terminal as the rest of `npm run tauri dev` output.
+/// in the same terminal as the rest of the dev output.
 pub(crate) async fn get_log_recent(
     State(state): State<AppState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -650,6 +657,7 @@ pub(crate) async fn get_log_recent(
 
 pub(crate) async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
     let mut current = state.status.lock().map(|g| g.clone()).unwrap_or_default();
+    current.companions = crate::session::live_companions();
 
     let peer_activity = skill_iroh::peer_activity_snapshot();
     current.iroh_connected_peers = peer_activity.iter().filter(|p| p.tunnel_connected).count();
@@ -1111,6 +1119,9 @@ pub(crate) async fn get_reconnect_state(State(state): State<AppState>) -> Json<c
 pub(crate) async fn enable_reconnect(State(state): State<AppState>) -> Json<serde_json::Value> {
     if let Ok(mut rc) = state.reconnect.lock() {
         rc.pending = true;
+        // Asked for by the user: a fresh start, not the tail of a streak
+        // that already gave up.
+        rc.clear_failures();
     }
     if let Ok(rc) = state.reconnect.lock() {
         state.broadcast("reconnect-state", &*rc);
@@ -1133,6 +1144,15 @@ pub(crate) async fn disable_reconnect(State(state): State<AppState>) -> Json<ser
         state.broadcast("status", &*s);
     }
     Json(serde_json::json!({"ok": true}))
+}
+
+/// Whether a device lost is tried again: one asked for is, one let go of not.
+fn keep_trying(state: &AppState, on: bool) {
+    if let Ok(mut rc) = state.reconnect.lock() {
+        rc.pending = on;
+        rc.attempt = 0;
+        rc.countdown = 0;
+    }
 }
 
 pub(crate) async fn control_start_session(
@@ -1170,6 +1190,7 @@ pub(crate) async fn control_start_session(
         }
     }
 
+    keep_trying(&state, true);
     let (target_id, target_display_name) = resolve_target_fields(&state, target.as_deref());
     if let Ok(mut status) = state.status.lock() {
         status.state = "connecting".to_string();
@@ -1210,6 +1231,7 @@ pub(crate) async fn control_switch_session(
         }
     }
 
+    keep_trying(&state, true);
     let (target_id, target_display_name) = resolve_target_fields(&state, target.as_deref());
     if let Ok(mut status) = state.status.lock() {
         status.state = "connecting".to_string();
@@ -1225,6 +1247,15 @@ pub(crate) async fn control_switch_session(
     Json(out)
 }
 
+/// Records a device alongside the session, or lets it go (the session goes on).
+pub(crate) async fn control_companion(
+    State(state): State<AppState>,
+    Json(req): Json<skill_daemon_common::CompanionRequest>,
+) -> Json<StatusResponse> {
+    crate::session::choose_companion(&req.name, req.on);
+    status(State(state)).await
+}
+
 pub(crate) async fn control_cancel_session(State(state): State<AppState>) -> Json<StatusResponse> {
     // Cancel any running session task.
     if let Ok(mut slot) = state.session_handle.lock() {
@@ -1233,6 +1264,8 @@ pub(crate) async fn control_cancel_session(State(state): State<AppState>) -> Jso
         }
     }
 
+    // Let go of on purpose: not connected to again by itself.
+    keep_trying(&state, false);
     let mut out = default_status("disconnected");
 
     if let Ok(mut status) = state.status.lock() {
@@ -1896,5 +1929,25 @@ mod tests {
         remove_client(&state, "127.0.0.1:10002");
         let n = state.tracker.lock().map(|g| g.clients.len()).unwrap_or(0);
         assert_eq!(n, 0);
+    }
+
+    #[tokio::test]
+    async fn a_device_asked_for_is_kept_trying_and_one_let_go_of_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new_for_tests("test".to_string(), dir.path().to_path_buf());
+        let trying = || state.reconnect.lock().unwrap().pending;
+        let target = || {
+            Json(SessionControlRequest {
+                target: Some("ble:not-paired".into()),
+            })
+        };
+        // Not paired: refused, and nothing to try.
+        let _ = control_cancel_session(State(state.clone())).await;
+        let _ = control_start_session(State(state.clone()), target()).await;
+        assert!(!trying());
+        keep_trying(&state, true);
+        assert!(trying());
+        let _ = control_cancel_session(State(state.clone())).await;
+        assert!(!trying());
     }
 }

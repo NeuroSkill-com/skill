@@ -1,0 +1,27 @@
+{
+  "productName": "NeuroSkill",
+  "identifier": "com.neuroskill.skill",
+  "executable": "neuroskill",
+  "icons": [
+    "icons/32x32.png",
+    "icons/128x128.png",
+    "icons/128x128@2x.png",
+    "icons/icon.icns",
+    "icons/icon.ico"
+  ],
+  "resources": {
+    "resources/neutts-samples": "neutts-samples",
+    "resources/tts/inflect-nano": "tts/inflect-nano"
+  },
+  "macOS": {
+    "entitlements": "entitlements.plist",
+    "infoPlist": "Info.plist"
+  },
+  "windows": {
+    "manifest": "manifest.xml"
+  },
+  "updater": {
+    "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEzQUVEMjRERUVDRDUzNEUKUldST1U4M3VUZEt1b3pGL0J2TUdlRmR5d1FBOExLZkZPcm9EODRyakxVTnFsY3JuY3BZaHB0ZmEK",
+    "endpoint": "https://github.com/NeuroSkill-com/skill/releases/latest/download/latest.json"
+  }
+}

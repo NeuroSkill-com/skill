@@ -4,7 +4,7 @@
 //! Unified device session abstraction.
 //!
 //! This module defines a device-agnostic event vocabulary and the
-//! [`DeviceAdapter`] trait that each hardware driver implements.  The Tauri
+//! [`DeviceAdapter`] trait that each hardware driver implements.  The app
 //! session runner consumes a `Box<dyn DeviceAdapter>` and drives the shared
 //! DSP / CSV / DND / emit pipeline without knowing which headset is connected.
 //!

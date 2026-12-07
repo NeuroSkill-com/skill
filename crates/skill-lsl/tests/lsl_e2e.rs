@@ -314,15 +314,18 @@ async fn lsl_e2e_32ch_256hz() {
         setup_tx.send(Ok((SendStreamInfo(info), adapter))).ok();
 
         // Push data on this same blocking thread while the async side receives.
+        // Paced by the clock, not a chunk's time slept after each: on a busy
+        // machine the pushing would add to every wait and run slow.
         const CHUNK: usize = 32; // ~125 ms of data per chunk at 256 Hz
-        let chunk_delay = Duration::from_secs_f64(CHUNK as f64 / SAMPLE_RATE);
+        let started = Instant::now();
         let mut pushed = 0usize;
         for chunk in samples_for_push.chunks(CHUNK) {
             for row in chunk {
                 outlet.push_sample_f(row, 0.0, true);
             }
             pushed += chunk.len();
-            std::thread::sleep(chunk_delay);
+            let due = started + Duration::from_secs_f64(pushed as f64 / SAMPLE_RATE);
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
         }
         push_done_tx.send(pushed).ok();
 

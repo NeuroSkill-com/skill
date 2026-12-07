@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cross-platform clean script for src-tauri/target.
+// Cross-platform clean script for target.
 // Reports disk space reclaimed.
 
 import fs from "node:fs";
@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const target = path.join(__dirname, "..", "src-tauri", "target");
+const target = path.join(__dirname, "..", "target");
 
 function dirSize(dir) {
   let total = 0;

@@ -20,11 +20,11 @@ unmaintained = "workspace"
 yanked       = "warn"
 ignore = [
     # NOTE: gtk 0.18.2 (RUSTSEC-2024-0415, informational "unmaintained", pulled
-    # transitively by tauri → tray-icon → libappindicator) needs no entry here.
+    # transitively by tray-icon → libappindicator and the app's Linux tray) needs no entry here.
     # `unmaintained = "workspace"` above already scopes that lint to our own
     # crates, so a transitive unmaintained advisory cannot fail the check — and
     # an ignore that never matches makes cargo-deny fail with
-    # `advisory-not-detected`. Still tracked for when Tauri drops GTK3.
+    # `advisory-not-detected`. Still tracked for when tray-icon drops GTK3.
     # lru 0.12.5 — IterMut unsoundness, patched in >=0.16.3.
     # Pulled transitively; not directly used by workspace code paths that call IterMut.
     #
@@ -46,6 +46,10 @@ ignore = [
     # the check as surely as an unlisted-but-present one.
     #   remove_dir_all 0.5.3 — TOCTOU, fixed in >=0.8.0 (build-only, via tempdir 0.3.7)
     # { id = "RUSTSEC-2023-0018", reason = "build-only protoc codegen via onnx/rlx-tiny-tts; not in shipped binary" },
+    # chrono — unmaintained, `patched = []`. skill-app uses it directly (dates
+    # on the history and calendar pages), so `unmaintained = "workspace"`
+    # matches it. Same entry as .cargo/audit.toml.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no patched release; move to jiff or time later" },
 ]
 
 # ── Licenses ──────────────────────────────────────────────────────────────────
@@ -118,6 +122,11 @@ exceptions = [
     { allow = ["GPL-3.0-only"], crate = "skill-tts" },
     { allow = ["GPL-3.0-only"], crate = "skill-tty" },
     { allow = ["GPL-3.0-only"], crate = "skill-vision" },
+    { allow = ["GPL-3.0-only"], crate = "skill-app" },
+    { allow = ["GPL-3.0-only"], crate = "skill-extensions" },
+    { allow = ["GPL-3.0-only"], crate = "skill-i18n" },
+    { allow = ["GPL-3.0-only"], crate = "skill-permissions" },
+    { allow = ["GPL-3.0-only"], crate = "skill-sign" },
     # Third-party GPL crates pulled in by device drivers.
     # mw75 publishes the deprecated "GPL-3.0" SPDX id; clarified to the
     # canonical form below.
@@ -359,7 +368,7 @@ license-files = [{ path = "LICENSE", hash = 0x6a929515 }]
 
 # ── Bans ──────────────────────────────────────────────────────────────────────
 [bans]
-# Duplicate versions are pervasive in transitive deps — the Tauri/windows-*
+# Duplicate versions are pervasive in transitive deps — the windows-*
 # stack alone carries four generations of the windows_* sys crates — and we do
 # not control any of them, so the output is noise rather than something to act
 # on. Keep the check green for what IS actionable: advisories, licenses, sources.
@@ -403,4 +412,6 @@ allow-git = [
     # so it is pinned by `rev` in skill-devices/Cargo.toml rather than tracking
     # a branch.
     "https://github.com/Th0rgal/open_oura",
+    # threers — the native app's renderer and UI (skill-app); tracks GitHub main.
+    "https://github.com/eugenehp/threers.git",
 ]

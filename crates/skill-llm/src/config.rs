@@ -137,8 +137,8 @@ pub struct LlmConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vision_min_tokens: Option<u32>,
 
-    /// Auto-start the LLM server when the app launches (if a model is
-    /// downloaded and selected).  Default: `false`.
+    /// Auto-start the LLM server when the app launches (if it is enabled, and
+    /// a model is downloaded and selected).  Default: `false`.
     #[serde(default)]
     pub autostart: bool,
 
@@ -333,6 +333,13 @@ fn default_rlx_max_seq() -> usize {
     // ("decode cache reached max_seq"). 2048 fits a think+answer turn; KV for a
     // 0.8B at 2048 is ~tens of MB.
     2048
+}
+
+impl LlmConfig {
+    /// Whether the server loads its model as the app launches.
+    pub fn starts_at_launch(&self) -> bool {
+        self.enabled && self.autostart
+    }
 }
 
 impl Default for LlmConfig {

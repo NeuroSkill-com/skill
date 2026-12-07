@@ -121,7 +121,7 @@ Follow [`LINUX.md`](LINUX.md) sections 1–5 for the system packages, then:
 
 ```bash
 npm install
-npm run tauri:build -- --target aarch64-unknown-linux-gnu --bundles appimage                 # AppImage
+npm run build -- --target aarch64-unknown-linux-gnu --bundles appimage                 # AppImage
 npm run dist:linux:system -- --target aarch64-unknown-linux-gnu --skip-build   # .deb + .rpm
 ```
 
@@ -135,7 +135,7 @@ export CARGO_BUILD_JOBS=2
 ```
 
 `sudo apt install mold clang` makes the link much faster;
-`scripts/tauri-build.js` uses them when they are installed.
+`scripts/compile-product.mjs` uses them when they are installed.
 
 A native build on a Pi takes hours. The practical route is the same
 container build CI uses, on any faster arm64 machine with Docker (an Apple

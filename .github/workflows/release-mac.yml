@@ -57,11 +57,11 @@ jobs:
           APPLE_ID:                      ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD:                ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID:                 ${{ secrets.APPLE_TEAM_ID }}
-          TAURI_SIGNING_PRIVATE_KEY:     ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY:     ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: >-
           node scripts/ci.mjs verify-secrets
           APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY
-          APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID TAURI_SIGNING_PRIVATE_KEY
+          APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID SKILL_SIGNING_PRIVATE_KEY
 
       # ── Pre-flight: validate APPLE_SIGNING_IDENTITY is the right cert type ───
       # Only `Developer ID Application` certs pass Gatekeeper for distribution.
@@ -126,33 +126,11 @@ jobs:
           AUTH_KEY_ISSUER_ID: ${{ env.AUTH_KEY_ISSUER_ID }}
         run: node scripts/ci.mjs build-widgets
 
-      # ── Compile: frontend + Rust binary + sidecar ───────────────────────────
-      #
-      # `npx tauri build` crashes on macOS 26 with SIGILL *after* compilation,
-      # inside the Tauri CLI napi binary's bundling code.  The crash occurs
-      # regardless of --no-sign, pointing to the icon/resource pipeline (likely
-      # SIMD image-processing code that emits ud2 on this CPU).
-      #
-      # Fix: invoke the two compile steps directly and assemble the .app in the
-      # next step, bypassing the Tauri CLI bundler entirely.
-      #
-      # npm run build  → SvelteKit/Vite frontend (output: build/, embedded by
-      #                  generate_context!() when custom-protocol is enabled)
-      # cargo build    → Rust binary; build.rs also copies espeak-ng-data into
-      #                  src-tauri/resources/ so it is ready for bundling.
-      #
-      # --features custom-protocol is required: without it Tauri compiles in
-      # dev mode and the binary tries to load the UI from localhost:1420
-      # instead of serving the embedded SvelteKit build output.  The Tauri
-      # CLI (`npx tauri build`) injects this feature automatically, but we
-      # bypass the CLI here to avoid its post-compilation SIGILL.
-      - name: Compile (frontend + Rust + sidecar)
+      # ── Compile: the app (daemon inside) + skill-tty ─────────────────────
+      - name: Compile (Rust)
         shell: bash
         run: |
           set -euo pipefail
-          npm run build
-          npm run -s verify:tauri:frontend
-          # Shared recipe: daemon (apple) → tty → app (custom-protocol).
           node scripts/compile-product.mjs \
             --target aarch64-apple-darwin \
             --release --locked --timings
@@ -161,7 +139,6 @@ jobs:
       - name: Create .app bundle
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          FRONTEND_BUILD_DIR: build
           SKIP_WIDGETS: ${{ env.ENABLE_WIDGETKIT == 'true' && '0' || '1' }}
         run: bash scripts/assemble-macos-app.sh aarch64-apple-darwin
 
@@ -169,18 +146,11 @@ jobs:
       - name: Smoke-test bundled binaries
         run: |
           set -euo pipefail
-          APP_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/NeuroSkill.app"
+          APP_DIR="target/aarch64-apple-darwin/release/bundle/macos/NeuroSkill.app"
 
           echo "── codesign verification ──"
           codesign --verify --deep --strict "$APP_DIR"
           echo "✓ codesign --verify passed"
-
-          echo "── daemon binary check ──"
-          DAEMON_BIN="$APP_DIR/Contents/MacOS/skill-daemon.app/Contents/MacOS/skill-daemon"
-          file "$DAEMON_BIN"
-          file "$DAEMON_BIN" | grep -q "Mach-O.*arm64" \
-            || { echo "::error::skill-daemon is not a valid arm64 Mach-O binary"; exit 1; }
-          echo "✓ skill-daemon is a valid arm64 Mach-O binary"
 
           echo "── main binary architecture check ──"
           MAIN_BIN="$APP_DIR/Contents/MacOS/NeuroSkill"
@@ -188,6 +158,8 @@ jobs:
           lipo -info "$MAIN_BIN" | grep -q "arm64" \
             || { echo "::error::NeuroSkill binary does not contain arm64 architecture"; exit 1; }
           echo "✓ NeuroSkill binary contains arm64 architecture"
+          # Starts, parses its arguments and exits without a window.
+          "$MAIN_BIN" --help
 
       # ── Upload cargo build timings ─────────────────────────────────────────
       # The --timings flag produces an HTML report showing per-crate compile
@@ -197,7 +169,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: cargo-timings-macos
-          path: src-tauri/target/cargo-timings/
+          path: target/cargo-timings/
           retention-days: 30
 
       # ── Create DMG (background, README, CHANGELOG, LICENSE) ────────────────
@@ -227,7 +199,7 @@ jobs:
           echo "Creating DMG with version ${{ steps.version_meta.outputs.version }}"
           bash scripts/create-macos-dmg.sh aarch64-apple-darwin
           # Verify the DMG was created with the correct version
-          DMG_FILE=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -name "*.dmg" -maxdepth 1 | head -1)
+          DMG_FILE=$(find target/aarch64-apple-darwin/release/bundle/dmg -name "*.dmg" -maxdepth 1 | head -1)
           if [[ "$DMG_FILE" == *"${{ steps.version_meta.outputs.version }}"* ]]; then
             echo "✓ DMG filename contains correct version: ${{ steps.version_meta.outputs.version }}"
           else
@@ -238,39 +210,31 @@ jobs:
       # ── Create updater artifact from the signed + stapled .app ─────────────
       #
       # Runs after Create DMG so the .app is already notarized and stapled.
-      # The Tauri bundler never ran, so there is no stale .tar.gz to clean up.
-      # This step creates the updater bundle from scratch and signs it with the
-      # Ed25519 key.  `npx tauri signer sign` is safe here — it is pure
-      # cryptography with no macOS-API bundling code, so it does not hit the
-      # SIGILL that kills `npx tauri build`.
+      # Creates the updater bundle and signs it with the release (minisign)
+      # key (crates/skill-sign).
       - name: Recreate updater artifact from signed .app
         env:
-          TAURI_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SKILL_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          BUNDLE_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle"
+          BUNDLE_DIR="target/aarch64-apple-darwin/release/bundle"
           APP_BUNDLE="$(find "$BUNDLE_DIR/macos" -name "*.app" -maxdepth 1 | head -1)"
 
-          # No stale artifacts to remove (Tauri bundler never ran).
-          # Belt-and-suspenders: delete any partial files if this step retries.
+          # Delete any partial files if this step retries.
           find "$BUNDLE_DIR/macos" \
             \( -name "*.app.tar.gz" -o -name "*.app.tar.gz.sig" \) -delete
 
           # Create tarball from the signed + notarized + stapled .app.
           # Use an ASCII-only filename for the tarball so the URL stored in
-          # latest.json is a valid RFC 3986 URI; non-ASCII characters such as ™
-          # (U+2122) in the filename cause the Tauri updater to produce a 404
-          # because its HTTP client rejects or misroutes an un-encoded URL.
+          # latest.json is a valid RFC 3986 URI (a ™ in it broke the Tauri
+          # builds' updater, which older installs still run).
           # The .app bundle inside the tar keeps its original NeuroSkill.app name.
           VERSION="${{ steps.version_meta.outputs.version }}"
           TAR_PATH="$BUNDLE_DIR/macos/NeuroSkill_${VERSION}_aarch64.app.tar.gz"
           tar -czf "$TAR_PATH" \
             -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
 
-          # Sign with Tauri's Ed25519 key.
-          # FILE is a positional argument in Tauri v2; -f is now --private-key-path
-          # and would conflict with the TAURI_SIGNING_PRIVATE_KEY env var (--private-key).
-          npx tauri signer sign "$TAR_PATH"
+          cargo run --locked -q -p skill-sign -- "$TAR_PATH"
 
       # ── Always delete the temporary keychain ──────────────────────────────────
       - name: Delete temporary keychain
@@ -281,7 +245,7 @@ jobs:
       - name: Collect artifact paths
         id: artifacts
         run: |
-          BUNDLE_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle"
+          BUNDLE_DIR="target/aarch64-apple-darwin/release/bundle"
 
           APP_TAR="$(find "$BUNDLE_DIR/macos" \
                        -name "*.app.tar.gz" ! -name "*.sig" \
@@ -314,14 +278,16 @@ jobs:
 
       # ── Hand the assets to release.yml's publish job ─────────────────────
       #   NeuroSkill_<ver>_aarch64.dmg              — drag-to-install disk image
-      #   NeuroSkill_<ver>_aarch64.app.tar.gz(.sig) — Tauri updater bundle + signature
+      #   NeuroSkill_<ver>_aarch64.app.tar.gz(.sig) — updater bundle + signature
+      #     (the app's own updater, and the Tauri builds' before it)
       - name: Stage release assets
-        run: >-
-          node scripts/ci.mjs stage-release-assets
-          --platform darwin-aarch64 --dir release-assets
-          --updater "${{ steps.artifacts.outputs.app_tar }}"
-          --sig-file "${{ steps.artifacts.outputs.app_sig }}"
-          "${{ steps.artifacts.outputs.dmg }}"
+        run: |
+          set -euo pipefail
+          node scripts/ci.mjs stage-release-assets \
+            --platform darwin-aarch64 --dir release-assets \
+            --updater "${{ steps.artifacts.outputs.app_tar }}" \
+            --sig-file "${{ steps.artifacts.outputs.app_sig }}" \
+            "${{ steps.artifacts.outputs.dmg }}"
 
       - name: Upload release assets
         uses: actions/upload-artifact@v7

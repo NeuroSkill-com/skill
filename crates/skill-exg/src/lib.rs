@@ -2,7 +2,7 @@
 // Copyright (C) 2026 NeuroSkill.com
 //! Pure EEG embedding helpers extracted from `eeg_embeddings.rs`.
 //!
-//! Everything here is **Tauri-free**: cosine distance, fuzzy text matching,
+//! Everything here is **framework-free**: cosine distance, fuzzy text matching,
 //! UTC timestamp formatting, HuggingFace weight resolution and download,
 //! epoch metrics derivation, and panic helpers.
 
@@ -348,7 +348,6 @@ pub fn download_hf_weights_files(
     cancel: &Arc<AtomicBool>,
     mark_needs_restart: bool,
 ) -> Option<(PathBuf, PathBuf)> {
-    use hf_hub::api::sync::Api;
     use std::io::{Read, Write};
     use std::sync::atomic::Ordering;
 
@@ -364,10 +363,11 @@ pub fn download_hf_weights_files(
         st.download_status_msg = Some(format!("Connecting to HuggingFace ({hf_repo})…"));
     }
 
-    let api = match Api::new() {
+    // (`from_env`: `Api::new()` ignores HF_HOME)
+    let api = match hf_hub::api::sync::ApiBuilder::from_env().build() {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("[embedder] hf-hub Api::new() failed: {e}");
+            eprintln!("[embedder] hf-hub client init failed: {e}");
             let mut st = status.lock_or_recover();
             st.downloading_weights = false;
             st.download_progress = 0.0;

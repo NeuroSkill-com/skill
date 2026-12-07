@@ -1205,7 +1205,7 @@ mod tests {
 
     #[test]
     fn bundled_catalog_parses_successfully() {
-        let json = include_str!("../../../../src-tauri/llm_catalog.json");
+        let json = include_str!("../../../../catalogs/llm_catalog.json");
         let cat = parse_catalog_json(json).unwrap();
         assert!(
             cat.entries.len() > 100,
@@ -1223,7 +1223,7 @@ mod tests {
     /// with a `compatibility` block prepended; the app must still read it.
     #[test]
     fn published_catalog_with_compatibility_block_parses() {
-        let bundled = include_str!("../../../../src-tauri/llm_catalog.json");
+        let bundled = include_str!("../../../../catalogs/llm_catalog.json");
         let mut v: serde_json::Value = serde_json::from_str(bundled).unwrap();
         v.as_object_mut().unwrap().insert(
             "compatibility".into(),
@@ -1240,7 +1240,7 @@ mod tests {
 
     #[test]
     fn deflated_json_is_smaller_than_flat() {
-        let json = include_str!("../../../../src-tauri/llm_catalog.json");
+        let json = include_str!("../../../../catalogs/llm_catalog.json");
         let cat = parse_catalog_json(json).unwrap();
 
         let flat_json = serde_json::to_string(&LlmCatalogLegacy {

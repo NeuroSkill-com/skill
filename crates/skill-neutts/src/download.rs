@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
-use hf_hub::{api::sync::Api, api::Progress, Cache, Repo};
+use hf_hub::{api::sync::Api, api::sync::ApiBuilder, api::Progress, Cache, Repo};
 
 use crate::model::NeuTTS;
 
@@ -290,7 +290,11 @@ pub fn load_from_hub_cb<F>(backbone_repo: &str, gguf_file: Option<&str>, mut on_
 where
     F: FnMut(LoadProgress),
 {
-    let api = Api::new().context("Failed to initialise HuggingFace Hub client")?;
+    // `from_env` like the `Cache::from_env()` lookup: `Api::new()` ignores
+    // HF_HOME, so with it set the lookup never found what this fetched.
+    let api = ApiBuilder::from_env()
+        .build()
+        .context("Failed to initialise HuggingFace Hub client")?;
 
     let backbone_size_mb = find_model(backbone_repo).map(|m| m.size_mb);
     let file_label = gguf_file.unwrap_or("*.gguf").to_string();
@@ -379,7 +383,9 @@ pub fn load_default() -> Result<NeuTTS> {
 }
 
 pub fn list_gguf_files(backbone_repo: &str) -> Result<Vec<String>> {
-    let api = Api::new().context("Failed to initialise HuggingFace Hub client")?;
+    let api = ApiBuilder::from_env()
+        .build()
+        .context("Failed to initialise HuggingFace Hub client")?;
     let files = hf_list_files(&api, backbone_repo)?;
     Ok(files.into_iter().filter(|f| f.ends_with(".gguf")).collect())
 }

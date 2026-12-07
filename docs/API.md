@@ -65,11 +65,13 @@ curl -X POST ... /v1/auth/tokens/delete  # {"id": "..."}
 
 ## 2. Port discovery
 
-The daemon port is assigned dynamically. To find it:
+The daemon listens on `127.0.0.1:18444` unless `SKILL_DAEMON_ADDR` says
+otherwise. To find it:
 
-1. **Tauri IPC**: `invoke("get_daemon_bootstrap")` returns `{ port, token }`
+1. **Default address**: `http://127.0.0.1:18444` (the app's embedded daemon)
 2. **mDNS**: `dns-sd -B _skill._tcp` (macOS) / `avahi-browse _skill._tcp` (Linux)
-3. **File**: The Tauri app writes the port to the bootstrap response
+
+The bearer token is in the daemon's token file (`skill_daemon_common::paths::token_path`).
 
 ---
 
@@ -465,7 +467,7 @@ The daemon allows all origins (`Access-Control-Allow-Origin: *`) for local devel
 
 ## 10. Concurrency & timeouts
 
-- **HTTP default timeout**: 10 seconds (client-side in the Tauri app)
+- **HTTP timeouts** (in the app): reads 2 s, actions 60 s, long actions longer
 - **Search**: 2 minutes (SSE stream has no timeout — cancel by closing)
 - **UMAP**: 5 minutes (GPU computation can take 30+ seconds)
 - **LLM chat**: 5 minutes (generation can be slow on CPU)
@@ -477,27 +479,20 @@ The daemon allows all origins (`Access-Control-Allow-Origin: *`) for local devel
 ## 11. Data flow architecture
 
 ```
-┌──────────────┐     ┌──────────────┐     ┌─────────────────┐
-│  Tauri App   │────▶│ skill-daemon │────▶│ DuckDB (per-day)│
-│  (WebView)   │◀────│  (HTTP/WS)   │◀────│  HNSW indices   │
-└──────────────┘     └──────────────┘     └─────────────────┘
-       │                    │
-       │ IPC bootstrap      │ /v1/events (WS)
-       │ (port + token)     │ /v1/search/eeg/stream (SSE)
-       │                    │
-  ┌────▼─────┐        ┌────▼─────┐
-  │ Frontend │        │ External │
-  │ (Svelte) │        │  Clients │
-  └──────────┘        └──────────┘
+┌─────────────── NeuroSkill (one process) ───────────────┐
+│  ┌──────────────┐   HTTP/WS    ┌──────────────┐        │     ┌─────────────────┐
+│  │  UI (threers)│─────────────▶│ skill-daemon │────────┼────▶│ DuckDB (per-day)│
+│  │  skill-app   │◀─────────────│  (embedded)  │◀───────┼─────│  HNSW indices   │
+│  └──────────────┘ /v1/events   └──────────────┘        │     └─────────────────┘
+└────────────────────────────────────────┬───────────────┘
+                                         │ /v1/* · /v1/events (WS)
+                                         │ /v1/search/eeg/stream (SSE)
+                                   ┌─────▼─────┐
+                                   │ External  │
+                                   │  clients  │
+                                   └───────────┘
 ```
 
-**UI commands** (invoke-proxy.ts) route through the daemon HTTP API with automatic Tauri IPC fallback. The proxy maps Tauri command names to daemon endpoints:
-
-| Layer | Example | Transport |
-|-------|---------|-----------|
-| UI command | `daemonInvoke("get_status")` | HTTP GET → `/v1/status` |
-| Streaming | `stream_search_embeddings` | SSE → `/v1/search/eeg/stream` |
-| Channel | `chat_completions_ipc` | HTTP POST → `/v1/llm/chat-completions` |
-| Tauri-only | `open_compare_window` | Tauri IPC (not proxied) |
-
-When daemon HTTP fails, the proxy falls back to Tauri `invoke()` for commands that have a Tauri-side handler.
+The app's pages call these routes through its daemon client
+(`crates/skill-app/src/daemon.rs`): one-off reads, polled reads while a page
+shows them, actions, and server-sent-event streams (chat, EEG search).

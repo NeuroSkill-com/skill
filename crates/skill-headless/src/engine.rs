@@ -40,14 +40,14 @@ use crate::session::Cookie;
 
 /// Global flag: when `true`, `Browser::launch` returns `Err` immediately.
 /// Set once at app startup via `Browser::set_unavailable()` when the host
-/// application (e.g. Tauri) owns the main-thread event loop.
+/// application (e.g. a webview app) owns the main-thread event loop.
 static HEADLESS_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 /// Global cancellation flag for the current external fetch operation.
 /// Checked during the page-load wait loop so users can interrupt slow pages.
 static FETCH_CANCELLED: AtomicBool = AtomicBool::new(false);
 
-/// External page renderer provided by the host application (e.g. Tauri).
+/// External page renderer provided by the host application (e.g. a webview app).
 ///
 /// When set, `external_fetch_page` uses this instead of launching a
 /// standalone headless browser.  The function receives `(url, wait_ms)`
@@ -163,7 +163,7 @@ impl Browser {
     ///
     /// Mark the headless browser as unavailable for this process.
     ///
-    /// Call this once at startup when another GUI framework (Tauri, Cocoa,
+    /// Call this once at startup when another GUI framework (a webview app, Cocoa,
     /// etc.) owns the main-thread event loop.  On macOS, tao panics if a
     /// second event loop is created on a non-main thread — this flag
     /// prevents `Browser::launch` from even trying.
@@ -181,10 +181,10 @@ impl Browser {
 
     /// Register an external page renderer.
     ///
-    /// The host application (e.g. Tauri) can provide a function that
+    /// The host application (e.g. a webview app) can provide a function that
     /// renders a URL using its own webview infrastructure and returns
     /// the visible text.  This is used as a fallback when the standalone
-    /// headless browser is unavailable (macOS inside Tauri).
+    /// headless browser is unavailable (macOS inside a webview app).
     ///
     /// The function signature is `(url: &str, wait_ms: u64) -> anyhow::Result<String>`.
     pub fn set_external_renderer(f: impl Fn(&str, u64) -> anyhow::Result<String> + Send + Sync + 'static) {
@@ -210,11 +210,11 @@ impl Browser {
         // Observed on every `web_search` with `render: true` in the daemon —
         // a panic in the log each time, then a silent fall back to plain HTTP.
         // `HEADLESS_UNAVAILABLE` already covered the case, but only for a host
-        // that remembers `set_unavailable()`: the Tauri app does (setup.rs),
+        // that remembers `set_unavailable()`: a webview host does,
         // the daemon never did. Structural beats opt-in for something that is a
         // platform fact rather than a host policy.
         //
-        // Hosts that CAN render — Tauri owns a webview on the main thread —
+        // Hosts that CAN render — a webview app owns one on the main thread —
         // register `set_external_renderer`; callers should prefer that, then
         // plain HTTP.
         //

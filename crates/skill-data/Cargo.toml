@@ -37,6 +37,10 @@ grayscale = "0.0.1"
 tempfile = "3"
 # Tests write legacy *.sqlite fixtures to exercise the one-time import.
 rusqlite = { workspace = true }
+# The tests of the Parquet recordings (tests/session_parquet_tests.rs) need
+# `parquet`, which nothing turns on for this crate's own tests otherwise: CI
+# compiled them out and ran none.
+skill-data = { path = ".", features = ["parquet"] }
 
 [lints]
 workspace = true

@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+// SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+use crate::data_type::AsBytes;
+use hashbrown::HashTable;
+use std::fmt::Debug;
+
+const DEFAULT_DEDUP_CAPACITY: usize = 4096;
+
+/// Storage trait for [`Interner`]
+pub trait Storage {
+    type Key: Copy;
+
+    type Value: AsBytes + ?Sized;
+
+    /// Gets an element by its key
+    fn get(&self, idx: Self::Key) -> &Self::Value;
+
+    /// Adds a new element, returning the key
+    fn push(&mut self, value: &Self::Value) -> Self::Key;
+
+    /// Return an estimate of the memory used in this storage, in bytes
+    fn estimated_memory_size(&self) -> usize;
+}
+
+/// A generic value interner supporting various different [`Storage`]
+#[derive(Debug, Default)]
+pub struct Interner<S: Storage> {
+    state: ahash::RandomState,
+
+    /// Used to provide a lookup from value to unique value
+    dedup: HashTable<S::Key>,
+
+    storage: S,
+}
+
+impl<S: Storage> Interner<S> {
+    /// Create a new `Interner` with the provided storage
+    pub fn new(storage: S) -> Self {
+        Self {
+            state: Default::default(),
+            dedup: HashTable::with_capacity(DEFAULT_DEDUP_CAPACITY),
+            storage,
+        }
+    }
+
+    /// Intern the value, returning the interned key, and if this was a new value
+    ///
+    /// The dictionary encoder calls this once per value, so it and the hash probe
+    /// of `HashTable::entry` must be inlined into the caller's loop. Without
+    /// `#[inline]` (and hashbrown's `inline-more` feature) each has a single copy,
+    /// and whether it is inlined depends on how rustc splits the crate into
+    /// codegen units, so unrelated changes can turn it into a call per value.
+    #[inline]
+    pub fn intern(&mut self, value: &S::Value) -> S::Key {
+        let hash = self.state.hash_one(value.as_bytes());
+
+        *self
+            .dedup
+            .entry(
+                hash,
+                // Compare bytes rather than directly comparing values so NaNs can be interned
+                |index| value.as_bytes() == self.storage.get(*index).as_bytes(),
+                |key| self.state.hash_one(self.storage.get(*key).as_bytes()),
+            )
+            .or_insert_with(|| self.storage.push(value))
+            .get()
+    }
+
+    /// Return estimate of the memory used, in bytes
+    pub fn estimated_memory_size(&self) -> usize {
+        self.storage.estimated_memory_size() + self.dedup.allocation_size()
+    }
+
+    /// Returns the storage for this interner
+    pub fn storage(&self) -> &S {
+        &self.storage
+    }
+}

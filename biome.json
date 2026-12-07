@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
   "files": {
-    "includes": ["src/**/*.ts", "src/**/*.svelte", "scripts/**/*.ts", "scripts/**/*.js", "!src/lib/viz3d/pkg"],
+    "includes": ["scripts/**/*.ts", "scripts/**/*.js"],
     "ignoreUnknown": true
   },
   "formatter": {
@@ -47,36 +47,6 @@
         "rules": {
           "suspicious": {
             "noConsole": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["src/tests/**"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noNonNullAssertion": "off"
-          },
-          "suspicious": {
-            "noConsole": "off"
-          },
-          "performance": {
-            "useDomNodeTextContent": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["src/**/*.svelte"],
-      "linter": {
-        "rules": {
-          "correctness": {
-            "noUnusedVariables": "off",
-            "noUnusedImports": "off"
-          },
-          "style": {
-            "useImportType": "off"
           }
         }
       }

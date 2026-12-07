@@ -103,14 +103,14 @@ build_image_for() {
 }
 
 # Find a local .rpm for an arch: an explicit --rpm, else whatever the release
-# packaging script produced under src-tauri/target.
+# packaging script produced under target.
 find_local_rpm() {
   local arch="$1" triple
   case "$arch" in
     x86_64)  triple="x86_64-unknown-linux-gnu" ;;
     aarch64) triple="aarch64-unknown-linux-gnu" ;;
   esac
-  find "$ROOT_DIR/src-tauri/target/$triple/release/bundle/rpm" -maxdepth 1 -name '*.rpm' 2>/dev/null | head -1
+  find "$ROOT_DIR/target/$triple/release/bundle/rpm" -maxdepth 1 -name '*.rpm' 2>/dev/null | head -1
 }
 
 # Pull the published .rpm for an arch from the newest GitHub release, if one
@@ -160,14 +160,12 @@ build_synthetic() {
       # /usr/bin/neuroskill is a bash launcher that execs into them. A fixture
       # that puts the binary straight in /usr/bin would not exercise the same
       # checks as the shipped package.
-      gcc /tmp/t.c -o "$stage/opt/neuroskill/skill" -lopenblas
-      cp "$stage/opt/neuroskill/skill" "$stage/opt/neuroskill/skill-daemon"
-      cp "$stage/opt/neuroskill/skill" "$stage/opt/neuroskill/skill-tty"
+      gcc /tmp/t.c -o "$stage/opt/neuroskill/neuroskill" -lopenblas
+      cp "$stage/opt/neuroskill/neuroskill" "$stage/opt/neuroskill/skill-tty"
       cat > "$stage/usr/bin/neuroskill" <<'"'"'LAUNCH'"'"'
 #!/usr/bin/env bash
 set -euo pipefail
-APP_DIR="/opt/neuroskill"
-exec "$APP_DIR/skill" "$@"
+exec /opt/neuroskill/neuroskill "$@"
 LAUNCH
       chmod +x "$stage/usr/bin/neuroskill"
       printf "[Desktop Entry]\nName=NeuroSkill\nExec=/usr/bin/neuroskill\nType=Application\n" \
@@ -248,24 +246,23 @@ build_with_release_script() {
       cp /src/VERSION /build/VERSION
       cp /src/LICENSE /build/LICENSE
       mkdir -p /build/docs && cp /src/docs/LINUX.md /build/docs/LINUX.md
-      mkdir -p "/build/src-tauri/target/$TRIPLE/release" /build/src-tauri/resources
-      cp -R /src/src-tauri/resources/. /build/src-tauri/resources/ 2>/dev/null || true
-      mkdir -p /build/src-tauri/resources/neutts-samples
+      mkdir -p "/build/target/$TRIPLE/release" /build/app/resources
+      cp -R /src/app/resources/. /build/app/resources/ 2>/dev/null || true
+      mkdir -p /build/app/resources/neutts-samples
       # Desktop icon the script installs to /usr/share/pixmaps.
-      mkdir -p /build/src-tauri/icons
-      cp -R /src/src-tauri/icons/. /build/src-tauri/icons/ 2>/dev/null || true
+      mkdir -p /build/app/icons
+      cp -R /src/app/icons/. /build/app/icons/ 2>/dev/null || true
 
       # Stand-in for the app binary: a real ELF linked against OpenBLAS, so
       # rpmbuild derives the same soname dependency it would from the real one.
       printf "%s\n" \
         "extern double cblas_ddot(int,const double*,int,const double*,int);" \
         "int main(void){ double a=1,b=2; return (int)cblas_ddot(1,&a,1,&b,1); }" > /tmp/t.c
-      # The script bundles three sidecars and refuses to continue without
-      # any of them: the app, skill-daemon, and skill-tty.
-      rel="/build/src-tauri/target/$TRIPLE/release"
-      gcc /tmp/t.c -o "$rel/skill" -lopenblas
-      cp "$rel/skill" "$rel/skill-daemon"
-      cp "$rel/skill" "$rel/skill-tty"
+      # The script packages the app and skill-tty and refuses to continue
+      # without either.
+      rel="/build/target/$TRIPLE/release"
+      gcc /tmp/t.c -o "$rel/skill-app" -lopenblas
+      cp "$rel/skill-app" "$rel/skill-tty"
 
       # Fedora enables debuginfo extraction by default; the Ubuntu runner where
       # the release actually builds does not. Our stand-in binaries are tiny gcc
@@ -279,7 +276,7 @@ build_with_release_script() {
       bash scripts/package-linux-system-bundles.sh --target "$TRIPLE" --skip-build >/tmp/pkg.log 2>&1 || {
         echo "release packaging script FAILED:" >&2; tail -30 /tmp/pkg.log >&2; exit 1; }
 
-      cp "$(find "/build/src-tauri/target/$TRIPLE/release/bundle/rpm" -name "*.rpm" | head -1)" /out/
+      cp "$(find "/build/target/$TRIPLE/release/bundle/rpm" -name "*.rpm" | head -1)" /out/
     ' >/dev/null
   find "$out" -maxdepth 1 -name '*.rpm' | head -1
 }

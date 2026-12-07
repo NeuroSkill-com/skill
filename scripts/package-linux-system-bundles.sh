@@ -6,7 +6,6 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 target=""
 skip_build=0
-features="custom-protocol"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -15,7 +14,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --features)
-      features="${2:-}"
+      # Still accepted from old callers; the build no longer takes features.
       shift 2
       ;;
     --skip-build)
@@ -24,7 +23,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     *)
       echo "Unknown argument: $1" >&2
-      echo "Usage: $0 [--target <triple>] [--features <cargo-features>] [--skip-build]" >&2
+      echo "Usage: $0 [--target <triple>] [--skip-build]" >&2
       exit 1
       ;;
   esac
@@ -97,10 +96,10 @@ case "$rpm_version" in
     ;;
 esac
 
-binary_path="$ROOT_DIR/src-tauri/target/$target/release/skill"
-resources_dir="$ROOT_DIR/src-tauri/resources"
+binary_path="$ROOT_DIR/target/$target/release/skill-app"
+resources_dir="$ROOT_DIR/app/resources"
 
-bundle_root="$ROOT_DIR/src-tauri/target/$target/release/bundle"
+bundle_root="$ROOT_DIR/target/$target/release/bundle"
 deb_out_dir="$bundle_root/deb"
 rpm_out_dir="$bundle_root/rpm"
 
@@ -111,11 +110,8 @@ echo "→ Linux system package target: $target"
 echo "→ Version: $version"
 
 if [[ "$skip_build" -eq 0 ]]; then
-  echo "→ Building release binary without Tauri bundling"
-  node "$ROOT_DIR/scripts/tauri-build.js" build \
-    --target "$target" \
-    --features "$features" \
-    --no-bundle
+  echo "→ Building the release binaries"
+  node "$ROOT_DIR/scripts/compile-product.mjs" --target "$target" --release
 fi
 
 if [[ ! -f "$binary_path" ]]; then
@@ -135,31 +131,16 @@ mkdir -p \
   "$stage_root/usr/share/applications" \
   "$stage_root/usr/share/pixmaps"
 
-cp "$binary_path" "$stage_root/opt/neuroskill/skill"
-chmod +x "$stage_root/opt/neuroskill/skill"
-
-# ── Bundle skill-daemon sidecar ──────────────────────────────────────────────
-# The daemon binary sits next to the app binary. At runtime the Tauri app
-# starts it and calls /service/install which self-registers a systemd --user
-# service. No system-level unit file is needed in the package.
-daemon_path="$ROOT_DIR/src-tauri/target/$target/release/skill-daemon"
-if [[ -f "$daemon_path" ]]; then
-  cp "$daemon_path" "$stage_root/opt/neuroskill/skill-daemon"
-  chmod +x "$stage_root/opt/neuroskill/skill-daemon"
-  echo "✓ Bundled skill-daemon sidecar"
-else
-  echo "ERROR: skill-daemon not found at $daemon_path" >&2
-  echo "Build with: node scripts/compile-product.mjs --target $target --release" >&2
-  exit 1
-fi
+# The app, the daemon inside it.
+cp "$binary_path" "$stage_root/opt/neuroskill/neuroskill"
+chmod +x "$stage_root/opt/neuroskill/neuroskill"
+cp -R "$resources_dir/." "$stage_root/opt/neuroskill/resources/"
 
 # ── Bundle skill-tty sidecar ─────────────────────────────────────────────────
 # The PTY proxy that wraps the user's shell for terminal-session recording.
-# Lives next to skill-daemon so the shell hook (and the daemon's tty exec-shim)
-# can find it via current_exe()'s parent directory. Splitting it out means
-# blanket process-name kills of skill-daemon don't sweep up active recorded
-# shells.
-tty_path="$ROOT_DIR/src-tauri/target/$target/release/skill-tty"
+# Lives next to the app so the shell hook (and the daemon's tty exec-shim)
+# can find it via current_exe()'s parent directory.
+tty_path="$ROOT_DIR/target/$target/release/skill-tty"
 if [[ -f "$tty_path" ]]; then
   cp "$tty_path" "$stage_root/opt/neuroskill/skill-tty"
   chmod +x "$stage_root/opt/neuroskill/skill-tty"
@@ -172,16 +153,13 @@ fi
 
 cp "$ROOT_DIR/LICENSE" "$stage_root/opt/neuroskill/LICENSE"
 cp "$ROOT_DIR/docs/LINUX.md" "$stage_root/opt/neuroskill/LINUX.md"
-cp "$ROOT_DIR/src-tauri/icons/128x128.png" "$stage_root/usr/share/pixmaps/neuroskill.png"
+cp "$ROOT_DIR/app/icons/128x128.png" "$stage_root/usr/share/pixmaps/neuroskill.png"
 
 cat > "$stage_root/usr/bin/neuroskill" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_DIR="/opt/neuroskill"
-export NEUTTS_SAMPLES_DIR="$APP_DIR/resources/neutts-samples"
-
-exec "$APP_DIR/skill" "$@"
+exec /opt/neuroskill/neuroskill "$@"
 EOF
 chmod +x "$stage_root/usr/bin/neuroskill"
 
@@ -246,8 +224,7 @@ compute_deb_depends() {
   local out=""
   out="$(
     cd "$shim" && dpkg-shlibdeps -O --ignore-missing-info \
-      "$deb_build_root/opt/neuroskill/skill" \
-      "$deb_build_root/opt/neuroskill/skill-daemon" \
+      "$deb_build_root/opt/neuroskill/neuroskill" \
       "$deb_build_root/opt/neuroskill/skill-tty" 2>/dev/null \
       | sed -n 's/^shlibs:Depends=//p' || true
   )"

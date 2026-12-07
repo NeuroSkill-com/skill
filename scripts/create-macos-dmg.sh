@@ -20,14 +20,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-TAURI_DIR="$ROOT/src-tauri"
+APP_SRC="$ROOT/app"
 
 # shellcheck source=lib/resolve-target-triple.sh
 source "$SCRIPT_DIR/lib/resolve-target-triple.sh"
 RAW_TARGET="${1:-aarch64-apple-darwin}"
 apply_target_profile_env "$RAW_TARGET"
 TARGET="$(resolve_target_triple "$RAW_TARGET")"
-CONF="$TAURI_DIR/tauri.conf.json"
+CONF="$APP_SRC/app.json"
 
 # ── Cleanup tracking ─────────────────────────────────────────────────────
 CLEANUP_DIRS=()
@@ -38,7 +38,7 @@ trap cleanup EXIT
 PRODUCT_NAME=$(python3 -c "import json; print(json.load(open('$CONF'))['productName'])")
 VERSION="$(head -n1 "$ROOT/VERSION" | tr -d '[:space:]')"
 
-BUNDLE_DIR="$TAURI_DIR/target/$TARGET/release/bundle"
+BUNDLE_DIR="$ROOT/target/$TARGET/release/bundle"
 APP_DIR="$BUNDLE_DIR/macos/$PRODUCT_NAME.app"
 
 if [[ ! -d "$APP_DIR" ]]; then
@@ -48,14 +48,14 @@ if [[ ! -d "$APP_DIR" ]]; then
 fi
 
 SIGN_ID="${APPLE_SIGNING_IDENTITY:--}"
-ENTITLEMENTS="$TAURI_DIR/entitlements.plist"
+ENTITLEMENTS="$APP_SRC/entitlements.plist"
 
 echo "→ Creating DMG for $PRODUCT_NAME v$VERSION ($TARGET)"
 echo "  Using config: $CONF"
 echo "  Version (VERSION): $VERSION"
 
 # ── Re-sign the .app (outer bundle only) ─────────────────────────────────
-# Inner bundles (skill-daemon.app, skill-tty.app) were already signed
+# The inner bundle (skill-tty.app) was already signed
 # individually with their entitlements by assemble-macos-app.sh (inside-out).
 # Using --deep here would re-sign them WITHOUT entitlements (--deep applies
 # entitlements only to the outermost bundle), stripping the daemon's
@@ -97,7 +97,7 @@ STAGE="$(mktemp -d)"; CLEANUP_DIRS+=("$STAGE")
 rm -rf "$BUNDLE_DIR/dmg"/VolumeIcon.* "$BUNDLE_DIR/dmg"/background*.png 2>/dev/null || true
 
 # ── Generate background image (logo + version) ───────────────────────────
-ICON_PNG="$TAURI_DIR/icons/icon.png"
+ICON_PNG="$APP_SRC/icons/icon.png"
 BG_1X="$STAGE/background.png"
 BG_2X="$STAGE/background@2x.png"
 HAS_BG=false
@@ -276,7 +276,7 @@ fi
 
 # Fall back to plain icon.icns if badge generation failed
 if [[ ! -f "$VOL_ICNS" ]]; then
-  VOL_ICNS="$TAURI_DIR/icons/icon.icns"
+  VOL_ICNS="$APP_SRC/icons/icon.icns"
 fi
 
 # ── Notarize + staple the .app, BEFORE it goes into the DMG ───────────────

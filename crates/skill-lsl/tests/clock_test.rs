@@ -117,6 +117,7 @@ fn declared_clock_reference_gives_exact_unix_time_and_accelerometer_comes_along(
     let stop2 = stop.clone();
     let feeder = std::thread::spawn(move || {
         let mut k = 0u64;
+        let started = std::time::Instant::now();
         while !stop2.load(std::sync::atomic::Ordering::Relaxed) {
             // sample k was taken at lsl0 + 1 + k/250 on the sender's clock
             let v = k as f32;
@@ -125,7 +126,10 @@ fn declared_clock_reference_gives_exact_unix_time_and_accelerometer_comes_along(
                 acc_out.push_sample_f(&[0.0, 4903.325, 9806.65], 0.0, true);
             }
             k += 1;
-            std::thread::sleep(Duration::from_millis(4));
+            // Paced by the clock: a busy machine's long sleeps are made up
+            // for, not fewer samples sent.
+            let due = started + Duration::from_micros(4000) * u32::try_from(k).unwrap_or(u32::MAX);
+            std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
         }
     });
     let stats_probe = adapter.stats();

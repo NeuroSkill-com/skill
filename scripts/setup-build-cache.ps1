@@ -8,7 +8,7 @@
   incremental builds for the crates being edited. sccache is offered when
   kache is declined or cannot be installed. mold is Linux-only.
 
-  The build wrapper (scripts/tauri-build.js) auto-detects kache or sccache at
+  The build scripts (scripts/compile-product.mjs) auto-detects kache or sccache at
   build time and sets RUSTC_WRAPPER automatically. No configuration files
   are modified.
 
@@ -148,13 +148,13 @@ Write-Host "================================================================" -F
 Write-Host ""
 
 if (Test-CommandExists "kache") {
-  Write-Host "[OK] kache: enabled (auto-detected by npm run tauri dev/build)" -ForegroundColor Green
+  Write-Host "[OK] kache: enabled (auto-detected by npm run dev / npm run build)" -ForegroundColor Green
   Write-Host "     Run 'kache init' to use it for plain cargo commands too." -ForegroundColor Cyan
   if (Test-CommandExists "sccache") {
     Write-Host "     sccache is installed too; kache takes precedence." -ForegroundColor Cyan
   }
 } elseif (Test-CommandExists "sccache") {
-  Write-Host "[OK] sccache: enabled (auto-detected by npm run tauri dev/build)" -ForegroundColor Green
+  Write-Host "[OK] sccache: enabled (auto-detected by npm run dev / npm run build)" -ForegroundColor Green
   try {
     $stats = & sccache --show-stats 2>&1
     $loc = ($stats | Select-String "Cache location" | ForEach-Object { $_ -replace '.*:\s*', '' })
@@ -166,9 +166,9 @@ if (Test-CommandExists "kache") {
 
 Write-Host ""
 Write-Host "No config files were modified. The build wrapper auto-detects" -ForegroundColor Cyan
-Write-Host "kache or sccache at build time. Just run: npm run tauri dev" -ForegroundColor Cyan
+Write-Host "kache or sccache at build time. Just run: npm run dev" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "To disable at build time:" -ForegroundColor Cyan
-Write-Host '  $env:SKILL_NO_KACHE="1"; npm run tauri build     # use sccache instead' -ForegroundColor White
-Write-Host '  $env:SKILL_NO_SCCACHE="1"; npm run tauri build   # skip sccache' -ForegroundColor White
+Write-Host '  $env:SKILL_NO_KACHE="1"; npm run build     # use sccache instead' -ForegroundColor White
+Write-Host '  $env:SKILL_NO_SCCACHE="1"; npm run build   # skip sccache' -ForegroundColor White
 Write-Host ""

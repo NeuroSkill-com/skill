@@ -6,7 +6,7 @@ All devices feed into the same unified pipeline:
 
 ```
 Device → DeviceAdapter → Session Runner → CSV/Parquet + BandAnalyzer DSP
-    → EXG Embeddings (see `src-tauri/exg_catalog.json`) → HNSW Index
+    → EXG Embeddings (see `catalogs/exg_catalog.json`) → HNSW Index
     → Hook Triggers → WebSocket Broadcast → Frontend
 ```
 
@@ -358,7 +358,7 @@ of work, not yet built (the ring's equivalent is).
 ## EXG Embedding Backends
 
 All device data feeds into the EXG embedding pipeline.
-Canonical catalog: `src-tauri/exg_catalog.json`.
+Canonical catalog: `catalogs/exg_catalog.json`.
 
 Supported model families:
 
@@ -384,10 +384,8 @@ Supported model families:
 
 1. Add a `DeviceKind` variant and `capabilities()` arm in `crates/skill-data/src/device.rs`
 2. Add a `SupportedCompany` entry to `supported_companies()` with logo/image paths and i18n keys
-3. Add logo SVG to `static/logos/` and device image to `static/devices/`
-4. Add i18n keys to all 5 locales in `src/lib/i18n/*/settings.ts`
-5. Create a scanner function in `crates/skill-daemon/src/main.rs`
-6. Add a connect function in `crates/skill-daemon/src/session/connect.rs`
-7. Add device ID prefix to the filter lists in the scanner merge logic
-8. Add device kind detection in `src-tauri/src/lifecycle.rs`
-9. Add the crate dependency to `crates/skill-daemon/Cargo.toml`
+3. Add i18n keys to all locales in `crates/skill-i18n/i18n/*/settings.ts`
+4. Create a scanner function in `crates/skill-daemon/src/main.rs`
+5. Add a connect function in `crates/skill-daemon/src/session/connect.rs`
+6. Add device ID prefix to the filter lists in the scanner merge logic
+7. Add the crate dependency to `crates/skill-daemon/Cargo.toml`

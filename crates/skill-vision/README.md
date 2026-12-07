@@ -1,12 +1,10 @@
 # skill-vision
 
-Apple Vision framework OCR via compiled Objective-C FFI.
+Apple Vision framework OCR, called through `objc2`.
 
 ## Overview
 
 Thin safe-Rust wrapper around the Apple Vision framework's `VNRecognizeTextRequest` for on-device optical character recognition. Runs on GPU / Apple Neural Engine and typically completes in 20–50 ms for a 768×768 image. On non-macOS platforms, all functions are no-ops that return `None`.
-
-The Objective-C implementation (`vision_ocr.m`) is compiled at build time via the `cc` build script.
 
 ## Public API
 
@@ -25,4 +23,4 @@ The Objective-C implementation (`vision_ocr.m`) is compiled at build time via th
 ## Dependencies
 
 - `image` — image decoding (PNG, WebP, JPEG)
-- `cc` (build) — compiles the Objective-C FFI source
+- `objc2`, `objc2-foundation`, `objc2-core-graphics`, `objc2-vision` (macOS) — the Vision and Core Graphics calls

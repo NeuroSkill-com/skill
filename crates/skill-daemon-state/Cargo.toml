@@ -48,7 +48,9 @@ serde      = { workspace = true }
 serde_json = { workspace = true }
 sha2       = "0.11"
 tokio      = { version = "1", features = ["sync", "rt-multi-thread", "macros", "time"] }
-tokenizers = { version = "0.23", default-features = false, features = ["onig"], optional = true }
+# The version rlx-models builds (0.22): another is a second copy of a large crate to compile.
+# Its regexes in Rust (fancy-regex), not Oniguruma (C): the same tokens.
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"], optional = true }
 tracing    = "0.1"
 
 skill-constants     = { path = "../skill-constants" }

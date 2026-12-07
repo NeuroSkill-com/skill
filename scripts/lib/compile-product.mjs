@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Shared product compile recipe: skill-daemon (OS umbrella) → optional
-// skill-tty → skill (custom-protocol). Used by release CI, dry-run,
-// prepare-daemon-sidecar, and tauri-build so feature flags cannot drift.
+// Shared product compile recipe: the app (skill-app, the daemon inside, with
+// the OS umbrella feature) → skill-tty (not on Windows) → optionally the
+// standalone daemon (headless use). Used by release CI and dry runs so
+// feature flags cannot drift.
 //
 // OS umbrellas (exactly one):
 //   apple   — Metal + MLX
@@ -13,7 +14,6 @@
 // to compile. Missing NVIDIA drivers are a runtime concern, not a build flavor.
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectHostTriple, resolveTargetTriple } from "./target-triples.mjs";
@@ -42,7 +42,7 @@ export function daemonOsFeature(triple) {
 
 /**
  * Resolve Cargo's target directory (honors CARGO_TARGET_DIR; falls back to
- * workspace config via `cargo metadata`, then src-tauri/target).
+ * workspace config via `cargo metadata`, then target/).
  * @returns {string}
  */
 export function resolveCargoTargetDir() {
@@ -67,7 +67,7 @@ export function resolveCargoTargetDir() {
       // fall through
     }
   }
-  return resolve(REPO_ROOT, "src-tauri", "target");
+  return resolve(REPO_ROOT, "target");
 }
 
 /**
@@ -167,7 +167,6 @@ export function verifyDaemonFeatures(osFeature, triple) {
  *   daemon?: boolean,
  *   tty?: boolean | "auto",
  *   app?: boolean,
- *   stageSidecar?: boolean,
  *   verifyFeatures?: boolean,
  *   env?: NodeJS.ProcessEnv,
  *   help?: boolean,
@@ -177,13 +176,13 @@ export function compileProduct(opts = {}) {
   const release = opts.release !== false;
   const locked = Boolean(opts.locked);
   const timings = Boolean(opts.timings);
-  const buildDaemon = opts.daemon !== false;
+  // The app (skill-app) runs the daemon inside it; the daemon's own binary is
+  // only for headless use, built when asked for.
   const buildApp = opts.app !== false;
-  const stageSidecar = Boolean(opts.stageSidecar);
+  const buildDaemon = opts.daemon === true;
   const verifyFeatures = opts.verifyFeatures ?? (locked || release);
 
-  const rawTarget =
-    opts.target ?? process.env.CARGO_BUILD_TARGET ?? process.env.TAURI_TARGET ?? null;
+  const rawTarget = opts.target ?? process.env.CARGO_BUILD_TARGET ?? null;
   const resolved = resolveTargetTriple(rawTarget || detectHostTriple() || undefined);
   const triple = resolved.triple;
   if (resolved.profile !== "default") {
@@ -214,18 +213,16 @@ export function compileProduct(opts = {}) {
 
   console.log(
     `[compile-product] target=${triple} os=${osFeature} release=${release} ` +
-      `locked=${locked} timings=${timings}(daemon-only) ` +
-      `daemon=${buildDaemon} tty=${buildTty} app=${buildApp}`,
+      `locked=${locked} timings=${timings}(app-only) ` +
+      `app=${buildApp} tty=${buildTty} daemon=${buildDaemon}`,
   );
 
-  if (buildDaemon) {
+  if (buildApp) {
     // Never pass --no-default-features: OS umbrellas include `product`, but
     // callers must not strip defaults accidentally in ad-hoc cargo commands.
-    runCargo(
-      "cargo",
-      baseArgs(["-p", "skill-daemon", "--features", osFeature], { timings }),
-      { env: opts.env },
-    );
+    runCargo("cargo", baseArgs(["-p", "skill-app", "--features", osFeature], { timings }), {
+      env: opts.env,
+    });
     if (verifyFeatures) {
       verifyDaemonFeatures(osFeature, triple);
     }
@@ -235,67 +232,16 @@ export function compileProduct(opts = {}) {
     runCargo("cargo", baseArgs(["-p", "skill-tty"]), { env: opts.env });
   }
 
-  if (buildApp) {
-    runCargo("cargo", baseArgs(["-p", "skill", "--features", "custom-protocol"]), {
-      env: opts.env,
-    });
-  }
-
-  if (stageSidecar && buildDaemon) {
-    stageDaemonSidecars({ triple, release, includeTty: buildTty, targetFlag: useTargetFlag });
+  if (buildDaemon) {
+    runCargo("cargo", baseArgs(["-p", "skill-daemon", "--features", osFeature]), { env: opts.env });
   }
 
   return {
     triple,
     osFeature,
     release,
-    built: { daemon: buildDaemon, tty: buildTty, app: buildApp },
+    built: { app: buildApp, tty: buildTty, daemon: buildDaemon },
   };
-}
-
-/**
- * Copy built daemon (and tty) into src-tauri/binaries/ for Tauri sidecar wiring.
- * @param {{ triple: string, release: boolean, includeTty: boolean, targetDir?: string }} opts
- */
-export function stageDaemonSidecars({ triple, release, includeTty, targetDir, targetFlag = true }) {
-  const cargoTarget = targetDir ?? resolveCargoTargetDir();
-  const binDir = resolve(REPO_ROOT, "src-tauri", "binaries");
-  const profileDir = release ? "release" : "debug";
-  const ext = triple.includes("windows") ? ".exe" : "";
-  const crates = ["skill-daemon"];
-  if (includeTty) crates.push("skill-tty");
-
-  mkdirSync(binDir, { recursive: true });
-
-  for (const name of crates) {
-    const withTriple = triple ? resolve(cargoTarget, triple, profileDir, `${name}${ext}`) : null;
-    const plain = resolve(cargoTarget, profileDir, `${name}${ext}`);
-    // Look where this build actually wrote, so a stale binary in the other tree can't win.
-    const candidates = (targetFlag ? [withTriple, plain] : [plain, withTriple]).filter(Boolean);
-
-    const src = candidates.find((p) => existsSync(p));
-    if (!src) {
-      throw new Error(
-        `${name} binary not found after compile-product (looked in ${candidates.join(", ")})`,
-      );
-    }
-
-    const dst = resolve(binDir, `${name}-${triple}${ext}`);
-    copyFileSync(src, dst);
-    try {
-      chmodSync(dst, 0o755);
-    } catch {
-      // Windows may ignore chmod.
-    }
-
-    const outDir = triple
-      ? resolve(cargoTarget, triple, profileDir)
-      : resolve(cargoTarget, profileDir);
-    const size = statSync(src).size;
-    console.log(
-      `[compile-product] staged ${name} → ${dst} (${(size / (1024 * 1024)).toFixed(1)} MiB; also in ${outDir})`,
-    );
-  }
 }
 
 /**
@@ -307,10 +253,9 @@ export function parseCompileProductArgs(argv) {
     release: true,
     locked: false,
     timings: false,
-    daemon: true,
+    daemon: false,
     tty: "auto",
     app: true,
-    stageSidecar: false,
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -321,10 +266,11 @@ export function parseCompileProductArgs(argv) {
     else if (a === "--locked") opts.locked = true;
     else if (a === "--timings") opts.timings = true;
     else if (a === "--skip-app") opts.app = false;
-    else if (a === "--skip-daemon") opts.daemon = false;
+    else if (a === "--with-daemon") opts.daemon = true;
+    // Before the app took the daemon in: both are what happens anyway.
+    else if (a === "--with-native" || a === "--skip-daemon") continue;
     else if (a === "--skip-tty") opts.tty = false;
     else if (a === "--with-tty") opts.tty = true;
-    else if (a === "--stage-sidecar") opts.stageSidecar = true;
     else if (a === "--no-verify-features") opts.verifyFeatures = false;
     else if (a === "--verify-features") opts.verifyFeatures = true;
     else if (a === "--help" || a === "-h") opts.help = true;
@@ -338,21 +284,21 @@ export function printCompileProductHelp() {
 Usage: node scripts/compile-product.mjs [options]
        node scripts/ci.mjs compile-product [options]
 
-Build skill-daemon (OS umbrella) → skill-tty (non-Windows targets) → skill
-(custom-protocol). Linux/Windows compile CUDA + wgpu; missing NVIDIA drivers
-fall back at runtime (CUDA → wgpu → CPU).
+Build the app (skill-app: the daemon inside, OS umbrella feature) → skill-tty
+(non-Windows targets) → optionally the standalone daemon. Linux/Windows
+compile CUDA + wgpu; missing NVIDIA drivers fall back at runtime
+(CUDA → wgpu → CPU).
 
 Options:
   --target <triple>     Rust target (default: host / CARGO_BUILD_TARGET)
   --release             Release profile (default)
   --debug / --dev       Debug profile
   --locked              Pass --locked to cargo
-  --timings             Pass --timings only on the daemon build
-  --skip-app            Do not build the Tauri app crate
-  --skip-daemon         Do not build skill-daemon
+  --timings             Pass --timings only on the app build
+  --skip-app            Do not build the app
+  --with-daemon         Also build the standalone skill-daemon (headless use)
   --skip-tty            Do not build skill-tty
   --with-tty            Force skill-tty even on Windows targets
-  --stage-sidecar       Copy daemon/tty into src-tauri/binaries/
   --verify-features     cargo-tree proof of OS backends (default on release)
   --no-verify-features  Skip feature proof
 `);

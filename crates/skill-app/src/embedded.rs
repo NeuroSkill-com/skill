@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The daemon inside the app: one binary, no separate service. It runs on a
+//! thread with a tokio runtime of its own and serves the same loopback HTTP
+//! API the UI (and every other client) talks to; quitting the app shuts it
+//! down the way a stopped daemon always has (clients told, the LLM stopped,
+//! the recording session ended).
+//!
+//! If the address is already served — the Tauri app's daemon, while both
+//! ship — the bind fails, this thread ends, and the app uses that daemon.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use tokio::sync::oneshot;
+
+pub struct Embedded {
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// Starts the daemon on its own thread.
+pub fn start() -> std::io::Result<Embedded> {
+    let (tx, rx) = oneshot::channel::<()>();
+    let thread = std::thread::Builder::new().name("skill-daemon".into()).spawn(move || {
+        let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => return log::error!("daemon runtime: {e}"),
+        };
+        let interrupted = Arc::new(AtomicBool::new(false));
+        let flag = interrupted.clone();
+        // Quit from the app, Ctrl-C in the terminal that started it, or
+        // asked to end (SIGTERM: logging out, an update, `kill`): the
+        // recording is closed properly (its sidecar written) either way.
+        let shutdown = async move {
+            #[cfg(unix)]
+            let terminated = async {
+                match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                    Ok(mut s) => {
+                        s.recv().await;
+                    }
+                    Err(_) => std::future::pending::<()>().await,
+                }
+            };
+            #[cfg(not(unix))]
+            let terminated = std::future::pending::<()>();
+            tokio::select! {
+                _ = rx => {}
+                _ = tokio::signal::ctrl_c() => flag.store(true, Ordering::SeqCst),
+                _ = terminated => flag.store(true, Ordering::SeqCst),
+            }
+        };
+        if let Err(e) = rt.block_on(skill_daemon::serve(shutdown)) {
+            // Most often: another daemon already has the address.
+            log::warn!("in-app daemon not started ({e:#}); using the one already running");
+        }
+        if interrupted.load(Ordering::SeqCst) {
+            // The daemon has shut down properly; the window goes with it.
+            std::process::exit(130);
+        }
+    })?;
+    Ok(Embedded {
+        stop: Some(tx),
+        thread: Some(thread),
+    })
+}
+
+impl Embedded {
+    /// Its daemon is up (not ended: the address was another's, or it stopped).
+    pub fn running(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+    }
+
+    /// Asks the daemon to shut down and waits up to `timeout` for it.
+    pub fn stop(&mut self, timeout: Duration) {
+        if let Some(tx) = self.stop.take() {
+            let _ = tx.send(());
+        }
+        let Some(t) = self.thread.take() else { return };
+        let until = Instant::now() + timeout;
+        while !t.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if t.is_finished() {
+            let _ = t.join();
+        } else {
+            log::warn!("the daemon did not stop within {timeout:?}");
+        }
+    }
+}

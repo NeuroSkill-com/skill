@@ -37,15 +37,6 @@ struct Meta {
 
 fn meta_for(id: &str) -> Meta {
     match id {
-        "kitten" => Meta {
-            label: "KittenTTS",
-            experimental: false,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
         "neutts" => Meta {
             label: "NeuTTS",
             experimental: false,
@@ -100,89 +91,8 @@ fn meta_for(id: &str) -> Meta {
             default_model: "",
             default_voice: "",
         },
-        "styletts2" => Meta {
-            label: "StyleTTS2",
-            experimental: false,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "piper" => Meta {
-            label: "Piper",
-            experimental: false,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "chatterbox" => Meta {
-            label: "Chatterbox",
-            experimental: true,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "f5tts" => Meta {
-            label: "F5-TTS",
-            experimental: true,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "luxtts" => Meta {
-            label: "LuxTTS",
-            experimental: true,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "moss-nano" => Meta {
-            label: "MOSS-Nano",
-            experimental: false,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "soprano" => Meta {
-            label: "Soprano",
-            experimental: false,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "supertonic" => Meta {
-            label: "Supertonic",
-            experimental: false,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
         "sesame" => Meta {
             label: "Sesame",
-            experimental: true,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "zonos" => Meta {
-            label: "Zonos",
             experimental: true,
             downloadable: true,
             needs_bundle: false,
@@ -209,48 +119,13 @@ fn meta_for(id: &str) -> Meta {
             default_voice: "",
         },
         "pocket-tts" => Meta {
-            label: "Pocket-TTS",
+            label: "Pocket TTS",
             experimental: false,
             downloadable: true,
             needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "parlertts" => Meta {
-            label: "Parler-TTS",
-            experimental: true,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "miotts" => Meta {
-            label: "MioTTS",
-            experimental: true,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "miratts" => Meta {
-            label: "MiraTTS",
-            experimental: true,
-            downloadable: true,
-            needs_bundle: false,
-            models: &[],
-            default_model: "",
-            default_voice: "",
-        },
-        "melotts" => Meta {
-            label: "MeloTTS",
-            experimental: true,
-            downloadable: false,
-            needs_bundle: true,
-            models: &[],
-            default_model: "",
+            models: &skill_constants::POCKET_TTS_LANGUAGES,
+            default_model: skill_constants::POCKET_TTS_LANGUAGES[0],
+            // The language's own.
             default_voice: "",
         },
         "voxtral-tts" | "voxtral" => Meta {
@@ -274,19 +149,48 @@ fn meta_for(id: &str) -> Meta {
     }
 }
 
+/// Engines there were, running ONNX imports (or, Zonos, bringing the importer
+/// along). Who had one selected speaks with the default now.
+const REMOVED: &[&str] = &[
+    "kitten",
+    "kittentts",
+    "chatterbox",
+    "supertonic",
+    "piper",
+    "luxtts",
+    "styletts",
+    "styletts2",
+    "kokoro",
+    "f5tts",
+    "f5-tts",
+    "f5_tts",
+    "moss-nano",
+    "moss_nano",
+    "soprano",
+    "parler",
+    "parlertts",
+    "miotts",
+    "miratts",
+    "melotts",
+    "zonos",
+];
+
+/// Whether `engine` is one this app no longer has.
+pub fn is_removed_engine(engine: &str) -> bool {
+    REMOVED.contains(&engine.trim().to_ascii_lowercase().as_str())
+}
+
 /// Normalize legacy / alias engine ids to the canonical catalog id.
 pub fn normalize_engine_id(engine: &str) -> String {
+    if is_removed_engine(engine) {
+        return skill_constants::TTS_ENGINE_DEFAULT.into();
+    }
     match engine.trim().to_ascii_lowercase().as_str() {
         "qwen3_tts" => "qwen3-tts".into(),
         "kyutai" => "kyutai-tts".into(),
         "inflect_nano" => "inflect-nano".into(),
-        "moss_nano" => "moss-nano".into(),
-        "f5_tts" | "f5-tts" => "f5tts".into(),
         "voxtral" => "voxtral-tts".into(),
         "pocket" => "pocket-tts".into(),
-        "parler" => "parlertts".into(),
-        "styletts" | "kokoro" => "styletts2".into(),
-        "kittentts" => "kitten".into(),
         other => other.to_string(),
     }
 }
@@ -298,11 +202,12 @@ pub fn is_known_engine(engine: &str) -> bool {
 }
 
 fn engine_available(id: &str) -> bool {
-    // Pluggable RLX engines need `tts-engines`; kitten/neutts have their own cfgs.
-    match id {
-        "kitten" => cfg!(tts_kitten_active),
-        "neutts" => cfg!(feature = "tts-neutts"),
-        _ => cfg!(tts_engines_active),
+    // Pluggable RLX engines need `tts-engines`; neutts has its own cfg.
+    let (neutts, engines) = (cfg!(feature = "tts-neutts"), cfg!(tts_engines_active));
+    if id == "neutts" {
+        neutts
+    } else {
+        engines
     }
 }
 
@@ -340,7 +245,7 @@ pub fn list_engines() -> Vec<TtsEngineInfo> {
     }
     #[cfg(not(tts_engines_active))]
     {
-        ["kitten", "neutts"].into_iter().map(to_info).collect()
+        ["neutts"].into_iter().map(to_info).collect()
     }
 }
 
@@ -356,16 +261,20 @@ mod tests {
     #[test]
     fn normalize_aliases() {
         assert_eq!(normalize_engine_id("kyutai"), "kyutai-tts");
-        assert_eq!(normalize_engine_id("kittentts"), "kitten");
-        assert_eq!(normalize_engine_id("f5-tts"), "f5tts");
+        assert_eq!(normalize_engine_id("kitten"), "pocket-tts");
+        assert_eq!(normalize_engine_id("kittentts"), "pocket-tts");
+        assert_eq!(normalize_engine_id("F5-TTS"), "pocket-tts");
+        assert_eq!(normalize_engine_id("kokoro"), "pocket-tts");
+        assert_eq!(normalize_engine_id("zonos"), "pocket-tts");
         assert_eq!(normalize_engine_id("voxtral"), "voxtral-tts");
     }
 
     #[test]
     fn catalog_has_core_engines() {
         let ids: Vec<_> = list_engines().into_iter().map(|e| e.id).collect();
-        assert!(ids.contains(&"kitten".to_string()) || !cfg!(tts_kitten_active));
+        assert!(ids.contains(&skill_constants::TTS_ENGINE_DEFAULT.to_string()) || !cfg!(tts_engines_active));
         for e in list_engines() {
+            assert!(!is_removed_engine(&e.id), "{} was removed", e.id);
             assert!(!e.id.is_empty());
             assert!(!e.label.is_empty());
         }

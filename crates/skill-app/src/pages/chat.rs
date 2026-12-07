@@ -1,0 +1,1498 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Chat ("Ask") with the local LLM: the conversations kept, one open, its
+//! messages (answers in Markdown, the model's thinking set apart), the reply
+//! streamed token by token from the daemon, Stop, Regenerate and Edit &
+//! resend (as the web page did: the conversation shortened, the question
+//! sent again), the archive, and starting the LLM server when it is off.
+//! Per conversation: the system prompt (personas), the live EEG block put
+//! into it, the thinking depth and the sampling parameters (see
+//! [`chat_settings`](super::chat_settings)). Prompt templates fill the box;
+//! voice input types into it (the daemon listens, `/v1/asr/*`); answers can
+//! be read aloud; images dropped on the window go with the next message.
+//!
+//! The reply streams from `POST /v1/llm/chat-completions` (server-sent
+//! events, read on a thread of its own; see [`Request::Stream`]) — the
+//! webview could not, and faked it by chopping a finished answer up.
+//! Messages are kept through `/v1/llm/chat/*`, as the web page keeps them.
+
+use serde_json::{Value, json};
+use threers::ui::binding::Binding;
+use threers::ui::components::ButtonKind;
+use threers::ui::environment::Token;
+use threers::ui::input::{Event, Input, Phase};
+use threers::ui::view::{
+    Edge, HorizontalAlignment, VerticalAlignment, View, button, hstack, inset_group, spacer, text, text_editor, vstack,
+};
+use threers::ui::{NodeId, Role, Semantics, Ui};
+
+use super::chat_settings::{self as cs, Param, Settings};
+use crate::daemon::{Fetch, Fetched, Request, StreamEvent, Streamed};
+use crate::i18n::{t, tf};
+use crate::pages::Action;
+use crate::shell::Shell;
+use crate::widgets::{
+    self, El, Tone, act, choices_el, confirm_el, dot_el, flow_el, markdown_el, muted_el, note_el, number_el, small_el,
+    toggle_el,
+};
+
+pub const STREAM_TAG: &str = "chat.stream";
+const T_SESSIONS: &str = "chat.sessions";
+const T_LOADED: &str = "chat.loaded";
+const T_NEW: &str = "chat.new";
+const T_ARCHIVED: &str = "chat.archived";
+const T_PARAMS: &str = "chat.params";
+const SESSIONS: &str = "/v1/llm/chat/sessions";
+const ARCHIVED: &str = "/v1/llm/chat/archived-sessions";
+
+/// Both lists read again (after an archive, a restore, a delete).
+fn lists() -> Vec<Fetch> {
+    vec![Fetch::get(SESSIONS, T_SESSIONS), Fetch::get(ARCHIVED, T_ARCHIVED)]
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Message {
+    pub role: String,
+    pub content: String,
+    pub thinking: String,
+    /// Still streaming.
+    pub pending: bool,
+    /// Where generation is (`prefill`, `tool`, …) while pending.
+    pub phase: Option<String>,
+    pub error: bool,
+    /// Images sent with it: (file name, data URL — megabytes: shared).
+    pub images: Vec<(String, std::sync::Arc<str>)>,
+}
+
+/// The panel open over the conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Panel {
+    #[default]
+    None,
+    Settings,
+    Templates,
+}
+
+/// Voice input, as the daemon says how it goes.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Voice {
+    #[default]
+    Off,
+    Starting,
+    Listening,
+    Error(String),
+}
+
+#[derive(Debug, Default)]
+pub struct State {
+    pub sessions: Option<Vec<Value>>,
+    pub session: Option<i64>,
+    pub messages: Vec<Message>,
+    /// What is being typed (bound to the input).
+    pub draft: String,
+    pub generating: bool,
+    /// Messages to save once the conversation has an id: (role, content, thinking).
+    unsaved: Vec<(String, String, Option<String>)>,
+    /// A new conversation was asked for and its id has not come yet.
+    creating: bool,
+    /// Tokens the last reply used: (prompt, completion).
+    pub usage: Option<(u64, u64)>,
+    /// The archived conversations (`/v1/llm/chat/archived-sessions`).
+    pub archived: Option<Vec<Value>>,
+    /// The sidebar's Archive section is open.
+    pub show_archived: bool,
+    /// The conversation asking "delete this?" before it goes.
+    pub confirm_delete: Option<i64>,
+    /// The open conversation's settings (kept with it).
+    pub settings: Settings,
+    pub panel: Panel,
+    /// Read each answer aloud when it is done.
+    pub read_aloud: bool,
+    pub voice: Voice,
+    /// Images to go with the next message: (file name, data URL).
+    pub attachments: Vec<(String, std::sync::Arc<str>)>,
+    /// The live brain state (`latest-bands`), for the EEG block.
+    bands: Option<Value>,
+    /// A new conversation begun from elsewhere (a question drafted): the
+    /// last one, loaded as Ask opens, does not take its place.
+    pub keep_new: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Msg {
+    NewChat,
+    Open(i64),
+    /// Ask before deleting a conversation; Cancel takes it back.
+    AskDelete(i64),
+    CancelDelete,
+    Delete(i64),
+    Send,
+    Stop,
+    StartServer,
+    /// Put a conversation in the archive (out of the list, kept).
+    Archive(i64),
+    /// Bring one back from the archive.
+    Restore(i64),
+    /// Open or close the sidebar's Archive section.
+    ToggleArchived,
+    /// Ask the last question again: its answer replaced.
+    Regenerate,
+    /// The user message at this index back in the box, it and what follows
+    /// it taken away, to change and send again.
+    Edit(usize),
+    /// Open the panel (or close it, when it is the one open).
+    Panel(Panel),
+    /// A persona, by its index in the presets.
+    Preset(usize),
+    ToggleEeg,
+    /// A thinking depth, by its index.
+    Think(usize),
+    Param(Param, i64),
+    /// A template into the box: (category, template).
+    Template(usize, usize),
+    ToggleReadAloud,
+    /// Start (`true`) or stop voice input.
+    Voice(bool),
+    /// Drop an attachment, by its index.
+    Unattach(usize),
+}
+
+pub fn on_enter() -> Vec<Request> {
+    vec![
+        Request::Fetch(Fetch::get(SESSIONS, T_SESSIONS)),
+        Request::Fetch(Fetch::get(ARCHIVED, T_ARCHIVED)),
+        // The last conversation, as the web page opens on it.
+        Request::post("/v1/llm/chat/last-session", json!({})).tagged(T_LOADED),
+    ]
+}
+
+impl State {
+    fn save(&self, session: i64, role: &str, content: &str, thinking: Option<&str>) -> Request {
+        Request::post(
+            "/v1/llm/chat/save-message",
+            json!({ "sessionId": session, "role": role, "content": content, "thinking": thinking }),
+        )
+        .then(vec![Fetch::get(SESSIONS, T_SESSIONS)])
+    }
+
+    /// Saves `(role, content, thinking)` now, or once the conversation has an id.
+    fn keep(&mut self, role: &str, content: String, thinking: Option<String>) -> Vec<Request> {
+        match self.session {
+            Some(id) => vec![self.save(id, role, &content, thinking.as_deref())],
+            None => {
+                self.unsaved.push((role.into(), content, thinking));
+                if self.creating {
+                    return vec![];
+                }
+                self.creating = true;
+                vec![Request::post("/v1/llm/chat/new-session", json!({})).tagged(T_NEW)]
+            }
+        }
+    }
+
+    /// What goes to the model: the system prompt (with the live brain
+    /// state, when asked for and there is one), then the conversation so
+    /// far, a message's images with it as parts.
+    fn api_messages(&self) -> Vec<Value> {
+        let mut system: Vec<String> = vec![];
+        if !self.settings.system_prompt.trim().is_empty() {
+            system.push(self.settings.system_prompt.trim().to_string());
+        }
+        if self.settings.eeg
+            && let Some(block) = self.bands.as_ref().and_then(cs::eeg_block)
+        {
+            system.push(block);
+        }
+        let system = (!system.is_empty()).then(|| json!({ "role": "system", "content": system.join("\n\n") }));
+        let turns = self
+            .messages
+            .iter()
+            .filter(|m| !m.pending && !m.error && (!m.content.is_empty() || !m.images.is_empty()))
+            .map(|m| {
+                if m.images.is_empty() {
+                    return json!({ "role": m.role, "content": m.content });
+                }
+                let mut parts = vec![];
+                if !m.content.trim().is_empty() {
+                    parts.push(json!({ "type": "text", "text": m.content }));
+                }
+                parts.extend(
+                    m.images
+                        .iter()
+                        .map(|(_, url)| json!({ "type": "image_url", "image_url": { "url": &**url } })),
+                );
+                json!({ "role": m.role, "content": parts })
+            });
+        system.into_iter().chain(turns).collect()
+    }
+
+    /// The settings kept with the open conversation (none yet: kept when it
+    /// has an id).
+    fn save_settings(&self) -> Vec<Request> {
+        self.session
+            .map(|id| {
+                Request::post(
+                    "/v1/llm/chat/set-session-params",
+                    json!({ "id": id, "paramsJson": self.settings.to_json() }),
+                )
+            })
+            .into_iter()
+            .collect()
+    }
+
+    /// The live brain state as last polled.
+    pub fn observe(&mut self, bands: Option<&Value>) {
+        self.bands = bands.filter(|b| b.is_object()).cloned();
+    }
+
+    /// An image dropped on the window: it goes with the next message.
+    /// Returns whether it was taken (an image file this sends).
+    pub fn attach(&mut self, path: &std::path::Path) -> bool {
+        let Some(url) = cs::image_data_url(path) else {
+            return false;
+        };
+        let name = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        self.attachments.push((name, url.into()));
+        true
+    }
+
+    /// The daemon's voice input (`asr` events): how it goes, and each final
+    /// transcript typed into the box.
+    pub fn event(&mut self, e: &skill_daemon_common::EventEnvelope) {
+        if e.r#type != "asr" {
+            return;
+        }
+        let p = &e.payload;
+        match p["kind"].as_str().unwrap_or("") {
+            "listening" | "speech_start" | "speech_end" => self.voice = Voice::Listening,
+            "loading" | "download" => self.voice = Voice::Starting,
+            "stopped" => self.voice = Voice::Off,
+            "error" => self.voice = Voice::Error(p["message"].as_str().unwrap_or("").to_string()),
+            "transcript" if p["is_final"] == true => {
+                let text = p["text"].as_str().unwrap_or("").trim();
+                if !text.is_empty() {
+                    if !self.draft.trim().is_empty() {
+                        self.draft.push(' ');
+                    }
+                    self.draft.push_str(text);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn update(&mut self, msg: Msg) -> Vec<Request> {
+        match msg {
+            Msg::NewChat => {
+                if self.generating {
+                    return vec![];
+                }
+                self.session = None;
+                self.messages.clear();
+                self.usage = None;
+                self.settings = Settings::default();
+                vec![]
+            }
+            Msg::Open(id) => {
+                if self.generating {
+                    return vec![];
+                }
+                self.keep_new = false;
+                vec![
+                    Request::post("/v1/llm/chat/load-session", json!({ "id": id })).tagged(T_LOADED),
+                    Request::post("/v1/llm/chat/session-params", json!({ "id": id })).tagged(T_PARAMS),
+                ]
+            }
+            Msg::AskDelete(id) => {
+                self.confirm_delete = Some(id);
+                vec![]
+            }
+            Msg::CancelDelete => {
+                self.confirm_delete = None;
+                vec![]
+            }
+            Msg::Delete(id) => {
+                self.confirm_delete = None;
+                if self.session == Some(id) {
+                    self.session = None;
+                    self.messages.clear();
+                }
+                vec![Request::post("/v1/llm/chat/delete", json!({ "id": id })).then(lists())]
+            }
+            Msg::Archive(id) => {
+                if self.generating {
+                    return vec![];
+                }
+                if self.session == Some(id) {
+                    self.session = None;
+                    self.messages.clear();
+                    self.usage = None;
+                }
+                vec![Request::post("/v1/llm/chat/archive", json!({ "id": id })).then(lists())]
+            }
+            Msg::Restore(id) => vec![Request::post("/v1/llm/chat/unarchive", json!({ "id": id })).then(lists())],
+            Msg::ToggleArchived => {
+                self.show_archived = !self.show_archived;
+                vec![]
+            }
+            Msg::Regenerate => {
+                // As the web page does: back to before the last question,
+                // and it sent again.
+                let Some(i) = self.messages.iter().rposition(|m| m.role == "user") else {
+                    return vec![];
+                };
+                if self.generating {
+                    return vec![];
+                }
+                self.draft = self.messages[i].content.clone();
+                self.attachments = self.messages[i].images.clone();
+                self.messages.truncate(i);
+                self.update(Msg::Send)
+            }
+            Msg::Panel(p) => {
+                self.panel = if self.panel == p { Panel::None } else { p };
+                vec![]
+            }
+            Msg::Preset(i) => {
+                if let Some((_, prompt)) = cs::PRESETS.get(i) {
+                    self.settings.system_prompt = (*prompt).to_string();
+                }
+                self.save_settings()
+            }
+            Msg::ToggleEeg => {
+                self.settings.eeg = !self.settings.eeg;
+                self.save_settings()
+            }
+            Msg::Think(i) => {
+                self.settings.thinking = i.min(cs::THINKING.len() - 1);
+                self.save_settings()
+            }
+            Msg::Param(p, v) => {
+                self.settings.set(p, v);
+                self.save_settings()
+            }
+            Msg::Template(c, i) => {
+                if let Some(text) = cs::TEMPLATES.get(c).and_then(|(_, list)| list.get(i)) {
+                    self.draft = (*text).to_string();
+                    self.panel = Panel::None;
+                }
+                vec![]
+            }
+            Msg::ToggleReadAloud => {
+                self.read_aloud = !self.read_aloud;
+                vec![]
+            }
+            Msg::Voice(true) => {
+                self.voice = Voice::Starting;
+                // Only the transcript: this page decides what to do with it.
+                vec![Request::post(
+                    "/v1/asr/start",
+                    json!({ "routing": "transcribe_only", "trigger": "continuous" }),
+                )]
+            }
+            Msg::Voice(false) => {
+                self.voice = Voice::Off;
+                vec![Request::post("/v1/asr/stop", json!({}))]
+            }
+            Msg::Unattach(i) => {
+                if i < self.attachments.len() {
+                    self.attachments.remove(i);
+                }
+                vec![]
+            }
+            Msg::Edit(i) => {
+                if self.generating || self.messages.get(i).is_none_or(|m| m.role != "user") {
+                    return vec![];
+                }
+                self.draft = self.messages[i].content.clone();
+                self.attachments = self.messages[i].images.clone();
+                self.messages.truncate(i);
+                vec![]
+            }
+            Msg::Send => {
+                let text = self.draft.trim().to_string();
+                if (text.is_empty() && self.attachments.is_empty()) || self.generating {
+                    return vec![];
+                }
+                self.draft.clear();
+                self.panel = Panel::None;
+                self.messages.push(Message {
+                    role: "user".into(),
+                    content: text.clone(),
+                    images: std::mem::take(&mut self.attachments),
+                    ..Message::default()
+                });
+                let body = json!({
+                    "messages": self.api_messages(),
+                    "stream": true,
+                    "params": self.settings.params(),
+                });
+                self.messages.push(Message {
+                    role: "assistant".into(),
+                    pending: true,
+                    ..Message::default()
+                });
+                self.generating = true;
+                let mut out = self.keep("user", text, None);
+                out.extend(self.save_settings());
+                out.push(Request::Stream {
+                    path: "/v1/llm/chat-completions".into(),
+                    body,
+                    tag: STREAM_TAG,
+                });
+                out
+            }
+            Msg::Stop => vec![Request::post("/v1/llm/abort-stream", json!({}))],
+            Msg::StartServer => vec![Request::post("/v1/llm/server/start", json!({}))],
+        }
+    }
+
+    /// One event of the reply being streamed.
+    pub fn streamed(&mut self, s: &Streamed) -> Vec<Request> {
+        if s.tag != STREAM_TAG {
+            return vec![];
+        }
+        let Some(m) = self.messages.last_mut().filter(|m| m.pending) else {
+            return vec![];
+        };
+        match &s.event {
+            StreamEvent::Data(v) => {
+                if let Some(e) = v["error"]["message"].as_str().or(v["error"].as_str()) {
+                    m.content = tf("app.error", &[("e", e)]);
+                    m.error = true;
+                    return vec![];
+                }
+                let delta = &v["choices"][0]["delta"];
+                if let Some(c) = delta["content"].as_str() {
+                    m.content.push_str(c);
+                    m.phase = Some("generating".into());
+                }
+                if let Some(r) = delta["reasoning_content"].as_str() {
+                    m.thinking.push_str(r);
+                    m.phase = Some("thinking".into());
+                }
+                if let Some(p) = delta["phase"].as_str() {
+                    m.phase = Some(p.into());
+                }
+                if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
+                    self.usage = Some((
+                        u["prompt_tokens"].as_u64().unwrap_or(0),
+                        u["completion_tokens"].as_u64().unwrap_or(0),
+                    ));
+                }
+                vec![]
+            }
+            StreamEvent::Error(e) => {
+                m.pending = false;
+                m.error = true;
+                m.content = if m.content.is_empty() {
+                    tf("app.error", &[("e", e)])
+                } else {
+                    format!("{}\n\n{}", m.content, tf("app.error", &[("e", e)]))
+                };
+                self.generating = false;
+                vec![]
+            }
+            StreamEvent::Done => {
+                m.pending = false;
+                m.phase = None;
+                self.generating = false;
+                if m.error || (m.content.trim().is_empty() && m.thinking.is_empty()) {
+                    return vec![];
+                }
+                let (content, thinking) = (m.content.clone(), Some(m.thinking.clone()).filter(|t| !t.is_empty()));
+                let mut out = vec![];
+                if self.read_aloud && !content.trim().is_empty() {
+                    out.push(Request::post(
+                        "/v1/tts/speak",
+                        json!({ "text": cs::speakable(&content) }),
+                    ));
+                }
+                out.extend(self.keep("assistant", content, thinking));
+                out
+            }
+        }
+    }
+
+    pub fn receive(&mut self, fetched: &[Fetched]) -> Vec<Request> {
+        let mut out = vec![];
+        for f in fetched {
+            match f {
+                Fetched::Json { tag: T_SESSIONS, value } => self.sessions = value.as_array().cloned(),
+                Fetched::Json { tag: T_ARCHIVED, value } => self.archived = value.as_array().cloned(),
+                // The opened conversation's settings; one without, the defaults.
+                Fetched::Called {
+                    tag: T_PARAMS,
+                    response,
+                } => self.settings = Settings::from_json(response["value"].as_str().unwrap_or("")),
+                // (a question drafted from elsewhere keeps its new conversation)
+                Fetched::Called { tag: T_LOADED, .. } if self.keep_new && self.session.is_none() => {
+                    self.keep_new = false;
+                }
+                Fetched::Called {
+                    tag: T_LOADED,
+                    response,
+                } if !self.generating => {
+                    let id = response["session_id"].as_i64().filter(|id| *id > 0);
+                    self.session = id;
+                    self.usage = None;
+                    self.messages = response["messages"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|m| Message {
+                            role: m["role"].as_str().unwrap_or("assistant").into(),
+                            content: m["content"].as_str().unwrap_or("").into(),
+                            thinking: m["thinking"].as_str().unwrap_or("").into(),
+                            ..Message::default()
+                        })
+                        .collect();
+                }
+                Fetched::Called { tag: T_NEW, response } => {
+                    self.creating = false;
+                    if let Some(id) = response["id"].as_i64() {
+                        self.session = Some(id);
+                        for (role, content, thinking) in std::mem::take(&mut self.unsaved) {
+                            out.push(self.save(id, &role, &content, thinking.as_deref()));
+                        }
+                        out.extend(self.save_settings());
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Model {
+    pub sessions: Option<Vec<(i64, String)>>,
+    /// The archived conversations, when the Archive section is open; how
+    /// many there are.
+    pub archived: Option<Vec<(i64, String)>>,
+    pub archived_count: usize,
+    /// The conversation asking "delete this?".
+    pub confirm_delete: Option<i64>,
+    /// There is something in the box (or an image) to send.
+    pub can_send: bool,
+    pub session: Option<i64>,
+    pub messages: Vec<Message>,
+    pub generating: bool,
+    /// The LLM server: its state and model.
+    pub server: Option<(String, String, Option<String>)>,
+    pub usage: Option<(u64, u64)>,
+    pub settings: Settings,
+    pub panel: Panel,
+    pub read_aloud: bool,
+    pub voice: Voice,
+    /// The names of the images to go with the next message.
+    pub attachments: Vec<String>,
+    /// There is a live brain state to put into the prompt.
+    pub has_eeg: bool,
+}
+
+/// A conversation list as (id, name): its title, else how it starts.
+fn named(list: &[Value]) -> Vec<(i64, String)> {
+    list.iter()
+        .map(|x| {
+            let title = x["title"].as_str().filter(|t| !t.trim().is_empty());
+            let preview = x["preview"].as_str().unwrap_or("");
+            let name: String = title.unwrap_or(preview).chars().take(40).collect();
+            (
+                x["id"].as_i64().unwrap_or(0),
+                if name.is_empty() { "…".into() } else { name },
+            )
+        })
+        .collect()
+}
+
+pub fn model(s: &State, llm: Option<&Value>) -> Model {
+    Model {
+        sessions: s.sessions.as_deref().map(named),
+        archived: s.archived.as_deref().filter(|_| s.show_archived).map(named),
+        archived_count: s.archived.as_ref().map_or(0, Vec::len),
+        confirm_delete: s.confirm_delete,
+        can_send: !s.draft.trim().is_empty() || !s.attachments.is_empty(),
+        session: s.session,
+        messages: s.messages.clone(),
+        generating: s.generating,
+        server: llm.map(|v| {
+            (
+                v["status"].as_str().unwrap_or("").to_string(),
+                v["model_name"].as_str().unwrap_or("").to_string(),
+                v["start_error"].as_str().map(str::to_string),
+            )
+        }),
+        usage: s.usage,
+        settings: s.settings.clone(),
+        panel: s.panel,
+        read_aloud: s.read_aloud,
+        voice: s.voice.clone(),
+        attachments: s.attachments.iter().map(|(n, _)| n.clone()).collect(),
+        has_eeg: s.bands.is_some(),
+    }
+}
+
+fn msg(m: Msg) -> Action {
+    Action::Chat(m)
+}
+
+/// The input, kept across redraws (each token redraws the body); Enter
+/// sends, Shift+Enter starts a new line. Returns the box the body goes in.
+pub fn frame(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeId) -> NodeId {
+    use crate::widgets::color;
+    // As the web app's: the chats down the left; on the right the
+    // conversation scrolling, the composer kept at the bottom under it.
+    let page = ui.add_box(
+        parent,
+        threers::style! { display: flex; flex-direction: row; flex: 1; min-height: 0; },
+    );
+    let side = ui.add_box(
+        page,
+        threers::style! { display: flex; flex-direction: column; width: 230px; flex-shrink: 0; overflow: auto; padding: 0 12px 0 0; border: 0 1px 0 0; border-color: {color::BORDER()}; },
+    );
+    let right = ui.add_box(
+        page,
+        threers::style! { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 0 0 0 20px; gap: 10px; },
+    );
+    // In a narrow window the chats go over the conversation, a few at a time.
+    let narrow = widgets::narrower_than(560.0);
+    ui.when_style(page, narrow.clone(), "flex-direction: column");
+    ui.when_style(
+        side,
+        narrow.clone(),
+        "width: 100%; max-height: 112px; padding: 0 0 8px 0; border-width: 0 0 1px 0",
+    );
+    ui.when_style(right, narrow, "padding: 10px 0 0 0; min-height: 0");
+    let body = ui.add_box(
+        right,
+        threers::style! { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; gap: 16px; },
+    );
+    widgets::text(
+        ui,
+        right,
+        t("chat.hint.llmWarning"),
+        threers::style! { font-size: 12px; color: {color::WARN()}; text-align: center; white-space: normal; padding: 6px 12px; border-radius: 8px; border: 1px 1px 1px 1px; border-color: {[color::WARN()[0], color::WARN()[1], color::WARN()[2], 0.35]}; },
+    );
+    // The composer: the box, kept as the body redraws; Send or Stop in it,
+    // drawn with the body. In the field's own colour (the theme's
+    // separator), so field and box read as one.
+    let bar = ui.add_box(
+        right,
+        threers::style! { display: flex; flex-direction: row; align-items: flex-end; gap: 8px; padding: 8px; border-radius: 16px; border: 1px 1px 1px 1px; border-color: {color::ACCENT()}; background: {color::TRACK()}; },
+    );
+    let draft = Binding::new(|s: &Shell| s.chat.draft.clone(), |s: &mut Shell, v| s.chat.draft = v);
+    let composer = text_editor(t("chat.inputPlaceholder"), draft, 2).after_build(|ui, input, _, node| {
+        // The box round it is outlined already: no second ring in it.
+        if let Some(&field) = ui.children(node).first() {
+            ui.focus_style(field, "box-shadow: none");
+        }
+        input.on(node, Phase::Capture, |s: &mut Shell, _, e, cx| {
+            let Event::Key { key, modifiers } = e else { return };
+            if key == "Enter" && !modifiers.shift {
+                s.chat_msg(Msg::Send);
+            } else if key == "Escape" && s.chat.generating {
+                // Escape stops an answer that is coming.
+                s.chat_msg(Msg::Stop);
+            } else {
+                return;
+            }
+            cx.stop_propagation();
+            cx.prevent_default();
+        });
+    });
+    let mut field = View::new(
+        ui,
+        bar,
+        "flex-grow: 1; min-width: 0; display: flex; flex-direction: column",
+    );
+    field.update_with(ui, input, shell, vec![composer]);
+    ui.add_box(bar, threers::style! { display: flex; flex-direction: row; gap: 8px; });
+    body
+}
+
+/// The chats' column, beside the conversation (see [`frame`]).
+fn side_of(ui: &Ui, body: NodeId) -> Option<NodeId> {
+    let right = ui.parent(body)?;
+    let page = ui.parent(right)?;
+    ui.children(page).first().copied()
+}
+
+/// The message box's field.
+pub fn composer(ui: &Ui, body: NodeId) -> Option<NodeId> {
+    fn field(ui: &Ui, n: NodeId) -> Option<NodeId> {
+        if ui.semantics(n).is_some_and(|s| s.role == Role::TextArea) {
+            return Some(n);
+        }
+        ui.children(n).iter().find_map(|&c| field(ui, c))
+    }
+    let right = ui.parent(body)?;
+    field(ui, *ui.children(right).get(2)?)
+}
+
+/// "Delete this conversation?" under it, when asked.
+fn delete_confirm(id: i64, m: &Model) -> Option<El> {
+    (m.confirm_delete == Some(id)).then(|| {
+        confirm_el(
+            &t("app.chat.confirmDelete"),
+            &t("chat.sidebar.deletePermanent"),
+            msg(Msg::Delete(id)),
+            msg(Msg::CancelDelete),
+        )
+    })
+}
+
+/// The composer's buttons, beside the message box: Stop while an answer is
+/// coming, else Send (greyed out with nothing to send).
+fn send_buttons(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, body: NodeId, m: &Model) {
+    // The slot `frame` put last in the composer (after the body and the
+    // warning).
+    let Some(slot) = ui
+        .parent(body)
+        .and_then(|right| ui.children(right).get(2).copied())
+        .and_then(|bar| ui.children(bar).last().copied())
+    else {
+        return;
+    };
+    let b = if m.generating {
+        button(t("chat.btn.stop"), act(msg(Msg::Stop))).button_style(ButtonKind::Destructive)
+    } else {
+        // An arrow in a disc, lit once there is something to send.
+        let name = t("chat.btn.send");
+        threers::ui::view::icon(r#"<path d="M12 19V5M6 11l6-6 6 6"/>"#, 18.0, 2.4)
+            .css("padding: 7px; border-radius: 999px; flex-shrink: 0")
+            .help(name.clone())
+            .semantics(Semantics::new(Role::Button).label(name).disabled(!m.can_send))
+            .background(if m.can_send { Token::Accent } else { Token::Border })
+            .foreground(if m.can_send {
+                Token::OnAccent
+            } else {
+                Token::SecondaryText
+            })
+            .when(m.can_send, |e| {
+                e.css("cursor: pointer")
+                    .hover("opacity: 0.88")
+                    .on_click(|s: &mut Shell, _| s.perform(msg(Msg::Send)))
+            })
+    };
+    widgets::mount(ui, input, shell, slot, vec![b]);
+}
+
+fn phase_label(p: &str) -> String {
+    match p {
+        "prefill" => t("app.chat.reading"),
+        "tool" => t("app.chat.usingTool"),
+        "thinking" => t("chat.thinking"),
+        _ => "…".into(),
+    }
+}
+
+pub fn render(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeId, m: &Model) {
+    send_buttons(ui, input, shell, parent, m);
+    if let Some(side) = side_of(ui, parent) {
+        widgets::mount(ui, input, shell, side, vec![sidebar(m)]);
+    }
+    widgets::mount(ui, input, shell, parent, view(m));
+}
+
+/// The conversation (the chats' column is [`sidebar`]'s).
+pub fn view(m: &Model) -> Vec<El> {
+    vec![conversation(m)]
+}
+
+/// The conversations, the open one lit; the archive under them.
+fn sidebar(m: &Model) -> El {
+    // "Chats", and + for a new one, as the web app's head of the list.
+    let mut side = vec![
+        hstack(
+            widgets::Space::S,
+            [
+                text(t("chat.sidebar.chats"))
+                    .css("font-size: 12px; font-weight: 600")
+                    .foreground(Token::SecondaryText)
+                    .fill_width(),
+                // A drawn +: the font's sits low beside the heading.
+                threers::ui::view::icon(r#"<path d="M12 5v14M5 12h14"/>"#, 16.0, 2.0)
+                    .foreground(Token::SecondaryText)
+                    .padding(widgets::Space::XS)
+                    .corner_radius(6.0)
+                    .css("cursor: pointer")
+                    .hover("background: var(--hover)")
+                    .help(t("chat.sidebar.newConvo"))
+                    .semantics(Semantics::new(Role::Button).label(t("chat.sidebar.newConvo")))
+                    .when(!m.generating, |e| {
+                        e.on_click(|s: &mut Shell, _| s.perform(msg(Msg::NewChat)))
+                    }),
+            ],
+        )
+        .vertical_alignment(VerticalAlignment::Center)
+        .padding_edges(Edge::Bottom, widgets::Space::S)
+        .fill_width(),
+    ];
+    for (id, name) in m.sessions.iter().flatten() {
+        let on = m.session == Some(*id);
+        let open = msg(Msg::Open(*id));
+        let ask = msg(Msg::AskDelete(*id));
+        let archive = msg(Msg::Archive(*id));
+        side.push(
+            hstack(
+                widgets::Space::XS,
+                [
+                    // One line, cut short: × stays in the column.
+                    text(name.as_str())
+                        .css("font-size: 14px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis")
+                        .fill_width().css("align-self: auto"),
+                    threers::ui::view::menu(
+                        t("app.chat.more"),
+                        Some(widgets::MORE_ICON),
+                        vec![t("chat.sidebar.archive"), t("chat.sidebar.deletePermanent")],
+                        move |s: &mut Shell, i| s.perform(if i == 0 { archive.clone() } else { ask.clone() }),
+                    ),
+                ],
+            )
+            .vertical_alignment(VerticalAlignment::Center)
+            .padding_edges(Edge::Vertical, widgets::Space::S)
+            .padding_edges(Edge::Horizontal, widgets::Space::S)
+            .corner_radius(8.0)
+            .when(on, |e| e.css(widgets::CHOSEN))
+            .css("cursor: pointer; align-self: stretch")
+            .when(!on, |e| e.hover("background: var(--hover)"))
+            .semantics(Semantics::new(Role::Button).label(name.as_str()).selected(on))
+            .on_click(move |s: &mut Shell, _| s.perform(open.clone())),
+        );
+        side.extend(delete_confirm(*id, m));
+    }
+    // The archive: how many, opened on a click, each to restore or delete.
+    if m.archived_count > 0 {
+        side.push(
+            button(
+                format!("{} ({})", t("chat.sidebar.archiveSection"), m.archived_count),
+                act(msg(Msg::ToggleArchived)),
+            )
+            .button_style(ButtonKind::Plain),
+        );
+    }
+    for (id, name) in m.archived.iter().flatten() {
+        let mut item = vec![
+            small_el(name.as_str()),
+            hstack(
+                widgets::Space::XS,
+                [
+                    button(t("chat.sidebar.restore"), act(msg(Msg::Restore(*id)))).button_style(ButtonKind::Plain),
+                    button(t("chat.sidebar.deletePermanent"), act(msg(Msg::AskDelete(*id))))
+                        .button_style(ButtonKind::DestructivePlain),
+                ],
+            ),
+        ];
+        item.extend(delete_confirm(*id, m));
+        side.push(
+            vstack(widgets::Space::XXS, item)
+                .alignment(HorizontalAlignment::Leading)
+                .padding_edges(Edge::Vertical, widgets::Space::XS)
+                .padding_edges(Edge::Horizontal, widgets::Space::S),
+        );
+    }
+    vstack(widgets::Space::XS, side)
+        .alignment(HorizontalAlignment::Leading)
+        .css("width: 100%; flex-shrink: 0")
+}
+
+/// The open conversation: the server's state, the tools and their panels,
+/// the images to send, the messages.
+fn conversation(m: &Model) -> El {
+    let mut head = vec![];
+    let mut main = vec![];
+    // Not heard from yet: nothing, rather than "Loading…" up there.
+    if let Some((status, model, error)) = &m.server {
+        {
+            let (tone, said) = match status.as_str() {
+                "running" => (Tone::Good, t("chat.status.running")),
+                "loading" | "starting" => (Tone::Warn, t("chat.status.loading")),
+                "stopped" => (Tone::Idle, t("chat.status.stopped")),
+                other => (Tone::Idle, other.to_string()),
+            };
+            // Running is what the green dot says.
+            let name = if model.is_empty() {
+                said.clone()
+            } else if status == "running" {
+                model.clone()
+            } else {
+                format!("{model} — {said}")
+            };
+            head.push(dot_el(tone));
+            head.push(
+                text(name.as_str())
+                    .css(
+                        "font-size: 12px; min-width: 0; flex-shrink: 1000; overflow: hidden; white-space: nowrap; text-overflow: ellipsis",
+                    )
+                    .foreground(Token::SecondaryText)
+                    .help(if model.is_empty() { said } else { format!("{model} — {said}") }),
+            );
+            if !matches!(status.as_str(), "running" | "loading" | "starting") {
+                head.push(
+                    button(t("chat.btn.startServer"), act(msg(Msg::StartServer))).button_style(ButtonKind::Primary),
+                );
+            }
+            if let Some(e) = error {
+                main.push(note_el(e.as_str(), Token::Destructive));
+            }
+        }
+    }
+    head.push(spacer());
+    if let Some((p, c)) = m.usage {
+        head.push(
+            text(tf(
+                "app.chat.tokens",
+                &[("prompt", &p.to_string()), ("completion", &c.to_string())],
+            ))
+            .css("font-size: 11px; flex-shrink: 0; white-space: nowrap")
+            .foreground(Token::SecondaryText),
+        );
+    }
+    if let Some(id) = m.session.filter(|_| !m.generating) {
+        head.push(button(t("chat.sidebar.archive"), act(msg(Msg::Archive(id)))).button_style(ButtonKind::Plain));
+    }
+    // One slim bar, as the web app's: what it can do, the server, Archive;
+    // the hint about images under it, till the chat has begun.
+    let (buttons, hint) = tools(m);
+    let mut bar = vec![buttons];
+    bar.extend(head);
+    let mut els = vec![
+        hstack(widgets::Space::S, bar)
+            .vertical_alignment(VerticalAlignment::Center)
+            .css("flex-wrap: wrap")
+            .fill_width(),
+    ];
+    if m.messages.is_empty() {
+        els.push(hint);
+    }
+    els.extend(main);
+    match m.panel {
+        Panel::Settings => els.push(settings_panel(m)),
+        Panel::Templates => els.push(templates_panel()),
+        Panel::None => {}
+    }
+    if m.messages.is_empty() {
+        let stopped = m.server.as_ref().is_some_and(|(status, ..)| status == "stopped");
+        els.push(muted_el(t(if stopped {
+            "chat.empty.stopped"
+        } else {
+            "chat.empty.ready"
+        })));
+    }
+    // The images to go with the next message, each to take away.
+    if !m.attachments.is_empty() {
+        els.push(flow_el(m.attachments.iter().enumerate().flat_map(|(i, name)| {
+            [
+                small_el(format!("🖼 {name}")),
+                button("×", act(msg(Msg::Unattach(i)))).button_style(ButtonKind::DestructivePlain),
+            ]
+        })));
+    }
+    // Regenerate goes under the last answer once it is done.
+    let last_answer = m
+        .messages
+        .iter()
+        .rposition(|x| x.role == "assistant")
+        .filter(|_| !m.generating && m.messages.iter().any(|x| x.role == "user"));
+    for (i, message) in m.messages.iter().enumerate() {
+        let user = message.role == "user";
+        let mut bubble = vec![];
+        if !message.thinking.trim().is_empty() {
+            bubble.push(
+                text(message.thinking.trim())
+                    .css("font-size: 12px; font-style: italic")
+                    .foreground(Token::SecondaryText)
+                    .wraps(),
+            );
+        }
+        if message.error {
+            bubble.push(text(message.content.as_str()).foreground(Token::Destructive).wraps());
+        } else if user {
+            bubble.push(text(message.content.as_str()).wraps());
+            bubble.extend(message.images.iter().map(|(name, _)| small_el(format!("🖼 {name}"))));
+        } else if !message.content.is_empty() {
+            bubble.push(markdown_el(&message.content));
+        }
+        if message.pending {
+            bubble.push(small_el(phase_label(message.phase.as_deref().unwrap_or("prefill"))));
+        }
+        // Under the bubble, not in it: readable beside the accent too.
+        let quiet = |label: String, m: Msg| button(label, act(msg(m))).button_style(ButtonKind::Plain);
+        let mut actions = vec![];
+        if !m.generating {
+            // A question never answered (the app closed, the server was
+            // down) can be asked again as it is, too.
+            if last_answer == Some(i) || (user && i + 1 == m.messages.len()) {
+                actions.push(quiet(t("chat.btn.regenerate"), Msg::Regenerate));
+            }
+            if user {
+                actions.push(quiet(t("chat.btn.editResend"), Msg::Edit(i)));
+            }
+        }
+        // As the web app's: the question a bubble in the accent at the
+        // right, the answer a bubble beside its "AI" mark at the left.
+        let bubble = vstack(widgets::Space::S, bubble)
+            .alignment(HorizontalAlignment::Leading)
+            .padding_edges(Edge::Vertical, widgets::Space::M)
+            .padding_edges(Edge::Horizontal, widgets::Space::L)
+            .corner_radius(18.0)
+            .css("max-width: 78%; min-width: 0")
+            .reads_as_written()
+            .background(if user { Token::Accent } else { Token::Surface })
+            .when(user, |e| e.foreground(Token::OnAccent));
+        let row = if user {
+            hstack(widgets::Space::S, [spacer(), bubble])
+        } else {
+            hstack(widgets::Space::S, [threers::ui::view::avatar("AI", 28.0), bubble])
+        };
+        els.push(
+            row.vertical_alignment(VerticalAlignment::Top)
+                .fill_width()
+                .key(format!("message{i}")),
+        );
+        if !actions.is_empty() {
+            els.push(if user {
+                actions.insert(0, spacer());
+                hstack(0.0, actions).css("flex-wrap: wrap").fill_width()
+            } else {
+                // Under the answer's bubble, past its mark.
+                hstack(0.0, actions).css("padding-left: 36px")
+            });
+        }
+    }
+    vstack(widgets::Space::M, els)
+        .alignment(HorizontalAlignment::Leading)
+        .fill_width()
+}
+
+/// The row of what the conversation can do: its settings, the templates,
+/// voice input, reading answers aloud; and a hint that images can be
+/// dropped on the window.
+fn tools(m: &Model) -> (El, El) {
+    // Icons, named under the pointer; raised while on.
+    let tool =
+        |icon: &str, label: String, on: bool, m: Msg| threers::ui::view::toolbar_button(icon, label, on, act(msg(m)));
+    let listening = matches!(m.voice, Voice::Listening | Voice::Starting);
+    let mut row = vec![
+        tool(
+            r#"<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>"#,
+            t("chat.btn.params"),
+            m.panel == Panel::Settings,
+            Msg::Panel(Panel::Settings),
+        ),
+        tool(
+            r#"<path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/>"#,
+            t("chat.prompts.btn"),
+            m.panel == Panel::Templates,
+            Msg::Panel(Panel::Templates),
+        ),
+        tool(
+            r#"<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>"#,
+            t(if listening {
+                "chat.voice.stop"
+            } else {
+                "chat.voice.start"
+            }),
+            listening,
+            Msg::Voice(!listening),
+        ),
+        tool(
+            r#"<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>"#,
+            t("app.chat.readAloud"),
+            m.read_aloud,
+            Msg::ToggleReadAloud,
+        ),
+    ];
+    match &m.voice {
+        Voice::Starting => row.push(small_el(t("chat.voice.statusLoading"))),
+        Voice::Listening => row.push(note_el(t("chat.voice.statusListening"), Token::Success)),
+        Voice::Error(e) => row.push(note_el(e.as_str(), Token::Destructive)),
+        Voice::Off => {}
+    }
+    // The model's name gives way first, then these wrap.
+    let row = hstack(widgets::Space::XS, row)
+        .vertical_alignment(VerticalAlignment::Center)
+        .css("flex-shrink: 0");
+    (row, small_el(t("app.chat.dropImage")))
+}
+
+/// The conversation's settings: the system prompt and its personas, the
+/// EEG block, the thinking depth, the sampling parameters.
+fn settings_panel(m: &Model) -> El {
+    let mut head = vec![
+        text(t("chat.systemPrompt")).bold().fill_width(),
+        small_el(tf(
+            "chat.systemPrompt.chars",
+            &[("n", &m.settings.system_prompt.chars().count().to_string())],
+        )),
+    ];
+    if m.settings.system_prompt.trim() != cs::DEFAULT_PROMPT {
+        head.push(button(t("chat.systemPrompt.reset"), act(msg(Msg::Preset(0)))).button_style(ButtonKind::Plain));
+    }
+    let prompt = Binding::new(
+        |s: &Shell| s.chat.settings.system_prompt.clone(),
+        |s: &mut Shell, v| s.chat.settings.system_prompt = v,
+    );
+    let eeg_state = if !m.has_eeg {
+        "chat.eeg.noSignal"
+    } else if m.settings.eeg {
+        "chat.eeg.on"
+    } else {
+        "chat.eeg.off"
+    };
+    let key = cs::THINKING[m.settings.thinking.min(cs::THINKING.len() - 1)].0;
+    inset_group(
+        "",
+        [
+            hstack(widgets::Space::S, head).fill_width(),
+            text_editor(t("chat.systemPrompt"), prompt, 3),
+            small_el(t("chat.systemPrompt.presets")),
+            choices_el(
+                cs::PRESETS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (k, _))| (t(&format!("chat.systemPrompt.preset.{k}")), msg(Msg::Preset(i))))
+                    .collect(),
+                cs::PRESETS
+                    .iter()
+                    .position(|(_, p)| p.trim() == m.settings.system_prompt.trim()),
+            ),
+            toggle_el(
+                &t("chat.eeg.contextLabel"),
+                &t(eeg_state),
+                m.settings.eeg,
+                msg(Msg::ToggleEeg),
+            ),
+            text(t("chat.thinkDepth")).bold(),
+            choices_el(
+                cs::THINKING
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (k, _))| (t(&format!("chat.think.{k}")), msg(Msg::Think(i))))
+                    .collect(),
+                Some(m.settings.thinking),
+            ),
+            small_el(t(&format!("chat.think.{key}Desc"))),
+            flow_el(Param::ALL.map(|p| {
+                let v = m.settings.get(p);
+                vstack(
+                    widgets::Space::XS,
+                    [
+                        small_el(t(p.key())),
+                        number_el(v, &p.shown(v), p.range(), move |v| msg(Msg::Param(p, v))),
+                    ],
+                )
+                .alignment(HorizontalAlignment::Leading)
+            }))
+            .css("gap: 16px"),
+        ],
+    )
+}
+
+/// The prompt templates by category: one clicked fills the box.
+fn templates_panel() -> El {
+    let mut c = vec![
+        text(t("chat.prompts.title")).bold(),
+        small_el(t("chat.prompts.subtitle")),
+    ];
+    for (ci, (cat, list)) in cs::TEMPLATES.iter().enumerate() {
+        c.push(
+            text(t(&format!("chat.prompts.cat.{cat}")))
+                .css("font-size: 11px")
+                .bold()
+                .foreground(Token::SecondaryText)
+                .padding_edges(Edge::Top, widgets::Space::S),
+        );
+        c.extend(list.iter().enumerate().map(|(i, line)| {
+            let fill = msg(Msg::Template(ci, i));
+            text(*line)
+                .css("font-size: 12px; padding: 5px 8px; border-radius: 6px; cursor: pointer")
+                .wraps()
+                .hover("background: var(--hover)")
+                .semantics(Semantics::new(Role::Button).label(*line))
+                .on_click(move |s: &mut Shell, _| s.perform(fill.clone()))
+        }));
+    }
+    c.push(small_el(t("chat.prompts.hint")));
+    inset_group("", c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chunk(delta: Value) -> Streamed {
+        Streamed {
+            tag: STREAM_TAG,
+            event: StreamEvent::Data(json!({ "choices": [{ "delta": delta }] })),
+        }
+    }
+
+    fn turn(role: &str, content: &str) -> Message {
+        Message {
+            role: role.into(),
+            content: content.into(),
+            ..Message::default()
+        }
+    }
+
+    /// Regenerate asks the last question again with its answer gone; Edit
+    /// puts a question back in the box with it and what followed it gone.
+    #[test]
+    fn regenerate_and_edit_shorten_the_conversation() {
+        let mut s = State {
+            messages: vec![
+                turn("user", "a"),
+                turn("assistant", "A"),
+                turn("user", "b"),
+                turn("assistant", "B"),
+            ],
+            ..State::default()
+        };
+        let sent = s.update(Msg::Regenerate);
+        assert!(
+            sent.iter()
+                .any(|r| matches!(r, Request::Stream { body, .. } if body["messages"].as_array().unwrap().len() == 4))
+        );
+        assert_eq!(
+            s.messages.iter().filter(|m| m.content == "b").count(),
+            1,
+            "asked once more, not twice"
+        );
+        assert!(s.messages.last().unwrap().pending && s.generating);
+        assert!(
+            s.update(Msg::Edit(0)).is_empty() && s.messages.len() == 4,
+            "not while answering"
+        );
+
+        s.generating = false;
+        s.messages.pop();
+        assert!(s.update(Msg::Edit(2)).is_empty());
+        assert_eq!(s.draft, "b");
+        assert_eq!(s.messages, [turn("user", "a"), turn("assistant", "A")]);
+        assert!(
+            s.update(Msg::Edit(1)).is_empty() && s.messages.len() == 2,
+            "only a question is edited"
+        );
+    }
+
+    /// Deleting asks first: Cancel keeps it, the second click deletes.
+    #[test]
+    fn a_conversation_is_deleted_only_when_confirmed() {
+        let mut s = State {
+            session: Some(3),
+            ..State::default()
+        };
+        assert!(s.update(Msg::AskDelete(3)).is_empty(), "nothing sent yet");
+        assert_eq!(model(&s, None).confirm_delete, Some(3));
+        s.update(Msg::CancelDelete);
+        assert_eq!(s.confirm_delete, None);
+        s.update(Msg::AskDelete(3));
+        let sent = s.update(Msg::Delete(3));
+        assert!(matches!(&sent[..], [Request::Call { path, .. }] if path == "/v1/llm/chat/delete"));
+        assert_eq!((s.confirm_delete, s.session), (None, None));
+    }
+
+    /// What is sent: the system prompt with the live EEG block, the
+    /// sampling parameters, an attached image as a part of the question.
+    #[test]
+    fn a_question_goes_with_its_settings_eeg_and_images() {
+        let mut s = State {
+            draft: "How am I?".into(),
+            ..State::default()
+        };
+        s.observe(Some(&json!({ "channels": [{ "rel_alpha": 0.3 }], "mood": 50.0 })));
+        s.attachments
+            .push(("a.png".into(), "data:image/png;base64,AA==".into()));
+        s.update(Msg::Param(Param::Temperature, 70));
+        let sent = s.update(Msg::Send);
+        let body = sent
+            .iter()
+            .find_map(|r| match r {
+                Request::Stream { body, .. } => Some(body.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let system = body["messages"][0]["content"].as_str().unwrap();
+        assert!(
+            system.starts_with(cs::DEFAULT_PROMPT) && system.contains("Live EEG Brain State"),
+            "{system}"
+        );
+        assert_eq!(body["params"]["temperature"], 0.7);
+        let question = &body["messages"][1]["content"];
+        assert_eq!(question[0]["text"], "How am I?");
+        assert_eq!(question[1]["image_url"]["url"], "data:image/png;base64,AA==");
+        assert!(s.attachments.is_empty(), "sent with it");
+
+        // Without EEG context, no block.
+        s.generating = false;
+        s.update(Msg::ToggleEeg);
+        s.draft = "again".into();
+        let sent = s.update(Msg::Send);
+        assert!(sent.iter().any(|r| matches!(r, Request::Stream { body, .. } if !body["messages"][0]["content"].as_str().unwrap().contains("EEG"))));
+    }
+
+    /// Voice input types its final transcripts into the box; an answer is
+    /// read aloud when asked; a template fills the box; a conversation's
+    /// kept settings come back when it opens.
+    #[test]
+    fn voice_reading_aloud_templates_and_kept_settings() {
+        let mut s = State::default();
+        let asr = |payload: Value| skill_daemon_common::EventEnvelope {
+            r#type: "asr".into(),
+            ts_unix_ms: 0,
+            correlation_id: None,
+            payload,
+        };
+        assert!(
+            matches!(&s.update(Msg::Voice(true))[..], [Request::Call { path, body, .. }] if path == "/v1/asr/start" && body["routing"] == "transcribe_only")
+        );
+        s.event(&asr(json!({ "kind": "listening" })));
+        assert_eq!(s.voice, Voice::Listening);
+        s.event(&asr(
+            json!({ "kind": "transcript", "text": "hello", "is_final": false }),
+        ));
+        s.event(&asr(
+            json!({ "kind": "transcript", "text": "hello there", "is_final": true }),
+        ));
+        assert_eq!(s.draft, "hello there");
+
+        s.update(Msg::Template(2, 0));
+        assert_eq!(s.draft, cs::TEMPLATES[2].1[0]);
+
+        s.read_aloud = true;
+        s.messages = vec![turn("user", "q")];
+        s.messages.push(Message {
+            role: "assistant".into(),
+            content: "**Rest** now".into(),
+            pending: true,
+            ..Message::default()
+        });
+        s.generating = true;
+        let sent = s.streamed(&Streamed {
+            tag: STREAM_TAG,
+            event: StreamEvent::Done,
+        });
+        assert!(sent.iter().any(
+            |r| matches!(r, Request::Call { path, body, .. } if path == "/v1/tts/speak" && body["text"] == "Rest now")
+        ));
+
+        let kept = Settings {
+            eeg: false,
+            thinking: 3,
+            ..Settings::default()
+        };
+        s.receive(&[Fetched::Called {
+            tag: T_PARAMS,
+            response: json!({ "value": kept.to_json() }),
+        }]);
+        assert_eq!(s.settings, kept);
+    }
+
+    /// Archiving the open conversation closes it; both lists are read again.
+    #[test]
+    fn archive_and_restore_read_both_lists_again() {
+        let mut s = State {
+            session: Some(7),
+            messages: vec![turn("user", "a")],
+            ..State::default()
+        };
+        let sent = s.update(Msg::Archive(7));
+        assert!(
+            matches!(&sent[..], [Request::Call { path, body, then, .. }] if path == "/v1/llm/chat/archive" && body["id"] == 7 && then.len() == 2)
+        );
+        assert!(s.session.is_none() && s.messages.is_empty());
+        let sent = s.update(Msg::Restore(7));
+        assert!(matches!(&sent[..], [Request::Call { path, .. }] if path == "/v1/llm/chat/unarchive"));
+        s.receive(&[Fetched::Json {
+            tag: T_ARCHIVED,
+            value: json!([{ "id": 3, "title": "Old" }]),
+        }]);
+        assert!(model(&s, None).archived.is_none(), "closed until opened");
+        s.update(Msg::ToggleArchived);
+        let m = model(&s, None);
+        assert_eq!((m.archived, m.archived_count), (Some(vec![(3, "Old".to_string())]), 1));
+    }
+
+    #[test]
+    fn a_reply_streams_in_and_both_turns_are_kept() {
+        let mut s = State {
+            draft: "  hello \n".into(),
+            ..State::default()
+        };
+        let sent = s.update(Msg::Send);
+        assert_eq!(s.draft, "", "the input clears");
+        // No conversation yet: one is made, then the stream starts.
+        assert!(matches!(&sent[0], Request::Call { path, .. } if path == "/v1/llm/chat/new-session"));
+        let Request::Stream { body, .. } = &sent[1] else {
+            panic!("{sent:?}")
+        };
+        // The system prompt first (the default persona), then the question.
+        assert_eq!(
+            body["messages"],
+            json!([{ "role": "system", "content": cs::DEFAULT_PROMPT }, { "role": "user", "content": "hello" }])
+        );
+        assert_eq!(body["stream"], true);
+        assert!(s.update(Msg::Send).is_empty(), "one reply at a time");
+
+        s.streamed(&chunk(json!({ "reasoning_content": "hmm" })));
+        s.streamed(&chunk(json!({ "content": "Hi" })));
+        s.streamed(&chunk(json!({ "content": " there" })));
+        let saved = s.receive(&[Fetched::Called {
+            tag: T_NEW,
+            response: json!({ "id": 7 }),
+        }]);
+        // The question kept, and the conversation's settings with it.
+        assert!(
+            matches!(&saved[..], [Request::Call { body, .. }, Request::Call { path, .. }]
+            if body["sessionId"] == 7 && body["content"] == "hello" && path == "/v1/llm/chat/set-session-params")
+        );
+        let done = s.streamed(&Streamed {
+            tag: STREAM_TAG,
+            event: StreamEvent::Done,
+        });
+        let reply = s.messages.last().unwrap();
+        assert_eq!(
+            (reply.content.as_str(), reply.thinking.as_str(), reply.pending),
+            ("Hi there", "hmm", false)
+        );
+        assert!(!s.generating);
+        assert!(
+            matches!(&done[..], [Request::Call { body, .. }] if body["role"] == "assistant" && body["thinking"] == "hmm")
+        );
+    }
+
+    #[test]
+    fn the_daemons_error_ends_the_reply_unsaved() {
+        let mut s = State {
+            draft: "x".into(),
+            session: Some(1),
+            ..State::default()
+        };
+        s.update(Msg::Send);
+        s.streamed(&Streamed {
+            tag: STREAM_TAG,
+            event: StreamEvent::Data(json!({ "error": { "message": "no model" } })),
+        });
+        let done = s.streamed(&Streamed {
+            tag: STREAM_TAG,
+            event: StreamEvent::Done,
+        });
+        assert!(s.messages.last().unwrap().error);
+        assert!(done.is_empty(), "an error is not saved as the answer");
+        // The next question does not send the error back to the model.
+        s.draft = "again".into();
+        let sent = s.update(Msg::Send);
+        let Some(Request::Stream { body, .. }) = sent.iter().find(|r| matches!(r, Request::Stream { .. })) else {
+            panic!()
+        };
+        assert_eq!(
+            body["messages"].as_array().unwrap().len(),
+            3,
+            "the system prompt and both questions: {body}"
+        );
+    }
+}

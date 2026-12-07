@@ -53,6 +53,28 @@ pub(crate) async fn set_iroh_logs(
     Json(serde_json::json!({"ok": true}))
 }
 
+/// The subsystems' own logging switches, as `log` says.
+pub(crate) fn apply_log_config(log: &skill_settings::LogConfig) {
+    skill_tts::set_logging(log.tts);
+    skill_llm::log::set_log_enabled(log.llm || log.chat_store);
+    skill_tools::log::set_log_enabled(log.tools);
+}
+
+pub(crate) async fn get_log_config(State(state): State<AppState>) -> Json<skill_settings::LogConfig> {
+    Json(load_user_settings(&state).log)
+}
+
+pub(crate) async fn set_log_config(
+    State(state): State<AppState>,
+    crate::routes::settings_handlers::ConfigBody(log): crate::routes::settings_handlers::ConfigBody<
+        skill_settings::LogConfig,
+    >,
+) -> Json<serde_json::Value> {
+    apply_log_config(&log);
+    patch_settings(&state, move |s| s.log = log).await;
+    Json(serde_json::json!({"ok": true}))
+}
+
 // --- TTS / Sleep / WS ---
 
 crate::settings_struct!(
@@ -82,10 +104,14 @@ pub(crate) async fn get_tts_engine(State(state): State<AppState>) -> Json<serde_
         if normalized != s.tts_engine {
             let engine = normalized.clone();
             patch_settings(&state, move |settings| {
+                if skill_tts::is_removed_tts_engine(&settings.tts_engine) {
+                    settings.tts_model.clear();
+                    settings.tts_voice.clear();
+                }
                 settings.tts_engine = engine;
             })
             .await;
-            s.tts_engine = normalized;
+            s = load_user_settings(&state);
         }
         if !skill_tts::is_known_tts_engine(&s.tts_engine) {
             s.tts_engine = skill_settings::default_tts_engine();
@@ -121,8 +147,12 @@ pub(crate) async fn set_tts_engine(
             "error": format!("unknown TTS engine '{engine}'"),
         }));
     }
-    let model = req.model.trim().to_string();
-    let voice = req.voice.trim().to_string();
+    let (mut model, mut voice) = (req.model.trim().to_string(), req.voice.trim().to_string());
+    // A removed engine's mean nothing to the one in its place.
+    if skill_tts::is_removed_tts_engine(&req.engine) {
+        model.clear();
+        voice.clear();
+    }
     // Refuse greying-out engines that need a local bundle with no auto-download.
     if let Some(info) = skill_tts::list_tts_engines().into_iter().find(|e| e.id == engine) {
         if !info.available {
@@ -197,6 +227,18 @@ pub(crate) async fn set_ws_config(
 // --- Location / Token ---
 
 crate::settings_get_value!(get_location_enabled => location_enabled);
+crate::settings_get_value!(get_location_ip_lookup => location_ip_lookup);
+
+/// Allow IP-based location, which sends the IP address to `ipwho.is`.
+pub(crate) async fn set_location_ip_lookup(
+    State(state): State<AppState>,
+    Json(req): Json<BoolValueRequest>,
+) -> Json<serde_json::Value> {
+    let value = req.value;
+    skill_location::set_ip_lookup_allowed(value);
+    patch_settings(&state, move |s| s.location_ip_lookup = value).await;
+    Json(serde_json::json!({ "ok": true, "value": value }))
+}
 
 pub(crate) async fn set_location_enabled(
     State(state): State<AppState>,
@@ -321,7 +363,9 @@ pub(crate) async fn get_umap_config(State(state): State<AppState>) -> Json<skill
 
 pub(crate) async fn set_umap_config(
     State(state): State<AppState>,
-    Json(config): Json<skill_settings::UmapUserConfig>,
+    crate::routes::settings_handlers::ConfigBody(config): crate::routes::settings_handlers::ConfigBody<
+        skill_settings::UmapUserConfig,
+    >,
 ) -> Json<serde_json::Value> {
     let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
     let old = skill_settings::load_umap_config(&skill_dir);
@@ -428,33 +472,43 @@ pub(crate) async fn get_dnd_active() -> Json<serde_json::Value> {
 
 pub(crate) async fn get_dnd_status(State(state): State<AppState>) -> Json<serde_json::Value> {
     let cfg = load_user_settings(&state).do_not_disturb;
-    let os_active = skill_data::dnd::query_os_active();
-    let dnd_active = os_active.unwrap_or(false);
-    Json(serde_json::json!({
+    // (the OS is asked through files, or a command)
+    let (os_active, readable) = tokio::task::spawn_blocking(|| {
+        (
+            skill_data::dnd::query_os_active(),
+            skill_data::dnd::has_focus_db_access(),
+        )
+    })
+    .await
+    .unwrap_or((None, true));
+    let mut out = serde_json::json!({
         "enabled": cfg.enabled,
-        "avg_score": 0.0,
-        "threshold": cfg.focus_threshold as f64,
-        "sample_count": 0,
+        "threshold": f64::from(cfg.focus_threshold),
         "window_size": (cfg.duration_secs as usize * 4).max(8),
         "duration_secs": cfg.duration_secs,
-        "dnd_active": dnd_active,
+        "dnd_active": os_active.unwrap_or(false),
         "os_active": os_active,
-        "last_error": serde_json::Value::Null,
         "exit_duration_secs": cfg.exit_duration_secs,
-        "below_ticks": 0,
         "exit_window_size": (cfg.exit_duration_secs as usize * 4).max(4),
-        "exit_secs_remaining": 0.0,
         "focus_lookback_secs": cfg.focus_lookback_secs,
-        "exit_held_by_lookback": false,
-        "focus_db_available": skill_data::dnd::has_focus_db_access(),
-    }))
+        "focus_db_available": readable,
+    });
+    if let (Some(o), serde_json::Value::Object(live)) = (out.as_object_mut(), crate::dnd::status(&state)) {
+        o.extend(live);
+    }
+    Json(out)
 }
 
 pub(crate) async fn test_dnd(Json(req): Json<DndTestRequest>) -> Json<serde_json::Value> {
     if req.enabled {
         return Json(serde_json::json!({"ok": false, "value": false}));
     }
-    let ok = skill_data::dnd::set_dnd(false, "", false);
+    let ok = tokio::task::spawn_blocking(|| crate::dnd::set_os(false, "", false))
+        .await
+        .unwrap_or(false);
+    if ok {
+        crate::dnd::turned_off();
+    }
     Json(serde_json::json!({"ok": ok, "value": ok}))
 }
 
@@ -477,6 +531,9 @@ pub(crate) async fn open_full_disk_access() -> Json<serde_json::Value> {
 // --- UI appearance ---
 
 crate::settings_string!(get_accent_color, set_accent_color => accent_color);
+crate::settings_bool!(get_high_contrast, set_high_contrast => high_contrast);
+crate::settings_bool!(get_glass, set_glass => glass);
+crate::settings_bool!(get_discard_unworn, set_discard_unworn => discard_unworn);
 
 crate::settings_get_value!(get_daily_goal => daily_goal_min);
 
@@ -493,6 +550,55 @@ pub(crate) async fn set_daily_goal(
 }
 
 crate::settings_string!(get_goal_notified_date, set_goal_notified_date => goal_notified_date);
+
+// The last version whose "What's new" the user dismissed (shared with the
+// the Tauri builds, which wrote the same field).
+crate::settings_string!(get_whats_new_seen, set_whats_new_seen => last_seen_whats_new_version);
+// The colour theme ("dark" | "light" | "system") and UI language: kept in the
+// shared settings file, which the Tauri builds wrote themselves.
+crate::settings_string!(get_theme, set_theme => theme);
+crate::settings_string!(get_language, set_language => language);
+// The native app's text size, in percent.
+crate::settings_u64!(get_ui_scale, set_ui_scale => ui_scale_pct);
+
+/// `GET /v1/ui/onboarding`: where first-run setup stands, as the old app
+/// shell answered it (`completedVersion`, `currentVersion`, `isReturning`:
+/// set up before, but the wizard has steps since).
+pub(crate) async fn get_onboarding(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let completed = load_user_settings(&state).onboarding_completed_version;
+    let current = skill_constants::CURRENT_ONBOARDING_VERSION;
+    Json(serde_json::json!({
+        "completedVersion": completed,
+        "currentVersion": current,
+        "isReturning": completed > 0 && completed < current,
+        "needed": completed < current,
+    }))
+}
+
+/// `POST /v1/ui/onboarding/complete`: first-run setup is done; the community
+/// skills are fetched straight away so a fresh install has them.
+pub(crate) async fn complete_onboarding(State(state): State<AppState>) -> Json<serde_json::Value> {
+    modify_settings_blocking(&state, |s| {
+        s.onboarding_complete = true;
+        s.onboarding_completed_version = skill_constants::CURRENT_ONBOARDING_VERSION;
+    })
+    .await;
+    let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let events = state.clone();
+    tokio::spawn(async move {
+        let outcome = tokio::task::spawn_blocking(move || skill_skills::sync::sync_skills(&skill_dir, 0, None)).await;
+        match outcome {
+            Ok(skill_skills::sync::SyncOutcome::Updated { elapsed_ms, .. }) => {
+                tracing::info!(elapsed_ms, "[onboarding] community skills downloaded");
+                events.broadcast("skills-updated", serde_json::json!({}));
+            }
+            Ok(skill_skills::sync::SyncOutcome::Fresh { .. }) => {}
+            Ok(skill_skills::sync::SyncOutcome::Failed(e)) => tracing::warn!("[onboarding] skills download: {e}"),
+            Err(e) => tracing::warn!("[onboarding] skills sync task: {e}"),
+        }
+    });
+    Json(serde_json::json!({ "ok": true }))
+}
 
 crate::settings_bool!(get_main_window_auto_fit, set_main_window_auto_fit => main_window_auto_fit);
 
@@ -596,6 +702,114 @@ pub(crate) async fn set_disabled_skills(
 
 #[cfg(test)]
 mod tests {
+
+    /// Theme and language round-trip; onboarding says it is needed on a
+    /// fresh install. (Completing it is not tried: it downloads skills.)
+    #[tokio::test]
+    async fn theme_language_and_onboarding_status() {
+        use tower::ServiceExt;
+        let td = tempfile::TempDir::new().unwrap();
+        let app =
+            crate::routes::settings::router().with_state(AppState::new_for_tests("t".into(), td.path().to_path_buf()));
+        let call = |method: &str, uri: &str, body: Option<serde_json::Value>| {
+            axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+                .unwrap()
+        };
+        let json = |r: axum::response::Response| async move {
+            serde_json::from_slice::<serde_json::Value>(&axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap())
+                .unwrap()
+        };
+        app.clone()
+            .oneshot(call("POST", "/ui/theme", Some(serde_json::json!({ "value": "light" }))))
+            .await
+            .unwrap();
+        app.clone()
+            .oneshot(call("POST", "/ui/language", Some(serde_json::json!({ "value": "de" }))))
+            .await
+            .unwrap();
+        assert_eq!(
+            json(app.clone().oneshot(call("GET", "/ui/theme", None)).await.unwrap()).await["value"],
+            "light"
+        );
+        assert_eq!(
+            json(app.clone().oneshot(call("GET", "/ui/language", None)).await.unwrap()).await["value"],
+            "de"
+        );
+        assert_eq!(
+            json(
+                app.clone()
+                    .oneshot(call("GET", "/ui/high-contrast", None))
+                    .await
+                    .unwrap()
+            )
+            .await["value"],
+            false,
+            "off until chosen"
+        );
+        app.clone()
+            .oneshot(call(
+                "POST",
+                "/ui/high-contrast",
+                Some(serde_json::json!({ "value": true })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            json(
+                app.clone()
+                    .oneshot(call("GET", "/ui/high-contrast", None))
+                    .await
+                    .unwrap()
+            )
+            .await["value"],
+            true
+        );
+        let o = json(app.oneshot(call("GET", "/ui/onboarding", None)).await.unwrap()).await;
+        assert_eq!(o["needed"], true, "{o}");
+        assert_eq!(o["currentVersion"], skill_constants::CURRENT_ONBOARDING_VERSION);
+    }
+
+    /// Shortcuts through the router: read, change one (the rest stay),
+    /// refuse an unknown name.
+    #[tokio::test]
+    async fn shortcuts_are_read_and_patched() {
+        use tower::ServiceExt;
+        let td = tempfile::TempDir::new().unwrap();
+        let state = AppState::new_for_tests("t".into(), td.path().to_path_buf());
+        let app = crate::routes::settings::router().with_state(state);
+        let req = |method: &str, body: Option<serde_json::Value>| {
+            axum::http::Request::builder()
+                .method(method)
+                .uri("/settings/shortcuts")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+                .unwrap()
+        };
+        let r = app.clone().oneshot(req("GET", None)).await.unwrap();
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
+        let before: skill_daemon_common::Shortcuts = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(before.label, "CmdOrCtrl+Shift+L");
+
+        let r = app
+            .clone()
+            .oneshot(req("POST", Some(serde_json::json!({ "chat": " Alt+Space " }))))
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
+        let after: skill_daemon_common::Shortcuts = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(after.chat, "Alt+Space");
+        assert_eq!(after.label, before.label);
+
+        let r = app
+            .oneshot(req("POST", Some(serde_json::json!({ "chatt": "X" }))))
+            .await
+            .unwrap();
+        assert!(r.status().is_client_error(), "{}", r.status());
+    }
     use super::*;
     use axum::extract::State;
     use tempfile::TempDir;
@@ -712,4 +926,49 @@ mod tests {
         // Should return a minutes value
         assert!(res.get("value").is_some() || res.get("minutes").is_some());
     }
+}
+
+/// Each shortcut's name on the wire and its field in the settings file.
+macro_rules! shortcut_fields {
+    ($m:ident) => {
+        $m!(label => label_shortcut, search => search_shortcut, settings => settings_shortcut,
+            calibration => calibration_shortcut, help => help_shortcut, history => history_shortcut,
+            api => api_shortcut, theme => theme_shortcut, focus_timer => focus_timer_shortcut,
+            chat => chat_shortcut, compare => compare_shortcut)
+    };
+}
+
+fn shortcuts_of(s: &skill_settings::UserSettings) -> skill_daemon_common::Shortcuts {
+    macro_rules! read {
+        ($($wire:ident => $field:ident),*) => {
+            skill_daemon_common::Shortcuts { $($wire: s.$field.clone()),* }
+        };
+    }
+    shortcut_fields!(read)
+}
+
+/// `GET /v1/settings/shortcuts`: the global keyboard shortcuts.
+pub(crate) async fn get_shortcuts(State(state): State<AppState>) -> Json<skill_daemon_common::Shortcuts> {
+    Json(shortcuts_of(&load_user_settings(&state)))
+}
+
+/// `POST /v1/settings/shortcuts`: changes the named shortcuts, answers all of
+/// them. Clients register the shortcuts themselves, so the change takes
+/// effect in each as it re-reads them.
+pub(crate) async fn set_shortcuts(
+    State(state): State<AppState>,
+    Json(patch): Json<skill_daemon_common::ShortcutsPatch>,
+) -> Json<skill_daemon_common::Shortcuts> {
+    let s = modify_settings_blocking(&state, move |s| {
+        macro_rules! write {
+            ($($wire:ident => $field:ident),*) => {
+                $(if let Some(v) = patch.$wire { s.$field = v.trim().to_string(); })*
+            };
+        }
+        shortcut_fields!(write);
+        shortcuts_of(s)
+    })
+    .await;
+    state.broadcast("shortcuts-changed", serde_json::to_value(&s).unwrap_or_default());
+    Json(s)
 }

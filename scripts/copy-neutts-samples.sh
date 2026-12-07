@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Copies NeuTTS preset voice reference files (.npy, .txt) from the neutts-rs
-# workspace crate into src-tauri/resources/neutts-samples/ so they are
-# bundled with the Tauri app at build time.
+# workspace crate into app/resources/neutts-samples/ so they are
+# bundled with the app at packaging time.
 #
-# Run once before `tauri dev` or `tauri build`, or add to the "predev" /
+# Run once before packaging, or add to the "predev" /
 # "prebuild" npm lifecycle hooks:
 #   "predev": "bash scripts/copy-neutts-samples.sh"
 #
 # Source: ../../neutts-rs/samples/   (relative to this script's directory)
-# Dest:   src-tauri/resources/neutts-samples/
+# Dest:   app/resources/neutts-samples/
 
 set -euo pipefail
 
@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 SRC="$REPO_ROOT/neutts-rs/samples"
-DST="$SCRIPT_DIR/../src-tauri/resources/neutts-samples"
+DST="$SCRIPT_DIR/../app/resources/neutts-samples"
 
 if [ ! -d "$SRC" ]; then
   echo "ERROR: NeuTTS samples directory not found: $SRC" >&2

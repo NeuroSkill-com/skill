@@ -2,14 +2,18 @@
 name = "skill-vision"
 version = "0.1.0"
 edition = "2021"
-description = "Apple Vision framework OCR via compiled ObjC FFI"
+description = "Apple Vision framework OCR (objc2)"
 license = "GPL-3.0-only"
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
 
-[build-dependencies]
-cc = "1"
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSString"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace", "CGDataProvider", "CGImage"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "objc2-core-graphics", "VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes"] }
 
 [lints]
 workspace = true

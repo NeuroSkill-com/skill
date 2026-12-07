@@ -13,7 +13,7 @@ When motion is detected between consecutive captures (scrolling, animation), the
 | Module | Description |
 |---|---|
 | `config` | `ScreenshotConfig` — interval, image size, quality, embed backend, OCR engine, GPU toggle, GIF settings, and model selection with sensible defaults |
-| `context` | `ScreenshotContext` trait — abstraction for active-window info and session state so the worker is decoupled from Tauri |
+| `context` | `ScreenshotContext` trait — abstraction for active-window info and session state so the worker is decoupled from the app |
 | `platform` | Platform-specific window capture: macOS (CGWindowListCreateImage), Linux (xcap), Windows (xcap). Motion detection and burst capture utilities. |
 | `capture` | Core worker loop (`run_screenshot_worker`), embedding/OCR model loading, HNSW search, and re-embed/rebuild utilities |
 | `gif_encode` | Animated GIF encoding from burst-captured frames, representative frame extraction for vision embedding |

@@ -129,7 +129,7 @@ Click "New Profile" to open the full editor: name the profile, add/remove/reorde
 <details>
 <summary>Text-to-Speech Engine</summary>
 
-Choose between KittenTTS (lightweight, local) and NeuTTS (neural, higher quality) backends. Browse the voice picker grid, select preset voices or configure a custom voice with a reference WAV file, and test-speak any text. The engine status indicator shows whether the model is loaded, loading, or idle.
+Choose a voice engine (Pocket TTS by default). Browse the voice picker grid, select preset voices or configure a custom voice with a reference WAV file, and test-speak any text. The engine status indicator shows whether the model is loaded, loading, or idle.
 
 ![Voice settings](screenshots/gifs/settings-voice-light.gif)
 

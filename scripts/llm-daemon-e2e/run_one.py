@@ -14,8 +14,35 @@ TOOLS   = (sys.argv[5] == "tools") if len(sys.argv) > 5 else False
 ENV     = json.loads(sys.argv[6]) if len(sys.argv) > 6 else {}
 
 TURNS      = int(os.environ.get("TURNS", 8))
+# For the multi-turn quality check: UN members and observers, and the other
+# names a model reaches for ("Holland").
+COUNTRIES = """Afghanistan Albania Algeria Andorra Angola Antigua Argentina Armenia
+Australia Austria Azerbaijan Bahamas Bahrain Bangladesh Barbados Belarus Belgium
+Belize Benin Bhutan Bolivia Bosnia Botswana Brazil Brunei Bulgaria Burkina Burma
+Burundi Cambodia Cameroon Canada Cape_Verde Chad Chile China Colombia Comoros Congo
+Costa_Rica Croatia Cuba Cyprus Czechia Czech_Republic Denmark Djibouti Dominica
+Dominican_Republic Ecuador Egypt El_Salvador England Equatorial_Guinea Eritrea Estonia
+Eswatini Ethiopia Fiji Finland France Gabon Gambia Georgia Germany Ghana Greece
+Grenada Guatemala Guinea Guyana Haiti Holland Holy_See Honduras Hungary Iceland
+India Indonesia Iran Iraq Ireland Israel Italy Ivory_Coast Jamaica Japan Jordan
+Kazakhstan Kenya Kiribati Korea Kosovo Kuwait Kyrgyzstan Laos Latvia Lebanon Lesotho
+Liberia Libya Liechtenstein Lithuania Luxembourg Madagascar Malawi Malaysia Maldives
+Mali Malta Marshall_Islands Mauritania Mauritius Mexico Micronesia Moldova Monaco
+Mongolia Montenegro Morocco Mozambique Myanmar Namibia Nauru Nepal Netherlands
+New_Zealand Nicaragua Niger Nigeria North_Macedonia Norway Oman Pakistan Palau
+Palestine Panama Papua_New_Guinea Paraguay Peru Philippines Poland Portugal Qatar
+Romania Russia Rwanda Saint_Lucia Samoa San_Marino Saudi_Arabia Scotland Senegal
+Serbia Seychelles Sierra_Leone Singapore Slovakia Slovenia Solomon_Islands Somalia
+South_Africa South_Sudan Spain Sri_Lanka Sudan Suriname Sweden Switzerland Syria
+Taiwan Tajikistan Tanzania Thailand Timor-Leste Togo Tonga Trinidad Tunisia Turkey
+Turkmenistan Tuvalu Uganda Ukraine United_Arab_Emirates United_Kingdom United_States
+Uruguay Uzbekistan Vanuatu Vatican Venezuela Vietnam Wales Yemen Zambia Zimbabwe""".replace("_", " ").split()
 LONG_CAP   = int(os.environ.get("LONG_CAP", 384))
 SOAK_SECS  = int(os.environ.get("SOAK_SECS", 120))
+# The model is loaded before this; a one-line question answered in more than
+# this is a stall, not a slow machine (a skill ranking that loaded, and on a
+# fresh profile downloaded, the embedder inline took 211-262 s and passed).
+FIRST_REPLY_MAX = float(os.environ.get("FIRST_REPLY_MAX", 30))
 
 r = Report()
 print(f"\n################ {LABEL}  ({GGUF.split('/')[-1]}, {PROFILE}, tools={'on' if TOOLS else 'off'}) ################", flush=True)
@@ -38,6 +65,8 @@ try:
     r.check("single turn: no error", not a["error"], str(a["error"] or ""))
     r.check("single turn: NON-EMPTY content", bool((a["content"] or "").strip()),
             f"{len(a['content'] or '')} chars for {a['usage'].get('completion_tokens')} tokens")
+    r.check("single turn: answered in time", a["secs"] < FIRST_REPLY_MAX,
+            f"{a['secs']:.1f}s, limit {FIRST_REPLY_MAX:.0f}s (FIRST_REPLY_MAX)")
     r.check("single turn: answer mentions Paris", "paris" in (a["content"] or "").lower(),
             "quality signal, not a hard correctness bar")
     prompt_toks_nosys = a["usage"].get("prompt_tokens", 0)
@@ -54,6 +83,11 @@ try:
     r.check("stream: got [DONE]", s["done"])
     r.check("stream: more than one content delta", s["chunks"] > 1, f"{s['chunks']} chunks")
     r.check("stream: non-empty streamed text", bool(s["text"].strip()))
+    # The backend's own signal, which the daemon's unit test (a stand-in
+    # model) cannot see: text replies used to send nothing before the first
+    # token, so a long prompt looked exactly like a hung request.
+    r.check("stream: prefill named before the first token", s["first_phase"] == "prefill",
+            f"first phase before content: {s['first_phase']!r}")
     # The honest test of "is this really streaming": SOMETHING must reach the
     # client well before the response ends. With tools on, the first visible
     # content legitimately waits for a tool round-trip, so content-only timing
@@ -84,7 +118,7 @@ try:
     #      turn, with history accumulating. This is what context growth looks
     #      like in the product, and what broke at 256 tokens.
     d.mark("multiturn")
-    history, ok_turns, growth = [], 0, []
+    history, ok_turns, growth, answers = [], 0, [], []
     for i in range(TURNS):
         q = f"Turn {i+1}: name a country starting with the letter {chr(ord('A')+i)}. One short sentence."
         warm = d.chat(history + [{"role": "user", "content": q}],
@@ -97,10 +131,25 @@ try:
             r.check(f"turn {i+1}", False, f"error={t['error']} content={t['content']!r}"); break
         history += [{"role": "user", "content": q},
                     {"role": "assistant", "content": t["content"]}]
+        answers.append((chr(ord('A')+i), t["content"]))
         growth.append(t["usage"].get("prompt_tokens", 0)); ok_turns += 1
         r.note(f"turn {i+1}: prompt={growth[-1]} completion={t['usage'].get('completion_tokens')} "
                f"{t['secs']:.1f}s  {(t['content'] or '')[:70]!r}")
     r.check(f"all {TURNS} warm-pass + turn pairs succeeded", ok_turns == TURNS, f"{ok_turns}/{TURNS}")
+    # Answers, not just replies: with tools on, four different questions once
+    # got the same wrong web-search answer and every check above passed.
+    if len(answers) >= 2:
+        distinct = len({a.strip().lower() for _, a in answers})
+        r.check("multi-turn: each turn answered its own question", distinct == len(answers),
+                f"{distinct} different answers in {len(answers)} turns")
+        def names_one(letter, text):
+            low = text.lower()
+            return any(c[0] == letter and c.lower() in low for c in COUNTRIES)
+        right = [l for l, a in answers if names_one(l, a)]
+        # (one slip allowed: a 0.8B model may name a city now and then)
+        r.check("multi-turn: answers name a country with the asked letter",
+                len(right) >= len(answers) - 1,
+                f"{len(right)}/{len(answers)}; wrong: {[l for l, _ in answers if l not in right]}")
     if growth:
         # Only meaningful with tools off. The tool injector sizes its system
         # prompt against `n_ctx` and TRIMS it as the conversation grows, so with

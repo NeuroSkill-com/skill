@@ -136,6 +136,9 @@ pub fn load_metrics_csv(csv_path: &Path) -> Option<CsvMetricsResult> {
         // older recordings → f() returns 0.0 silently.
         let echt_v = f(x + 46);
 
+        // As `skill_devices` scores them live: the mean over the channels, a
+        // channel with no such power neutral.
+        let n_chans = ch_bases.len().max(1) as f64;
         let mut sr = 0.0f64;
         let mut se2 = 0.0f64;
         for &ch_base in &ch_bases {
@@ -144,15 +147,11 @@ pub fn load_metrics_csv(csv_path: &Path) -> Option<CsvMetricsResult> {
             let t = f(ch_base + 6 + 1);
             let d1 = a + t;
             let d2 = b + t;
-            if d1 > 1e-6 {
-                se2 += b / d1;
-            }
-            if d2 > 1e-6 {
-                sr += a / d2;
-            }
+            se2 += if d1 > 1e-6 { b / d1 } else { 0.5 };
+            sr += if d2 > 1e-6 { a / d2 } else { 0.5 };
         }
-        let relax_v = sigmoid100((sr / 4.0) as f32, 2.5, 1.0) as f64;
-        let engage_v = sigmoid100((se2 / 4.0) as f32, 2.0, 0.8) as f64;
+        let relax_v = sigmoid100((sr / n_chans) as f32, 2.5, 1.0) as f64;
+        let engage_v = sigmoid100((se2 / n_chans) as f32, 2.0, 0.8) as f64;
 
         let row = EpochRow {
             t: timestamp,
@@ -440,6 +439,9 @@ fn load_metrics_from_parquet(path: &Path) -> Option<CsvMetricsResult> {
             let gpu_t_v = f(x + 45);
             let echt_v = f(x + 46);
 
+            // As `skill_devices` scores them live: the mean over the channels, a
+            // channel with no such power neutral.
+            let n_chans = ch_bases.len().max(1) as f64;
             let mut sr = 0.0f64;
             let mut se2 = 0.0f64;
             for &ch_base in &ch_bases {
@@ -448,15 +450,11 @@ fn load_metrics_from_parquet(path: &Path) -> Option<CsvMetricsResult> {
                 let t = f(ch_base + 6 + 1);
                 let d1 = a + t;
                 let d2 = b + t;
-                if d1 > 1e-6 {
-                    se2 += b / d1;
-                }
-                if d2 > 1e-6 {
-                    sr += a / d2;
-                }
+                se2 += if d1 > 1e-6 { b / d1 } else { 0.5 };
+                sr += if d2 > 1e-6 { a / d2 } else { 0.5 };
             }
-            let relax_v = sigmoid100((sr / 4.0) as f32, 2.5, 1.0) as f64;
-            let engage_v = sigmoid100((se2 / 4.0) as f32, 2.0, 0.8) as f64;
+            let relax_v = sigmoid100((sr / n_chans) as f32, 2.5, 1.0) as f64;
+            let engage_v = sigmoid100((se2 / n_chans) as f32, 2.0, 0.8) as f64;
 
             let row = EpochRow {
                 t: timestamp,

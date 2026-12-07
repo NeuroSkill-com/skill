@@ -68,7 +68,7 @@ stays meaningful after config changes.
 HTTP access: `/v1/hooks/log`, `/v1/hooks/log-count` (see
 `crates/skill-daemon/src/routes/settings_hooks_activity.rs` and settings routes).
 
-### 4. UI (`src/lib/settings/HooksTab.svelte`)
+### 4. UI (`crates/skill-app/src/pages/settings/hooks.rs`)
 
 The settings UI provides:
 

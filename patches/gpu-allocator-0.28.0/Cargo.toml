@@ -164,8 +164,8 @@ features = ["MTLPixelFormat"]
 default-features = false
 
 # skill patch: pin to the 0.62 bucket. Upstream's wide `>=0.53, <=0.62` lets the
-# resolver attach gpu-allocator's `windows` to the 0.61 node that the Tauri stack
-# anchors, while wgpu-hal 30.0.0 hands it `windows 0.62` types — the mismatch
+# resolver attach gpu-allocator's `windows` to the 0.61 node that other crates
+# anchor (the Tauri stack did), while wgpu-hal 30.0.0 hands it `windows 0.62` types — the mismatch
 # breaks the D3D12 suballocator on Windows (`ResourceCategory: From<&D3D12_RESOURCE_DESC>`
 # / `Param<ID3D12Heap>` not satisfied). Forcing 0.62 keeps both on one `windows`.
 [target."cfg(windows)".dependencies.windows]

@@ -79,7 +79,7 @@ impl skill_screenshots::ScreenshotContext for DaemonScreenshotContext {
         // pipeline: `session_only` defaults to true, so the capture loop's
         // gate in `capture.rs` was permanently closed and the worker spun on
         // a 1 s no-op forever — never capturing, never embedding, never
-        // backfilling. The pre-migration Tauri context checked
+        // backfilling. The pre-migration app context checked
         // `session_start_utc.is_some()`; `session_handle` is the daemon's
         // equivalent live signal.
         //
@@ -128,7 +128,9 @@ pub(crate) async fn get_screenshot_config(State(state): State<AppState>) -> Json
 
 pub(crate) async fn set_screenshot_config(
     State(state): State<AppState>,
-    Json(config): Json<skill_settings::ScreenshotConfig>,
+    crate::routes::settings_handlers::ConfigBody(config): crate::routes::settings_handlers::ConfigBody<
+        skill_settings::ScreenshotConfig,
+    >,
 ) -> Json<skill_data::screenshot_store::ConfigChangeResult> {
     let old = load_user_settings(&state).screenshot;
     let old_backend = old.embed_backend.clone();

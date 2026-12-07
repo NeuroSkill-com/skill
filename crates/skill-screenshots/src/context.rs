@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 NeuroSkill.com
-//! Abstraction traits that decouple screenshot logic from tauri/AppState.
+//! Abstraction traits that decouple screenshot logic from the daemon's AppState.
 
 use crate::config::ScreenshotConfig;
 use serde_json::Value;
@@ -14,7 +14,7 @@ pub struct ActiveWindowInfo {
 
 /// Trait providing the runtime context the screenshot worker needs.
 ///
-/// In production this is implemented over `tauri::AppHandle` + `AppState`.
+/// In production the daemon implements it over its `AppState`.
 /// In tests or standalone usage it can be a mock.
 pub trait ScreenshotContext: Send + Sync + 'static {
     /// Read the current screenshot config.

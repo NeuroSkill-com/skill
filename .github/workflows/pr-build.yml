@@ -134,11 +134,11 @@ jobs:
           APPLE_ID:                   ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD:             ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID:              ${{ secrets.APPLE_TEAM_ID }}
-          TAURI_SIGNING_PRIVATE_KEY:  ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY:  ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: >-
           node scripts/ci.mjs verify-secrets
           APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY
-          APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID TAURI_SIGNING_PRIVATE_KEY
+          APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID SKILL_SIGNING_PRIVATE_KEY
 
       # ── Resolve what to check out ───────────────────────────────────────────
       #
@@ -206,7 +206,7 @@ jobs:
       - name: Cache Cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2.9.1
         with:
-          workspaces: ". -> src-tauri/target"
+          workspaces: ". -> target"
 
       # ── Node.js ─────────────────────────────────────────────────────────────
       - name: Setup Node.js
@@ -276,12 +276,11 @@ jobs:
           AUTH_KEY_ISSUER_ID: ${{ env.AUTH_KEY_ISSUER_ID }}
         run: node scripts/ci.mjs build-widgets
 
-      # ── Compile: frontend + Rust product (daemon + tty + app) ────────────────
+      # ── Compile: the app (daemon inside) + skill-tty ─────────────────────
       # Same recipe as release-mac.yml (scripts/compile-product.mjs).
-      - name: Compile (frontend + Rust)
+      - name: Compile (Rust)
         run: |
           set -euo pipefail
-          npm run build
           node scripts/compile-product.mjs \
             --target aarch64-apple-darwin \
             --release --locked
@@ -317,10 +316,10 @@ jobs:
       # Runs after DMG so the .app is already notarized and stapled.
       - name: Recreate updater artifact from signed .app
         env:
-          TAURI_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SKILL_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          BUNDLE_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle"
+          BUNDLE_DIR="target/aarch64-apple-darwin/release/bundle"
           APP_BUNDLE="$(find "$BUNDLE_DIR/macos" -name "*.app" -maxdepth 1 | head -1)"
 
           find "$BUNDLE_DIR/macos" \
@@ -330,7 +329,7 @@ jobs:
           tar -czf "$TAR_PATH" \
             -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
 
-          npx tauri signer sign -f "$TAR_PATH"
+          cargo run --locked -q -p skill-sign -- "$TAR_PATH"
 
       # ── Always delete the temporary keychain ─────────────────────────────────
       - name: Delete temporary keychain
@@ -341,7 +340,7 @@ jobs:
       - name: Collect artifact paths
         id: artifacts
         run: |
-          BUNDLE_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle"
+          BUNDLE_DIR="target/aarch64-apple-darwin/release/bundle"
 
           APP_TAR="$(find "$BUNDLE_DIR/macos" \
                        -name "*.app.tar.gz" ! -name "*.sig" \

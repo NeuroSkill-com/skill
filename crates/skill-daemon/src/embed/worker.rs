@@ -943,7 +943,7 @@ fn load_encoder(config: &ExgModelConfig, skill_dir: &Path) -> Option<Encoder> {
 #[allow(dead_code)]
 fn resolve_catalog_hf(family_id: &str) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
     let catalog: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../src-tauri/exg_catalog.json")).ok()?;
+        serde_json::from_str(include_str!("../../../../catalogs/exg_catalog.json")).ok()?;
     let fam = catalog.get("families")?.get(family_id)?;
     let repo = fam.get("repo")?.as_str()?;
     let wf = fam.get("weights_file")?.as_str()?;

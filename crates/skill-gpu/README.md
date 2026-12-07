@@ -41,4 +41,4 @@ graph / clamp context under memory or swap pressure, or on battery.
 - `sysinfo` — memory fallback
 - `libc` — macOS IOKit FFI
 
-Zero Tauri dependencies.
+No UI-framework dependencies.

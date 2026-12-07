@@ -123,20 +123,14 @@ winget install Git.Git
 ## Building
 
 ```powershell
-# Install JS dependencies
+# The scripts' JavaScript dependencies
 npm install
 
-# Build (frontend + Rust, targeting the host triple x86_64-pc-windows-msvc).
-# This also builds espeak-ng.lib automatically on first run.
-npm run tauri:build
+# The app (the daemon inside), release, for x86_64-pc-windows-msvc
+npm run build
 ```
 
-The build script (`scripts/tauri-build.js`) detects Windows automatically,
-runs `scripts\build-espeak-static.ps1` to produce
-`src-tauri\espeak-static\lib\espeak-ng.lib` (a no-op on subsequent runs), then
-invokes `npx tauri build` for the host triple.
-
-### Build standalone NSIS installer (recommended on Windows)
+### Build the installer
 
 ```powershell
 npm run dist:win
@@ -144,35 +138,18 @@ npm run dist:win
 
 What this does:
 
-1. Compiles the app with `--no-bundle` (avoids the Tauri Windows bundling crash
-  path on some CPUs)
-2. Runs `scripts\create-windows-nsis.ps1` to create a standalone NSIS installer
+1. Compiles the app (`scripts/compile-product.mjs`)
+2. Assembles its folder (`scripts/assemble-native.mjs`): `neuroskill.exe`
+   (the manifest Bluetooth needs is embedded at link time), `resources\`, and
+   on CI `openblas.dll` and the VC++ runtime beside it
+3. Packages that folder with `scripts\create-windows-nsis.ps1` into
+   `target\x86_64-pc-windows-msvc\release\bundle\nsis\NeuroSkill_<ver>_x64-setup.exe`
 
-The script accepts either Rust output layout automatically:
-
-- `src-tauri\target\x86_64-pc-windows-msvc\release\skill.exe`
-- `src-tauri\target\release\skill.exe`
-
-Generated installer output:
-
-- `src-tauri\target\...\release\bundle\nsis\`
-
-### Validate daemon sidecar in Windows packaging
-
-Run packaging checks:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/test-daemon-packaging.ps1
-# or (build + verify)
-powershell -ExecutionPolicy Bypass -File scripts/test-daemon-packaging.ps1 -Build
-```
-
-What is validated:
-
-- `skill-daemon.exe` exists next to `skill.exe` in release output
-- NSIS installer script includes `File "skill-daemon.exe"`
-- NSIS uninstall removes `skill-daemon.exe`
-- If `7z` is installed, installer payload is inspected for `skill-daemon.exe`
+The installer goes to `Program Files\NeuroSkill`, replaces what builds before
+the native app left there (`skill.exe`, the `com.skill.daemon` service and
+`skill-daemon.exe`), and adds Start-menu and desktop shortcuts. Updates come
+as this installer, zipped and signed: the app downloads it, checks it, and
+runs it.
 
 ### Installer walkthrough (Windows)
 
@@ -202,125 +179,13 @@ After running `npm run dist:win`, open the generated installer and follow this f
 
 ![Windows Bluetooth settings (Windows 11)](<./screenshots/windows 11 - system settings - bluetooth.png>)
 
-### Building espeak-ng manually
-
-If you need to rebuild espeak-ng from scratch (e.g. after deleting
-`src-tauri\espeak-static\`), run from a **Developer PowerShell for VS**:
-
-```powershell
-.\scripts\build-espeak-static.ps1
-```
-
-The script clones espeak-ng 1.52.0, builds it with CMake + MSVC in Release
-mode (`-DBUILD_SHARED_LIBS=OFF`), merges companion archives (`libucd.lib`,
-etc.) into a single self-contained `espeak-ng.lib` using `lib.exe`, and copies
-`espeak-ng-data\` to `src-tauri\espeak-static\share\`.
-
-To use a different espeak-ng tag:
-
-```powershell
-$env:ESPEAK_TAG_OVERRIDE = "1.51.1"
-.\scripts\build-espeak-static.ps1
-```
-
-## Cross-compilation via MinGW
-
-You can produce a Windows binary (targeting `x86_64-pc-windows-gnu`) from a
-Linux or macOS host using the MinGW-w64 cross-toolchain.  This is an
-alternative to building natively on Windows with MSVC.
-
-### Install the cross-toolchain
-
-**Linux (Debian/Ubuntu):**
-```bash
-sudo apt install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 cmake git
-```
-
-**macOS:**
-```bash
-brew install mingw-w64 cmake git
-```
-
-**Windows (MSYS2 MinGW shell):**
-```bash
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake git
-```
-
-### Add the Rust target
-
-```bash
-rustup target add x86_64-pc-windows-gnu
-```
-
-### Build
-
-```bash
-# Build espeak-ng for MinGW (one-time; no-op if already built)
-bash scripts/build-espeak-static-mingw.sh
-
-# Full Tauri build (also runs build-espeak-static-mingw.sh automatically)
-npm run tauri:build -- --target x86_64-pc-windows-gnu
-```
-
-The MinGW espeak archive is stored in `src-tauri/espeak-static-mingw/` — a
-separate directory from the native build — so the two never overwrite each
-other.
-
-### Differences from the MSVC build
-
-| | MSVC (`x86_64-pc-windows-msvc`) | MinGW (`x86_64-pc-windows-gnu`) |
-|---|---|---|
-| Static lib name | `espeak-ng.lib` | `libespeak-ng.a` |
-| C++ runtime | MSVC CRT (auto-linked) | libstdc++ |
-| Build tool | `cl.exe` + `lib.exe` | `x86_64-w64-mingw32-g++` + `ar` |
-| Merge companion libs | `lib.exe /OUT:` | `ar -rcs` |
-| Build script | `build-espeak-static.ps1` | `build-espeak-static-mingw.sh` |
-
-### Tauri bundling note
-
-The Tauri CLI bundles the installer using Windows-native tools (WiX Toolset,
-NSIS, etc.) which cannot run on Linux/macOS.  Cross-compilation therefore
-produces the raw binary but cannot generate an `.msi`/`.exe` installer in one
-shot on a non-Windows host.  Use a Windows CI runner (e.g. GitHub Actions
-`windows-latest`) for full installer packaging.
-
 ## Known limitations
 
 - No Windows CI pipeline exists yet; breakage may go undetected between
   commits.
 - The app has only been tested on macOS. UI, tray behaviour, and BLE
   discovery are untested on Windows.
-- Tauri installer bundling requires a Windows host; see cross-compilation note
-  above.
-
-## `npm run tauri:build` exits with STATUS_ILLEGAL_INSTRUCTION (exit 3221225725)
-
-**Symptom** — the Rust compilation completes successfully and you see:
-
-```
-Built application at: C:\...\target\release\skill.exe
-```
-
-…followed immediately by the Node.js error with `status: 3221225725`.
-
-**Cause** — `0xC000_001D` = `STATUS_ILLEGAL_INSTRUCTION`.  The Tauri CLI
-(`@tauri-apps/cli`) is a NAPI-RS native module that runs **inside** the
-Node.js process.  After printing "Built application at:" the CLI enters the
-post-build bundling / updater-artifact phase triggered by
-`createUpdaterArtifacts: true`.  At that point it executes a code path in
-`cli.win32-x64-msvc.node` (zstd compression or Ed25519 signing) that was
-compiled with CPU instructions (AVX2 or similar) not available on all
-x86-64 processors, crashing the entire Node.js process.
-
-**Fix** — `scripts/tauri-build.js` automatically injects `--no-bundle` when
-building on Windows (unless you pass `--bundle` or `--no-bundle` yourself).
-`--no-bundle` tells Tauri to compile the Rust binary and stop, skipping the
-crashing bundling/signing step.  The compiled binary is still produced at
-`src-tauri\target\release\skill.exe`.
-
-If you need a full NSIS installer (e.g. for a release), use
-`npm run dist:win` for local packaging, or `release-windows.ps1`
-for signed release automation.
+- The installer is built on a Windows host (CI) or with NSIS's `makensis`.
 
 ## Build cache (optional, recommended)
 
@@ -354,9 +219,3 @@ If `scripts\create-windows-nsis.ps1` reports `NSIS not found`:
   Get-Command makensis -ErrorAction SilentlyContinue
   ```
 3. If still missing, set `NSIS_DIR` explicitly (folder or full exe path)
-
-### `WARNING: Using host release binary layout at target/release/skill.exe`
-
-This warning is informational. It means the prebuild step wrote
-`src-tauri\target\release\skill.exe` instead of the target-triple subfolder.
-The NSIS script supports both layouts and will continue packaging.

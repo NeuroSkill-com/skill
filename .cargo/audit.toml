@@ -31,9 +31,9 @@ ignore = [
     # zvariant, zvariant_derive and zbus_names stopped being published as
     # standalone crates on 2026-10-16; all three advisories carry
     # `patched = []` and say to migrate to zbus >= 6.0.0 (its `wire` / `names`
-    # modules). We are on zbus 5.18.0 (notify-rust, tauri-plugin-opener,
-    # tauri-plugin-single-instance, xcap) and zbus 4.4.0 (secret-service, via
-    # keyring), so reaching 6.0.0 is up to those five upstreams. D-Bus, so this
+    # modules). We are on zbus 5.18.0 (notify-rust, xcap) and zbus 4.4.0
+    # (secret-service, via keyring), so reaching 6.0.0 is up to those
+    # upstreams. D-Bus, so this
     # whole stack is Linux-only. cargo-deny does not need these: its
     # `unmaintained = "workspace"` already scopes the lint to our own crates.
     "RUSTSEC-2026-0370", # zvariant unmaintained — merged into zbus 6.0.0
@@ -50,9 +50,15 @@ ignore = [
     "RUSTSEC-2024-0449", # unsafe-libyaml — unmaintained (serde_yaml's backend)
 
     # ── chrono — unmaintained, no patched release ────────────────────────────
-    # Advisory published 2026-09-14 with `patched = []`. No crate of ours uses
-    # chrono; it arrives through arrow/parquet 60 (arrow-arith, arrow-array,
-    # arrow-cast) and the antneuro / emotibit device crates, so dropping it is
-    # up to those upstreams moving to jiff or time.
+    # Advisory published 2026-09-14 with `patched = []`. skill-app uses chrono
+    # directly (history and calendar dates); it also arrives through
+    # arrow/parquet 60 (arrow-arith, arrow-array, arrow-cast) and the antneuro /
+    # emotibit device crates. Same entry in deny.toml.
     "RUSTSEC-2026-0543", # chrono — unmaintained
+
+    # ── ttf-parser — unmaintained, no patched release ────────────────────────
+    # Arrives with the native app: winit → sctk-adwaita (Linux Wayland window
+    # decorations) → ab_glyph → owned_ttf_parser. Not in deny.toml: it is
+    # transitive, so `unmaintained = "workspace"` never matches it there.
+    "RUSTSEC-2026-0192", # ttf-parser — unmaintained
 ]

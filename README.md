@@ -9,7 +9,7 @@
 > ⚠️ **Research use only — not a medical device.**
 > NeuroSkill is an open-source EXG/BCI research tool. It is not FDA/CE approved and must not be used for diagnosis or treatment.
 
-NeuroSkill is a local-first desktop neurofeedback + BCI app built with **Tauri v2 (Rust)** and **SvelteKit**.
+NeuroSkill is a local-first desktop neurofeedback + BCI app written in Rust: one binary, its window drawn with [threers](https://github.com/eugenehp/threers) and the daemon (devices, recording, models) running inside it.
 
 <p align="center">
   <img src="./docs/dashboard.png" alt="NeuroSkill Dashboard" width="49%" />
@@ -70,7 +70,7 @@ Plus any compatible **LSL** source (e.g. BrainFlow, MATLAB, pylsl).
 
 ## Supported EXG/BCI foundation models
 
-Canonical source: `src-tauri/exg_catalog.json`
+Canonical source: `catalogs/exg_catalog.json`
 
 <!-- AUTO-GENERATED:SUPPORTED_MODELS:START -->
 <!-- Run: npm run sync:readme:supported -->
@@ -126,15 +126,15 @@ Long-form documentation lives in `./docs`:
 ## Development (quickstart)
 
 Product version lives in the repo-root [`VERSION`](VERSION) file (`npm run bump`
-mirrors it into the Cargo workspace version, which Tauri reads). Release builds
-enable one daemon OS umbrella (`apple` / `linux` / `windows`). PR CI runs
+mirrors it into the Cargo workspace version). Release builds enable one OS
+umbrella feature (`apple` / `linux` / `windows`). PR CI runs
 clippy/tests; signed product builds run on release tags or Preview Build.
 Details: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `npm run setup` checks that Rust is installed, offers to install Node.js 22 into
 `~/.local` if it is missing or older than 22.17, offers to install CMake, protoc
 and the other native build tools (Homebrew on macOS, the system package manager
-on Linux), and installs the JavaScript dependencies with
+on Linux), and installs the scripts' JavaScript dependencies with
 `npm ci`, the same way CI does. On Windows, follow
 [docs/WINDOWS.md](docs/WINDOWS.md) instead.
 
@@ -143,13 +143,13 @@ Install the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guide
 ```bash
 npm run setup -- --yes
 hf download Zyphra/ZUNA
-npm run tauri dev
+npm run dev        # cargo run -p skill-app
 ```
 
-Build production app:
+Build a release app bundle:
 
 ```bash
-npm run tauri:build
+npm run dist:mac   # or dist:linux; dist:win on Windows
 ```
 
 ## License

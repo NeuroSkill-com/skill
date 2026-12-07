@@ -9,6 +9,7 @@ use anyhow::{anyhow, Result};
 // Only the RLX encoder state carries a `config_path`.
 #[cfg(feature = "text-embeddings-rlx")]
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
 
 enum LoadedTextEmbedder {
@@ -28,6 +29,8 @@ enum LoadedTextEmbedder {
 pub struct SharedTextEmbedder {
     inner: Arc<Mutex<Option<LoadedTextEmbedder>>>,
     init: Arc<Once>,
+    /// Set once [`warm_in_background`](Self::warm_in_background) has started a load.
+    warming: Arc<AtomicBool>,
     model_code: Arc<Mutex<String>>,
     rlx_device: Arc<Mutex<String>>,
     rlx_max_seq: Arc<Mutex<usize>>,
@@ -45,6 +48,7 @@ impl SharedTextEmbedder {
         Self {
             inner: Arc::new(Mutex::new(None)),
             init: Arc::new(Once::new()),
+            warming: Arc::new(AtomicBool::new(false)),
             model_code: Arc::new(Mutex::new("nomic-ai/nomic-embed-text-v1.5".into())),
             rlx_device: Arc::new(Mutex::new(default_rlx_device())),
             rlx_max_seq: Arc::new(Mutex::new(512)),
@@ -108,6 +112,24 @@ impl SharedTextEmbedder {
             *guard = loaded.ok();
         }
         ok
+    }
+
+    /// Whether the model has finished loading. Never starts a load.
+    pub fn is_loaded(&self) -> bool {
+        self.init.is_completed() && self.inner.lock().is_ok_and(|g| g.is_some())
+    }
+
+    /// Start loading the model on its own thread, once, and return at once.
+    ///
+    /// For callers on a latency path that can do without embeddings this
+    /// time: the first `embed*` call otherwise loads the model inline, which
+    /// held a chat turn for ~3.5 min (it ranked skills before answering).
+    pub fn warm_in_background(&self) {
+        if self.init.is_completed() || self.warming.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || me.ensure_loaded());
     }
 
     /// Ensure the model is loaded (called at most once).
@@ -277,7 +299,10 @@ struct RlxTextEmbedding {
 #[cfg(feature = "text-embeddings-rlx")]
 impl RlxTextEmbedding {
     fn from_repo(repo_id: &str, device: rlx::Device, max_seq: usize) -> Result<Self> {
-        let repo = hf_hub::api::sync::ApiBuilder::new()
+        // `from_env`, not `new`: `new` ignores HF_HOME, so with it set the
+        // embedder fetched its own 522 MB copy outside the cache every other
+        // model uses (and every fresh HOME fetched it again).
+        let repo = hf_hub::api::sync::ApiBuilder::from_env()
             .with_progress(true)
             .build()?
             .model(repo_id.to_string());
@@ -525,6 +550,71 @@ fn l2_normalize(v: &mut [f32]) {
     }
 }
 
+/// The text-embedding models a client can offer: `(code, dimensions,
+/// description)`. Any sentence-embedding model on Hugging Face may load;
+/// these are the ones the app lists (the Embeddings tab used to keep this
+/// list in the page itself).
+pub const KNOWN_TEXT_MODELS: &[(&str, u32, &str)] = &[
+    (
+        "nomic-ai/nomic-embed-text-v1.5",
+        768,
+        "Nomic Embed Text v1.5 — high-quality 768d, recommended",
+    ),
+    (
+        "nomic-ai/nomic-embed-text-v1",
+        768,
+        "Nomic Embed Text v1 — previous generation 768d",
+    ),
+    ("BAAI/bge-small-en-v1.5", 384, "BGE Small EN v1.5 — fast, compact 384d"),
+    ("BAAI/bge-base-en-v1.5", 768, "BGE Base EN v1.5 — balanced 768d"),
+    (
+        "BAAI/bge-large-en-v1.5",
+        1024,
+        "BGE Large EN v1.5 — highest quality 1024d",
+    ),
+    (
+        "sentence-transformers/all-MiniLM-L6-v2",
+        384,
+        "All-MiniLM-L6-v2 — lightweight 384d, good for general use",
+    ),
+    (
+        "sentence-transformers/all-MiniLM-L12-v2",
+        384,
+        "All-MiniLM-L12-v2 — deeper 384d variant",
+    ),
+    (
+        "sentence-transformers/all-mpnet-base-v2",
+        768,
+        "MPNet Base v2 — strong 768d general-purpose",
+    ),
+    (
+        "sentence-transformers/paraphrase-MiniLM-L12-v2",
+        384,
+        "Paraphrase MiniLM — 384d, good for semantic similarity",
+    ),
+    (
+        "intfloat/multilingual-e5-small",
+        384,
+        "Multilingual E5 Small — 384d, 100+ languages",
+    ),
+    (
+        "intfloat/multilingual-e5-base",
+        768,
+        "Multilingual E5 Base — 768d, 100+ languages",
+    ),
+    (
+        "mixedbread-ai/mxbai-embed-large-v1",
+        1024,
+        "MxBAI Embed Large — top-tier 1024d",
+    ),
+    (
+        "Alibaba-NLP/gte-base-en-v1.5",
+        768,
+        "GTE Base EN v1.5 — strong 768d from Alibaba",
+    ),
+    ("BAAI/bge-m3", 1024, "BGE-M3 — multilingual, multi-granularity 1024d"),
+];
+
 #[cfg(test)]
 mod tests {
     #[cfg(all(feature = "text-embeddings-rlx", target_os = "macos"))]
@@ -538,6 +628,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn checking_or_warming_never_loads_inline() {
+        // (a fresh handle: not loaded, and asking must not load it)
+        let fresh = SharedTextEmbedder::new();
+        assert!(!fresh.is_loaded());
+        assert!(!fresh.init.is_completed());
+        // (one that never loads: warming is a no-op, not a thread)
+        let noop = SharedTextEmbedder::new_noop();
+        noop.warm_in_background();
+        assert!(!noop.is_loaded());
+        assert!(!noop.warming.load(Ordering::Acquire));
+    }
 
     #[test]
     fn nomic_models_get_task_prefixes() {

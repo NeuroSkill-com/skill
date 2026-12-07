@@ -3,8 +3,7 @@
 ## Prerequisites
 
 - **Rust** (latest stable) via [rustup](https://rustup.rs/)
-- **Node.js** ≥ 22.17 with npm (SvelteKit 3 and Vitest 5 need it; CI uses 22). `npm run setup` offers to install Node 22 into `~/.local` if it is missing or older
-- **Tauri CLI**: installed via `npm ci` (workspace devDependency; `npm ci` follows the lockfile, as CI does)
+- **Node.js** ≥ 22.17 with npm, for the build and check scripts (CI uses 22). `npm run setup` offers to install Node 22 into `~/.local` if it is missing or older
 - **Platform SDKs**: Xcode (macOS), Visual Studio Build Tools + LLVM (Windows), build-essential (Linux)
 - **CMake** and **protoc** (`brew install cmake protobuf` on macOS); `npm run setup` checks for both
 - **Vulkan SDK** (optional Linux tooling; LLM GPU backends use OS umbrellas `apple` / `linux` / `windows`)
@@ -25,11 +24,11 @@ rustup update stable
 # Default EEG model (Hugging Face CLI: https://huggingface.co/docs/huggingface_hub/guides/cli)
 hf download Zyphra/ZUNA
 
-# Run in development mode (starts Vite dev server + Tauri)
-npm run tauri dev
+# Run the app (debug build; the daemon runs inside it)
+npm run dev
 
-# Or build a release
-npm run tauri:build
+# Or build a release bundle
+npm run dist:mac    # dist:linux, dist:win
 ```
 
 `npm run setup` auto-detects your platform and installs everything needed
@@ -41,8 +40,11 @@ checkout is **not** needed; see [RLX](#rlx) if you work on rlx itself.
 ## Project Structure
 
 ```
-├── crates/                  # Rust workspace crates (Tauri-independent)
-│   ├── skill-daemon/        # Standalone HTTP daemon (sidecar)
+├── crates/                  # Rust workspace crates
+│   ├── skill-app/           # The app: window (threers UI), tray, updater; the daemon inside
+│   │   ├── i18n/            # Translations (one folder per language)
+│   │   └── help/content/    # Help pages (markdown, per language)
+│   ├── skill-daemon/        # The daemon, as a library (and a standalone binary for headless use)
 │   ├── skill-daemon-routes/ # Extracted daemon HTTP routes (iroh first; more pending)
 │   ├── skill-daemon-state/  # Daemon shared state + DB
 │   ├── skill-daemon-common/ # Shared daemon types
@@ -57,7 +59,6 @@ checkout is **not** needed; see [RLX](#rlx) if you work on rlx itself.
 │   ├── skill-skills/        # Pluggable "skill" runtime
 │   ├── skill-commands/      # Shell command tracking + categorization
 │   ├── skill-tts/           # Text-to-speech (NeuTTS)
-│   ├── skill-tray/          # System tray
 │   ├── skill-headless/      # Headless daemon entrypoint
 │   ├── skill-iroh/          # P2P sync (iroh)
 │   ├── skill-lsl/           # Lab Streaming Layer
@@ -69,14 +70,13 @@ checkout is **not** needed; see [RLX](#rlx) if you work on rlx itself.
 │   ├── skill-db/            # DuckDB instance registry + one-time SQLite import
 │   ├── skill-bids/          # BIDS-EEG export over a time range
 │   ├── skill-router/        # Request router
-│   ├── skill-jobs/          # Background job runner
 │   ├── skill-health/        # Health checks
 │   ├── skill-settings/      # Settings store + keychain
 │   ├── skill-label-index/   # HNSW semantic label index
 │   ├── skill-devices/       # EEG/biosignal device drivers
 │   └── skill-constants/     # Shared constants
-├── src/                     # SvelteKit frontend
-├── src-tauri/               # Tauri app shell
+├── app/                     # Packaging: app.json (name, id, resources, update key), icons, Info.plist, manifest.xml
+├── catalogs/                # LLM / EXG model catalogs, HF download counts
 ├── neuroskill/              # `neuroskill` CLI (TypeScript)
 ├── neuroloop/               # `neuroloop` CLI (TypeScript)
 ├── extensions/              # External integrations
@@ -105,19 +105,16 @@ hooks, `npm run bump -- --check` and CI's frontend job all run steps from it,
 so a check added there is enforced everywhere.
 
 ```bash
-npm test                        # fast tier: fmt, biome, tiny-text, types, vitest, ci, clippy, tier-1 Rust tests
+npm test                        # fast tier: fmt, biome, ci, clippy, tier-1 Rust tests
 npm test -- push                # what pre-push runs: everything, scoped to what your push changes
-npm test -- full                # every check, unscoped (deny, shellcheck, ruff, a11y, catalogs, all Rust tests, …)
-npm test -- vitest clippy       # individual steps, in the order given
+npm test -- full                # every check, unscoped (deny, shellcheck, ruff, catalogs, all Rust tests, …)
+npm test -- biome clippy        # individual steps, in the order given
 npm test -- full --continue     # don't stop at the first failure
 npm test -- --list              # every tier and step
 
 npm test -- llm-e2e             # opt-in steps need models, builds or hardware:
-npm test -- mlx-e2e             #   llm-e2e, mlx-e2e, smoke, daemon-packaging,
-npm test -- widgets             #   daemon-e2e, widgets
-
-npm run test:watch              # vitest in watch mode
-npm run test:ui -- src/tests/chat-ui-e2e.spec.ts [--headed]   # Playwright UI specs
+npm test -- mlx-e2e             #   llm-e2e, mlx-e2e, smoke, daemon-e2e,
+npm test -- widgets             #   widgets
 ```
 
 Steps whose tool is not installed (shellcheck, ruff, pwsh, cargo-deny) are
@@ -136,7 +133,7 @@ See [docs/TEST-COVERAGE.md](docs/TEST-COVERAGE.md) for a detailed coverage analy
 - **pre-commit** — `npm test -- commit`: rlx pin guard, `llm_catalog.json`
   parses, i18n locales (when staged), `cargo fmt` (formats and re-stages staged `.rs`). Seconds.
 - **pre-push** — `npm test -- push`: changelog fragments, plus fmt / biome /
-  shellcheck / vitest / ci self-test / deny / clippy / cargo test for what the
+  shellcheck / ci self-test / deny / clippy / cargo test for what the
   push changes. `PREPUSH_FULL=1 git push` runs the unscoped `full` tier;
   `git push --no-verify` skips it.
 
@@ -254,10 +251,9 @@ reports its bare version.
 ### Versions and channels
 
 `VERSION` is the source of truth. The only other copy is
-`[workspace.package] version` in the root `Cargo.toml`, which `src-tauri`,
-`skill-daemon` and `skill-tty` inherit; Tauri reads its version from
-`src-tauri` (`tauri.conf.json` has none). `npm run bump` writes both and CI
-fails if they drift.
+`[workspace.package] version` in the root `Cargo.toml`, which `skill-app`,
+`skill-daemon` and `skill-tty` inherit (`app/app.json` has none). `npm run
+bump` writes both and CI fails if they drift.
 
 | Version      | Published as | Update channel | Manifest URL                                          |
 |--------------|--------------|----------------|-------------------------------------------------------|
@@ -267,10 +263,16 @@ fails if they drift.
 `rc-latest` is a long-lived release whose `latest.json` (and LLM catalog) every
 build overwrites, RC or stable, so a stable release overtakes an in-flight RC
 for rc users. Users opt in via **Settings → Updates → Receive pre-releases**
-(`<app_local_data>/update-channel.txt`, read by the background poll live and by
-the plugin's static endpoint at startup). The About page shows `v0.5.1` or
-`v0.5.1 (RC · abc1234)`; the commit comes from `BUILD_INFO_COMMIT`
-(`src-tauri/build.rs`).
+(`<app_local_data>/update-channel.txt`, read by the updater at each check).
+The same `latest.json` also updates installs from before the native app (the
+Tauri builds): the macOS archive is the same `.app.tar.gz`, the Windows entry
+the zipped installer.
+
+Update files are signed with `cargo run -p skill-sign -- <file>` (writes
+`<file>.sig`), with the release key in `SKILL_SIGNING_PRIVATE_KEY` and its
+password in `SKILL_SIGNING_PRIVATE_KEY_PASSWORD`. On CI these come from the
+GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the names are kept as they are).
 
 ### Moving parts
 
@@ -304,24 +306,24 @@ In **release builds**, API tokens and device credentials are stored in the
 system keychain (macOS Keychain, Windows Credential Manager, Linux Secret
 Service) and stripped from `settings.json`.
 
-In **debug builds** (`tauri dev` / `cargo run`), the keychain is **skipped
+In **debug builds** (`npm run dev` / `cargo run`), the keychain is **skipped
 entirely**.  Secrets stay in `settings.json` so they persist across rebuilds.
 This avoids macOS prompting for keychain access on every launch — the dev
 binary has a different code signature on every build, which triggers a new
 authorization dialog each time.
 
 > **No password prompts during development.** If you're seeing keychain
-> dialogs, make sure you're running a debug build (`npm run tauri dev`),
+> dialogs, make sure you're running a debug build (`npm run dev`),
 > not a release build.
 
 ## Architecture Notes
 
-- **Thin client + daemon**: The Tauri app is a UI shell. All persistent business logic
-  (EEG, LLM, history, embeddings, HTTP API) runs in **`skill-daemon`**, a standalone
-  binary shipped as a Tauri sidecar and also installable as a system service.
-- All Rust crates are **Tauri-independent** — they can be tested and used standalone.
+- **One binary, thin UI**: `skill-app` draws the window (threers UI) and runs the
+  daemon inside itself. All persistent business logic (EEG, LLM, history,
+  embeddings, HTTP API) is in **`skill-daemon`** (a library; also a standalone
+  binary for headless use), which the UI talks to over its loopback HTTP API.
+- The crates can be tested and used standalone.
 - The workspace shares a single `target/` directory (configured in `.cargo/config.toml`).
-- Frontend uses **SvelteKit** in SPA mode with **Tailwind CSS v4**.
 - EEG processing uses the device's actual sample rate — never hardcode 256 Hz.
 - GPU backends (CUDA / Metal / MLX / wgpu / Burn) are feature-gated. Product
   builds use `scripts/compile-product.mjs` with OS umbrellas `apple` /
@@ -379,18 +381,15 @@ Located under `extensions/`:
 
 ## Packaging
 
-Local release builds go through `scripts/tauri-build.js`:
+Local release builds compile with `scripts/compile-product.mjs`, then package:
 
 ```bash
-npm run tauri:build                    # host target (add -- --target <triple> --bundles appimage for Linux AppImages)
+npm run build                          # the app + skill-tty, release, host target
 npm run dist:mac                       # .app + .dmg
 npm run dist:win                       # NSIS installer (.exe)
 npm run dist:linux                     # portable tarball   (-- --target <triple>)
 npm run dist:linux:system              # .deb + .rpm         (-- --target <triple>)
 npm run brew:cask:generate             # Homebrew cask (CI does this after a stable release)
-
-npm test -- daemon-packaging           # verify the packaged daemon sidecar (auto-detects OS)
-bash scripts/test-daemon-packaging.sh --os macos --build   # build + verify in one step
 ```
 
 See [docs/LINUX.md](docs/LINUX.md), [docs/WINDOWS.md](docs/WINDOWS.md) and
@@ -403,15 +402,13 @@ See [docs/LINUX.md](docs/LINUX.md), [docs/WINDOWS.md](docs/WINDOWS.md) and
 | `scripts/build-macos.sh [--debug]` | Builds the WidgetKit widgets, then the app, and embeds the widget `.appex` in the bundle |
 | `scripts/e2e-neuroskill-daemon.sh` | Starts a fresh daemon with the virtual EEG device and runs every `neuroskill` CLI command against it |
 | `scripts/e2e-neuroloop-daemon.sh` | Same for neuroloop → neuroskill → daemon, including labels and LLM calls |
-| `scripts/test-upgrade-linux-docker.sh [A\|B\|both]` | Runs the daemon-upgrade end-to-end tests in a Linux container (`Dockerfile.upgrade-test`) |
 | `scripts/test-skill-tty-linux.sh` | Compile-checks `skill-tty` for Linux in a `rust:bookworm` container |
 | `scripts/create-windows-guest.sh [iso] [disk]` | Boots a QEMU Windows guest from an installer ISO for testing the Windows release build |
-| `scripts/generate-icons.js <image>` | Regenerates every Tauri app icon (PNG, `.ico`, `.icns`) from one source image |
+| `scripts/generate-icons.js <image>` | Regenerates every app icon (PNG, `.ico`, `.icns`) in `app/icons/` from one source image |
 | `scripts/git-push-all.sh [-n] "message"` | Commits and pushes one change across the superproject and every submodule (`-n` previews) |
 | `scripts/tts-generate-wavs.sh` | Writes TTS samples to `output/tts-validate/`, one engine at a time to limit memory use |
 | `scripts/whisper_validate_tts.py` | Transcribes those samples with openai-whisper and scores how much of the text came through |
 | `scripts/orpheus-compare-quants.sh` | Runs Orpheus TTS with Whisper validation for each quantization in turn |
-| `scripts/prepare-daemon-sidecar.js` | Builds the daemon and stages it in `src-tauri/binaries/` as the Tauri sidecar |
 
 ## Encoding
 

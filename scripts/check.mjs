@@ -9,7 +9,7 @@
 //   npm test                          the `fast` tier (default)
 //   npm test -- push                  what pre-push runs: scoped to files changed vs upstream
 //   npm test -- full                  everything, unscoped (bump --check runs this)
-//   npm test -- vitest clippy         individual steps, in the order given
+//   npm test -- biome clippy          individual steps, in the order given
 //   npm test -- full --continue       keep going after a failure, report all at the end
 //   npm test -- --list                list tiers and steps
 //
@@ -81,7 +81,7 @@ function pushed() {
 }
 
 /// `-p` flags for the workspace crates a push touches, plus whether the app crate
-/// (src-tauri, or the root manifest/lock) is affected. A crate with its own
+/// (the root manifest/lock) is affected. A crate with its own
 /// [workspace] (skill-viz3d) is not a member, so it is fmt-checked on its own.
 function pushedCrates() {
   const crates = new Set();
@@ -93,7 +93,7 @@ function pushedCrates() {
       const manifest = `crates/${m[1]}/Cargo.toml`;
       if (/^\[workspace\]/m.test(readFileSync(manifest, "utf8"))) standalone.add(manifest);
       else crates.add(m[1]);
-    } else if (/^src-tauri\//.test(f) || f === "Cargo.toml" || f === "Cargo.lock") {
+    } else if (f === "Cargo.toml" || f === "Cargo.lock") {
       app = true;
     }
   }
@@ -101,7 +101,7 @@ function pushedCrates() {
 }
 
 const RUST_FILES = /\.rs$|(^|\/)Cargo\.(toml|lock)$/;
-const FRONTEND_FILES = /^(src\/|scripts\/|package(-lock)?\.json$|svelte\.config\.js$|vite\.config\.js$|tsconfig\.json$|biome\.json$)/;
+const FRONTEND_FILES = /^(scripts\/|package(-lock)?\.json$|tsconfig\.json$|biome\.json$)/;
 const SHELL_FILES = /\.sh$|^\.githooks\/|^scripts\/rlx$|^scripts\/pkg-scripts\//;
 
 // ── Steps ────────────────────────────────────────────────────────────────────
@@ -110,8 +110,7 @@ const SHELL_FILES = /\.sh$|^\.githooks\/|^scripts\/rlx$|^scripts\/pkg-scripts\//
 // skip with a note). `tool` names a binary that must be installed.
 
 const DENY = ["cargo", "deny", "check", "-A", "no-license-field", "-A", "parse-error", "-A", "license-not-encountered"];
-const VITEST_EXCLUDES = ["--exclude", "src/tests/*e2e*", "--exclude", "extensions/**"];
-const TIER1_CRATES = ["skill-constants", "skill-eeg", "skill-tools", "skill-jobs", "skill-exg", "skill-gpu"];
+const TIER1_CRATES = ["skill-constants", "skill-eeg", "skill-tools", "skill-exg", "skill-gpu"];
 
 const STEPS = {
   // ── commit tier ──
@@ -120,16 +119,16 @@ const STEPS = {
     run: () => [["node", "scripts/check.mjs", "--rlx-lock-guard"]],
   },
   "catalog-json": {
-    desc: "src-tauri/llm_catalog.json parses",
+    desc: "catalogs/llm_catalog.json parses",
     run: (scope) =>
       scope === "commit" && !staged().some((f) => f.endsWith("llm_catalog.json"))
         ? []
-        : [["node", "-e", "JSON.parse(require('fs').readFileSync('src-tauri/llm_catalog.json','utf8'))"]],
+        : [["node", "-e", "JSON.parse(require('fs').readFileSync('catalogs/llm_catalog.json','utf8'))"]],
   },
   "i18n-locales": {
     desc: "every locale has the critical i18n keys",
     run: (scope) =>
-      scope === "commit" && !matching(staged(), /^src\/lib\/i18n\/.*\.ts$/).length
+      scope === "commit" && !matching(staged(), /^crates\/skill-i18n\/i18n\/.*\.ts$/).length
         ? []
         : [["node", "scripts/check-critical-i18n-locales.js"]],
   },
@@ -153,15 +152,15 @@ const STEPS = {
       }
       return [
         ["cargo", "fmt", "--check"],
-        ["npx", "biome", "format", "src/", "scripts/"],
+        ["npx", "biome", "format", "scripts/"],
       ];
     },
   },
   biome: {
     desc: "biome lint (push: changed files only)",
     run: (scope) => {
-      if (scope !== "push") return [["npx", "biome", "lint", "src/", "scripts/"]];
-      const files = matching(pushed(), FRONTEND_FILES).filter((f) => /\.(ts|js|svelte|json)$/.test(f));
+      if (scope !== "push") return [["npx", "biome", "lint", "scripts/"]];
+      const files = matching(pushed(), FRONTEND_FILES).filter((f) => /\.(ts|js|json)$/.test(f));
       return files.length ? [["npx", "biome", "check", "--no-errors-on-unmatched", ...files]] : [];
     },
   },
@@ -180,41 +179,16 @@ const STEPS = {
     tool: "pwsh",
     run: () => [["pwsh", "-NoProfile", "-File", "scripts/lint-powershell.ps1"]],
   },
-  "tiny-text": { desc: "no sub-11px text classes", run: () => [["node", "scripts/lint-tiny-text.mjs"]] },
 
-  // ── frontend ──
+  // ── translations and catalogs ──
   i18n: {
-    desc: "i18n sync + audit",
-    run: () => [
-      ["npx", "tsx", "scripts/sync-i18n.ts", "--check"],
-      ["npx", "tsx", "scripts/audit-i18n.ts", "--check"],
-    ],
+    desc: "every locale has every English key",
+    run: () => [["npx", "tsx", "scripts/sync-i18n.ts", "--check"]],
   },
-  types: {
-    desc: "svelte-check + the daemon/markdown/font guards (npm run check)",
-    run: () => [["npm", "run", "-s", "check"]],
-  },
-  vitest: {
-    desc: "frontend unit tests (push: tests related to changed files)",
-    run: (scope) => {
-      if (scope !== "push") return [["npx", "vitest", "run", ...VITEST_EXCLUDES]];
-      const changed = matching(pushed(), FRONTEND_FILES);
-      const related = matching(changed, /^src\/.*\.(ts|js|svelte)$/);
-      const cmds = [];
-      if (related.length) cmds.push(["npx", "vitest", "related", "--run", ...VITEST_EXCLUDES, ...related]);
-      // Guard tests read sources via fs, which `vitest related` cannot see.
-      if (matching(changed, /^(src\/lib\/daemon\/|scripts\/)/).length) {
-        cmds.push(["npx", "vitest", "run", "src/tests/daemon-client.test.ts"]);
-      }
-      return cmds;
-    },
-  },
-  a11y: { desc: "accessibility audit", run: () => [["node", "scripts/audit-a11y.js", "--check"]] },
   catalogs: {
-    desc: "LLM catalog, TTS catalog parity, README supported list, HF downloads cache",
+    desc: "LLM catalog, README supported list, HF downloads cache",
     run: () => [
       ["node", "scripts/sync-llm-catalog.js", "--check"],
-      ["node", "scripts/check-tts-catalog-parity.js"],
       ["node", "scripts/sync-readme-supported.js", "--check"],
       ["node", "scripts/update-hf-downloads-cache.mjs", "--check"],
     ],
@@ -254,13 +228,12 @@ const STEPS = {
         const { flags, app } = pushedCrates();
         const cmds = [];
         if (flags.length) cmds.push(["cargo", "clippy", "--locked", ...flags, "--", "-D", "warnings"]);
-        if (app) cmds.push(["cargo", "clippy", "--locked", "-p", "skill", "--", "-D", "warnings"]);
+        if (app) cmds.push(["cargo", "clippy", "--locked", "-p", "skill-app", "--", "-D", "warnings"]);
         return cmds;
       }
       return [
         ["node", "scripts/check-rust-version.mjs"],
-        ["cargo", "clippy", "--locked", "--workspace", "--exclude", "skill", "--", "-D", "warnings"],
-        ["cargo", "clippy", "--locked", "-p", "skill", "--", "-D", "warnings"],
+        ["cargo", "clippy", "--locked", "--workspace", "--", "-D", "warnings"],
       ];
     },
   },
@@ -274,20 +247,15 @@ const STEPS = {
         const { flags, app } = pushedCrates();
         const cmds = [];
         if (flags.length) cmds.push(["cargo", "test", "--locked", ...flags]);
-        if (app) cmds.push(["cargo", "test", "--locked", "-p", "skill"]);
+        if (app) cmds.push(["cargo", "test", "--locked", "-p", "skill-app"]);
         return cmds;
       }
-      return [["cargo", "test", "--locked", "--workspace", "--exclude", "skill"]];
+      return [["cargo", "test", "--locked", "--workspace"]];
     },
   },
 
   // ── opt-in (by name only; need builds, models or hardware) ──
   smoke: { desc: "build verification smoke test", optIn: true, run: () => [["bash", "scripts/smoke-test.sh"]] },
-  "daemon-packaging": {
-    desc: "daemon sidecar install/upgrade (needs a packaged build)",
-    optIn: true,
-    run: () => [["bash", "scripts/test-daemon-packaging.sh"]],
-  },
   "daemon-e2e": {
     desc: "daemon service installer E2E (needs a daemon build)",
     optIn: true,
@@ -296,7 +264,13 @@ const STEPS = {
   "llm-e2e": {
     desc: "LLM end-to-end (downloads a model)",
     optIn: true,
-    run: () => [["cargo", "test", "-p", "skill-llm", "--features", "llm", "--test", "llm_e2e", "--", "--nocapture"]],
+    // (asked for by name: a run with no model cached fails, not passes)
+    run: () => {
+      process.env.SKILL_E2E_REQUIRE = "1";
+      // (`llm` alone is a marker: the test only compiles with a backend)
+      const backend = process.platform === "darwin" ? "llm-rlx-metal" : "llm-rlx-cpu";
+      return [["cargo", "test", "-p", "skill-llm", "--features", backend, "--test", "llm_e2e", "--", "--nocapture"]];
+    },
   },
   "mlx-e2e": {
     desc: "UMAP GPU + FFT Metal E2E (macOS)",
@@ -319,17 +293,17 @@ const STEPS = {
 
 const TIERS = {
   commit: ["rlx-lock", "catalog-json", "i18n-locales", "rustfmt-staged"],
-  fast: ["fmt", "biome", "tiny-text", "types", "vitest", "ci", "clippy", "rust"],
-  push: ["rlx-lock", "changelog", "fmt", "biome", "shellcheck", "vitest", "ci", "deny", "clippy", "rust"],
+  fast: ["fmt", "biome", "ci", "clippy", "rust"],
+  push: ["rlx-lock", "changelog", "fmt", "biome", "shellcheck", "ci", "deny", "clippy", "rust"],
   full: [
-    "rlx-lock", "changelog", "fmt", "biome", "shellcheck", "ruff", "pwsh", "tiny-text", "i18n", "i18n-locales",
-    "types", "a11y", "catalogs", "ci", "vitest", "deny", "clippy", "rust",
+    "rlx-lock", "changelog", "fmt", "biome", "shellcheck", "ruff", "pwsh", "i18n", "i18n-locales",
+    "catalogs", "ci", "deny", "clippy", "rust",
   ],
-  frontend: ["i18n", "i18n-locales", "fmt-frontend", "biome", "types", "a11y", "catalogs", "vitest"],
+  frontend: ["i18n", "i18n-locales", "fmt-frontend", "biome", "catalogs"],
 };
 
 // CI's frontend job has no Rust toolchain: biome format alone.
-STEPS["fmt-frontend"] = { desc: "biome format", run: () => [["npx", "biome", "format", "src/", "scripts/"]] };
+STEPS["fmt-frontend"] = { desc: "biome format", run: () => [["npx", "biome", "format", "scripts/"]] };
 
 // ── rlx lock guard (run as its own process by the `rlx-lock` step) ───────────
 //
@@ -353,6 +327,56 @@ function rlxLockGuard() {
     fail(
       `Cargo.lock does not pin rlx to git+https://github.com/MIT-RLX/rlx (${source || "path source"}).\n` +
         "   Fix: scripts/rlx deployed   (restores the GitHub-pinned lock; `scripts/rlx local` afterwards)",
+    );
+  }
+  // One revision per repo: an unlocked `cargo fetch` / `cargo update` can move
+  // some of a repo's crates and not others, and two revisions of rlx in one
+  // build do not compile (each half expects the other's version).
+  for (const repo of ["rlx", "rlx-models"]) {
+    const revs = new Set(
+      [...lock.matchAll(new RegExp(`source = "git\\+https://github\\.com/MIT-RLX/${repo}\\.git[^"#]*#([0-9a-f]{40})"`, "g"))].map(
+        (m) => m[1],
+      ),
+    );
+    if (revs.size > 1) {
+      fail(
+        `Cargo.lock pins ${repo} at ${revs.size} revisions (${[...revs].map((r) => r.slice(0, 7)).join(", ")}).\n` +
+          `   Fix: put them back on one: cargo update --offline -p <a ${repo} crate> --precise <rev>,\n` +
+          "   or move them all together with scripts/rlx bump",
+      );
+    }
+  }
+  // .cargo/rlsl-local.toml builds rlsl from ../rlsl, which CI does not have.
+  for (const name of ["rlsl", "rlsl-iroh"]) {
+    if (new RegExp(`\\[\\[package\\]\\]\\nname = "${name}"\\nversion = "[^"]+"\\n(?!source = )`).test(lock)) {
+      fail(
+        `Cargo.lock builds ${name} from a local checkout (.cargo/rlsl-local.toml).\n` +
+          "   Fix: publish rlsl and bump it here, or move .cargo/rlsl-local.toml aside and re-lock: cargo update --offline -p rlsl",
+      );
+    }
+  }
+  // A vendored patch is named for the version it replaces. When `cargo update`
+  // moves that crate on, Cargo drops the patch with only a warning (the DuckDB
+  // link fix was lost this way four times), so each one must still be locked.
+  const vendored = [...toml.matchAll(/^([\w-]+)\s*=\s*\{\s*path\s*=\s*"patches\/[^"]+"/gm)].map((m) => m[1]);
+  for (const name of vendored) {
+    const locked = new RegExp(`\\[\\[package\\]\\]\\nname = "${name}"\\nversion = "[^"]+"\\n(?!source = )`).test(lock);
+    if (!locked) {
+      fail(
+        `The vendored patch for ${name} is not used: Cargo.lock has moved ${name} to another version.\n` +
+          `   Fix: re-vendor the locked version into patches/ with the same change (see the comment above it in Cargo.toml),\n` +
+          `   or put ${name} back: cargo update -p ${name} --precise <the patch's version>`,
+      );
+    }
+  }
+  // One webbluetooth: two copies mean two CoreBluetooth managers, and devices
+  // found by one can't be used by the other. A device crate's patch release can
+  // move to a new webbluetooth before the others do.
+  const wb = [...lock.matchAll(/\[\[package\]\]\nname = "webbluetooth"\nversion = "([^"]+)"/g)].map((m) => m[1]);
+  if (wb.length > 1) {
+    fail(
+      `Cargo.lock has ${wb.length} webbluetooth versions (${wb.join(", ")}).\n` +
+        "   Fix: cargo tree -i webbluetooth@<newer> --target all, then cargo update -p <that crate> --precise <its previous version>",
     );
   }
 }

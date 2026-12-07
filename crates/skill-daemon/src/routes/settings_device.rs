@@ -18,6 +18,7 @@ pub(crate) struct NotchPresetRequest {
 crate::settings_struct!(FilterConfig, get_filter_config, set_filter_config => filter_config);
 crate::settings_get_value!(get_storage_format => storage_format);
 crate::settings_bool!(get_lossless_recording, set_lossless_recording => lossless_recording);
+crate::settings_struct!(Vec<String>, get_auto_connect_off, set_auto_connect_off => auto_connect_off);
 crate::settings_struct!(Vec<String>, get_companion_devices, set_companion_devices => companion_devices);
 crate::settings_struct!(skill_settings::TimeCheckConfig, get_time_check, set_time_check => time_check);
 crate::settings_get_value!(get_embedding_overlap => embedding_overlap_secs);
@@ -54,11 +55,20 @@ pub(crate) async fn set_storage_format(
 pub(crate) async fn set_embedding_overlap(
     State(state): State<AppState>,
     Json(req): Json<serde_json::Value>,
-) -> Json<serde_json::Value> {
-    let overlap = req
-        .get("value")
-        .and_then(serde_json::Value::as_f64)
-        .unwrap_or(skill_constants::EMBEDDING_OVERLAP_SECS as f64) as f32;
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, Json<serde_json::Value>)> {
+    // `{ value }`; the EXG tab used to send `{ overlapSecs }`, which read as
+    // "no value" and reset the overlap to the default while answering `ok`.
+    // Both are read now, and a body with neither is refused, not saved.
+    let Some(overlap) = ["value", "overlapSecs", "overlap_secs"]
+        .iter()
+        .find_map(|k| req.get(*k).and_then(serde_json::Value::as_f64))
+    else {
+        return Err((
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"ok": false, "error": "expected { \"value\": seconds }"})),
+        ));
+    };
+    let overlap = overlap as f32;
     let clamped = overlap.clamp(
         skill_constants::EMBEDDING_OVERLAP_MIN_SECS,
         skill_constants::EMBEDDING_OVERLAP_MAX_SECS,
@@ -67,7 +77,7 @@ pub(crate) async fn set_embedding_overlap(
         s.embedding_overlap_secs = clamped;
     })
     .await;
-    Json(serde_json::json!({"ok": true, "value": clamped}))
+    Ok(Json(serde_json::json!({"ok": true, "value": clamped})))
 }
 
 crate::settings_u64!(

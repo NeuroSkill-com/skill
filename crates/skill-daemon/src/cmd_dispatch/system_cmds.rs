@@ -22,12 +22,8 @@ pub(super) async fn cmd_notify(msg: &Value) -> Result<Value, String> {
     let title = str_field(msg, "title").ok_or("missing title")?;
     let body = str_field(msg, "body").unwrap_or_default();
 
-    tokio::task::spawn_blocking(move || {
-        let _ = notify_rust::Notification::new().summary(&title).body(&body).show();
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-
+    // (off this task, and never blocking it: see `show_notification`)
+    crate::show_notification(&title, &body);
     Ok(json!({}))
 }
 
@@ -421,7 +417,7 @@ pub(super) async fn cmd_dnd_set(msg: &Value) -> Result<Value, String> {
         .and_then(|v| v.as_str())
         .unwrap_or("com.apple.donotdisturb.mode.default");
     let grayscale = msg.get("grayscale").and_then(|v| v.as_bool()).unwrap_or(false);
-    let ok = skill_data::dnd::set_dnd(enabled, mode, grayscale);
+    let ok = crate::dnd::set_os(enabled, mode, grayscale);
     Ok(json!({ "enabled": enabled, "applied": ok }))
 }
 

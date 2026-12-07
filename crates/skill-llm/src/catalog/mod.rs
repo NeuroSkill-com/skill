@@ -4,7 +4,7 @@
 //!
 //! ## Source of truth
 //!
-//! `src-tauri/llm_catalog.json` is the **canonical** list of model families,
+//! `catalogs/llm_catalog.json` is the **canonical** list of model families,
 //! repos, quants, sizes and descriptions.  It is embedded at compile time via
 //! `include_str!` and used in two ways:
 //!
@@ -34,12 +34,14 @@ pub mod discover;
 pub mod download;
 pub mod memory;
 pub mod persistence;
+pub mod remove;
 pub mod types;
 
 // Re-export the public API so existing `catalog::*` imports keep working.
 pub use discover::{discover_local_models, source_label, DISCOVERED_TAG};
 pub use download::{download_file, download_model};
 pub use memory::{estimate_memory_gb, recommend_ctx_size};
+pub use remove::{remove_downloaded, Removed};
 pub use types::{
     parse_catalog_json, DownloadProgress, DownloadState, LlmCatalog, LlmCatalogLegacy, LlmCatalogNormalized, LlmFamily,
     LlmModelEntry, LlmModelSlim, CATALOG_FILE,

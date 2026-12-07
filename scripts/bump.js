@@ -143,8 +143,8 @@ Flags:
   --force       Bypass the "current version is tagged and pushed" check
 
 VERSION is the source of truth. bump writes it and the Cargo workspace version
-(root Cargo.toml [workspace.package]), which src-tauri, skill-daemon and
-skill-tty inherit and Tauri reads.
+(root Cargo.toml [workspace.package]), which skill-app, skill-daemon and
+skill-tty inherit.
 `);
       process.exit(0);
     } else if (!a.startsWith("-")) versionArg = a;
@@ -362,7 +362,7 @@ async function main() {
     writeVersionFile(newVersion);
     console.log(`[bump] Wrote VERSION → ${newVersion}`);
 
-    // ── Cargo workspace version (inherited by the shipped crates + Tauri) ─────
+    // ── Cargo workspace version (inherited by the shipped crates) ─────
     const cargoToml = readText("Cargo.toml");
     const workspaceVersion = /^(\[workspace\.package\]\s*\nversion\s*=\s*)"[^"]+"/m;
     if (!workspaceVersion.test(cargoToml)) {

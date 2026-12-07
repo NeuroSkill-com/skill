@@ -1002,7 +1002,7 @@ impl BandAnalyzer {
 
         // Average absolute powers across channels, then normalise across all 6
         // bands (including high_gamma) so the top-level rel_* values match the
-        // per-channel rel_* values that Tauri's BandChart uses.
+        // per-channel rel_* values that the dashboard's band chart uses.
         let n_ch = ch_powers.len().max(1) as f32;
         let avg_delta: f32 = ch_powers.iter().map(|c| c.delta).sum::<f32>() / n_ch;
         let avg_theta: f32 = ch_powers.iter().map(|c| c.theta).sum::<f32>() / n_ch;

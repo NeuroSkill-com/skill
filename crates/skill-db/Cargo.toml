@@ -8,11 +8,12 @@ description = "DuckDB instance registry and one-time SQLite import shared by the
 [dependencies]
 anyhow = { workspace = true }
 duckdb = { workspace = true }
-# Only to read the pre-DuckDB `*.sqlite` stores once, on upgrade.
-rusqlite = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+# The old `*.sqlite` stores are read without it (src/sqlite_file.rs: SQLite
+# is C); the tests write them with it, and read them with it to compare.
+rusqlite = { workspace = true }
 
 [lints]
 workspace = true

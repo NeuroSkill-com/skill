@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// Validate src-tauri/manifest.xml for Windows SxS safety and BLE compatibility.
+// Validate app/manifest.xml for Windows SxS safety and BLE compatibility.
 // Cross-platform replacement for check_windows_manifest.py.
 
 import { readFileSync } from "fs";
@@ -13,7 +13,7 @@ const NS_WIN_2016 = "http://schemas.microsoft.com/SMI/2016/WindowsSettings";
 const WINDOWS_10_11_OS_ID = "{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}";
 const COMMON_CONTROLS_TOKEN = "6595b64144ccf1df";
 
-const path = process.argv[2] || "src-tauri/manifest.xml";
+const path = process.argv[2] || "app/manifest.xml";
 let xml;
 try {
   xml = readFileSync(path, "utf8");

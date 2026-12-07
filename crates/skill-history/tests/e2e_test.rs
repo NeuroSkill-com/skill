@@ -59,7 +59,7 @@ fn e2e_full_pipeline() {
     eprintln!("4. Total sessions across all days: {}", total);
     assert!(total > 0, "expected at least one session");
 
-    // Step 5: Verify the SessionEntry serializes to JSON (what Tauri sends to frontend)
+    // Step 5: Verify the SessionEntry serializes to JSON (what the daemon sends the app)
     let s = skill_history::list_sessions_for_local_day(&local_days[0].key, TZ_EDT, &sd, None);
     if let Some(first) = s.first() {
         let json = serde_json::to_string(first).unwrap();
@@ -77,7 +77,7 @@ fn e2e_full_pipeline() {
         eprintln!("   sample_rate_hz: {}", v["sample_rate_hz"]);
     }
 
-    // Step 6: Verify LocalDayInfo serializes (what Tauri sends for allLocalDays)
+    // Step 6: Verify LocalDayInfo serializes (what the daemon sends for allLocalDays)
     let day_json = serde_json::to_string(&local_days[0]).unwrap();
     eprintln!("6. LocalDayInfo JSON: {}", day_json);
     let dv: serde_json::Value = serde_json::from_str(&day_json).unwrap();

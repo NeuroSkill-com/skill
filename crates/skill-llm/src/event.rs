@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 NeuroSkill.com
-//! Event emitter abstraction — decouples LLM logic from tauri::AppHandle.
+//! Event emitter abstraction — decouples LLM logic from the host that shows it.
 
 use serde_json::Value;
 
 /// Trait for emitting events to the frontend or any listener.
 ///
-/// In production this is implemented by `tauri::AppHandle`; in tests or
+/// In the daemon this broadcasts to its event stream; in tests or
 /// standalone usage it can be a no-op or a collector.
 pub trait LlmEventEmitter: Send + Sync + 'static {
     /// Emit a named event with a JSON payload.

@@ -10,7 +10,7 @@ Chat, reasoning, coding, and multimodal inference powered by the **RLX** runtime
 (`llm-rlx`), owned by **`skill-daemon`**. Catalog entries are typically
 quantised **GGUF** (and related) weights downloaded from HuggingFace Hub.
 
-The canonical model list lives in `src-tauri/llm_catalog.json`. To add or update a model, edit that file — no Rust changes needed.
+The canonical model list lives in `catalogs/llm_catalog.json`. To add or update a model, edit that file — no Rust changes needed.
 
 ### GPU acceleration
 
@@ -61,7 +61,7 @@ Families marked with **✅** above ship separate `mmproj-*.gguf` files. These ar
 
 ## 2. EXG/BCI Foundation Models (`skill-exg`, `skill-eeg`)
 
-NeuroSkill supports multiple EXG/BCI model families. The canonical list lives in `src-tauri/exg_catalog.json`.
+NeuroSkill supports multiple EXG/BCI model families. The canonical list lives in `catalogs/exg_catalog.json`.
 
 Current families include: ZUNA, LUNA, REVE, ST-EEGFormer, CBraMod, EEGPT, LaBraM, SignalJEPA, OpenTSLM, SensorLM, SleepFM, SleepLM, OSF, NeuroRVQ, and TRIBE v2.
 
@@ -141,7 +141,7 @@ Both models are small neural networks run via **`rlx-ocr`** (rlx-models' drop-in
 
 ### Apple Vision (macOS, default)
 
-On macOS the `skill-vision` crate wraps Apple's **Vision framework** (`VNRecognizeTextRequest`) via Objective-C FFI. Runs on GPU / Apple Neural Engine; typically 20–50 ms for a 768×768 image. Falls back to `rlx-ocr` if Vision framework fails.
+On macOS the `skill-vision` crate wraps Apple's **Vision framework** (`VNRecognizeTextRequest`) through `objc2`. Runs on GPU / Apple Neural Engine; typically 20–50 ms for a 768×768 image. Falls back to `rlx-ocr` if Vision framework fails.
 
 ---
 
@@ -149,19 +149,18 @@ On macOS the `skill-vision` crate wraps Apple's **Vision framework** (`VNRecogni
 
 Two TTS backends, selectable at runtime:
 
-### KittenTTS (feature `tts-kitten`)
+### Pocket TTS (feature `tts-engines`, the default)
 
 | Property | Value |
 |----------|-------|
-| **Library** | `kittentts` crate |
-| **HF Repo** | [`KittenML/kitten-tts-mini-0.8`](https://huggingface.co/KittenML/kitten-tts-mini-0.8) |
-| **Format** | ONNX |
-| **Size** | ~30 MB |
-| **Languages** | English |
-| **Default voice** | `Jasper` |
-| **Speed** | 1.0× |
+| **Library** | `rlx-pocket-tts` (rlx-models) |
+| **HF Repo** | [`kyutai/pocket-tts-without-voice-cloning`](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) (CC-BY-4.0) |
+| **Format** | Safetensors |
+| **Size** | ~220 MB per language, ~6 MB per voice |
+| **Languages** | English, French, German, Italian, Portuguese, Spanish, Dutch |
+| **Default voice** | `alba` |
 
-Lightweight, CPU-friendly English TTS (Metal / CUDA / wgpu when compiled in). Uses espeak-ng for phonemisation. Auto-downloaded from HuggingFace on first use. Ships on macOS, Linux, and Windows.
+Native RLX graphs on every backend (Metal / CUDA / wgpu / CPU). Downloaded from HuggingFace on first use. Ships on macOS, Linux, and Windows.
 
 ### NeuTTS (feature `tts-neutts`)
 
@@ -227,7 +226,7 @@ Not a separate model — extends the active LLM with structured function-calling
 | Text Embeddings | Nomic Embed Text v1.5 | Safetensors | rlx | CPU / Metal / CUDA / wgpu |
 | OCR (cross-platform) | ocrs detection + recognition (rlx-converted) | Safetensors | rlx-ocr | CPU / Metal / CUDA / wgpu |
 | OCR (macOS) | Apple Vision framework | Native | VNRecognizeTextRequest | GPU / ANE |
-| TTS (English) | KittenTTS Mini 0.8 | ONNX | kittentts | CPU |
+| TTS | Pocket TTS | Safetensors | rlx-pocket-tts | CPU / Metal / CUDA / wgpu |
 | TTS (Multilingual) | NeuTTS Nano Q4 + NeuCodec | GGUF + Safetensors | neutts | CPU |
 | Similarity Search | HNSW (fast-hnsw) | — | Pure Rust | CPU |
 | Projection | UMAP | — | GPU-accelerated | GPU |

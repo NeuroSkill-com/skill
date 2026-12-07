@@ -18,3 +18,13 @@ pub(crate) mod shared;
 pub(crate) mod trace;
 
 pub use connect::spawn_device_session;
+
+/// The devices recorded alongside sessions, as they are now.
+/// Records a companion alongside, or lets it go, as the user chose.
+pub(crate) fn choose_companion(name: &str, on: bool) {
+    companion::choose_by_hand(name, on);
+}
+
+pub(crate) fn live_companions() -> Vec<skill_daemon_common::CompanionStatus> {
+    companion::live()
+}

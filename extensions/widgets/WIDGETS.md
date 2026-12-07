@@ -76,7 +76,7 @@ The widget reads the daemon auth token from `~/.config/skill/daemon/auth.token` 
 
 - Xcode 15+ with macOS 14+ SDK
 - XcodeGen: `brew install xcodegen`
-- Node.js / npm (for the Tauri dev flow)
+- Node.js / npm (for the build scripts)
 
 ### Quick start
 
@@ -89,21 +89,16 @@ cd extensions/widgets
 npm test -- widgets
 ```
 
-### Integrated dev flow
-
-Widgets build automatically when you run the Tauri dev or build commands:
+### Integrated build
 
 ```bash
-# Dev mode — builds widgets, starts daemon, launches Tauri app
-npm run tauri dev
-
-# Production build — builds widgets (release), builds Tauri, embeds .appex
-npm run tauri build
+# Widgets (release) → the app → NeuroSkill.app with SkillWidgets.appex embedded
+bash scripts/build-macos.sh
 ```
 
-The `scripts/tauri-build.js` wrapper:
-1. Builds the widget extension before launching Tauri
-2. After a successful `tauri build`, copies `SkillWidgets.appex` into `NeuroSkill.app/Contents/PlugIns/`
+`scripts/assemble-macos-app.sh` embeds a prebuilt `SkillWidgets.appex` into
+`NeuroSkill.app/Contents/PlugIns/` (`SKIP_WIDGETS=1` leaves it out). A widget
+tap opens a `neuroskill://` link, which the app receives as an Apple Event.
 
 ### Xcode previews
 
@@ -275,16 +270,16 @@ Widgets use the `neuroskill://` URL scheme. Tapping a widget opens the app to th
 | `neuroskill://calibration` | `/calibration` |
 | `neuroskill://focus-timer` | `/focus-timer` |
 
-The handler is in `src-tauri/src/deeplink.rs`, wired via the single-instance plugin callback.
+The app takes these links as Apple Events (`crates/skill-app/src/mac_links.rs`); `single.rs` maps them to screens.
 
 ## Widget Reload
 
-The Tauri app triggers `WidgetCenter.shared.reloadAllTimelines()` when:
-- A session starts (`start_session`)
-- A session stops (`cancel_session_sync`)
-- A device reconnects (`retry_connect`)
+The app triggers `WidgetCenter.shared.reloadAllTimelines()` whenever the
+session's state changes (it starts, stops, or reconnects).
 
-Implementation: `src-tauri/src/widget_reload.rs` — uses objc2 to call `WGWidgetCenter` via runtime class lookup. Weak-linked via `build.rs` so it's a no-op on macOS < 14.
+Implementation: `reload_widgets` in `crates/skill-app/src/mac_links.rs` — objc2
+calls `WGWidgetCenter` via runtime class lookup. WidgetKit is weak-linked by the
+app's `build.rs`, so it's a no-op on macOS < 14.
 
 ## Entitlements
 
@@ -306,7 +301,7 @@ Ad-hoc signing — no Apple account or provisioning profile:
 ```bash
 ./build-widgets.sh --release    # builds SkillWidgets.appex
 ./build-widgets.sh --test       # 93 Swift unit tests
-node scripts/tauri-build.js build --target mac-neo --no-bundle && bash scripts/assemble-macos-app.sh mac-neo # embeds widget into NeuroSkill.app
+node scripts/compile-product.mjs --target mac-neo && bash scripts/assemble-macos-app.sh mac-neo # embeds widget into NeuroSkill.app
 ```
 
 Uses `SkillWidgets.debug.entitlements` (no App Group).

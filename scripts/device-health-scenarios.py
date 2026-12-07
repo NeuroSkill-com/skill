@@ -12,13 +12,15 @@ Walks one recording through the ways real sessions go wrong and checks that:
   - a 64-electrode cap with permanently faulty electrodes is reported, not
     blocked.
 
-    python3 scripts/device-health-scenarios.py [--daemon PATH] [--gguf PATH] [--port N]
+    python3 scripts/device-health-scenarios.py [--daemon PATH] [--gguf PATH] [--port N] [--keep]
 
-Runs isolated (own config/data dirs); never touches your profile. ~5 minutes.
+Runs isolated (own config, data and HOME; models from your Hugging Face cache);
+never touches your profile. ~5 minutes.
 """
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,9 +41,16 @@ class Daemon:
     def __init__(self, exe, port, env):
         self.port = port
         self.dir = tempfile.mkdtemp(prefix="skill-health-")
-        os.makedirs(f"{self.dir}/cfg"); os.makedirs(f"{self.dir}/data")
-        e = dict(os.environ, SKILL_DAEMON_CONFIG_ROOT=f"{self.dir}/cfg", SKILL_DATA_DIR=f"{self.dir}/data",
-                 SKILL_DAEMON_ADDR=f"127.0.0.1:{port}", **env)
+        os.makedirs(f"{self.dir}/cfg"); os.makedirs(f"{self.dir}/data"); os.makedirs(f"{self.dir}/home")
+        # A HOME of its own too: what the engine finds under HOME (the shell's
+        # terminal logs, the user's folders) is not a test's to read or take.
+        # Models come from the user's cache, not downloaded again.
+        models = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
+        e = dict(os.environ, HOME=f"{self.dir}/home", HF_HOME=models,
+                 SKILL_DAEMON_CONFIG_ROOT=f"{self.dir}/cfg", SKILL_DATA_DIR=f"{self.dir}/data",
+                 SKILL_DAEMON_ADDR=f"127.0.0.1:{port}",
+                 # (no iroh tunnel or skills sync for a test daemon)
+                 SKILL_DAEMON_OFFLINE="1", **env)
         self.log = open(f"{self.dir}/daemon.log", "wb")
         self.proc = subprocess.Popen([exe], env=e, stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(60):
@@ -68,11 +77,19 @@ class Daemon:
             self.proc.wait(10)
         except Exception:
             self.proc.kill()
-        print(f"\n(daemon log: {self.dir}/daemon.log)")
+
+
+# Seen at some point: the engine took in fewer samples than the source sent
+# (it fell behind), so checks after it judged stale data.
+fell_behind = []
 
 
 def health(d):
-    return d.req("/v1/device/health")
+    h = d.req("/v1/device/health")
+    for i in h.get("issues", []):
+        if i.get("code") == "samples_short" and not fell_behind:
+            fell_behind.append(i.get("message", ""))
+    return h
 
 
 def codes(h):
@@ -138,9 +155,10 @@ def chat(d, text):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--daemon", default=f"{ROOT}/src-tauri/target/release/skill-daemon")
+    ap.add_argument("--daemon", default=f"{ROOT}/target/release/skill-daemon")
     ap.add_argument("--gguf", help="enable chat checks with this model")
     ap.add_argument("--port", type=int, default=18571)
+    ap.add_argument("--keep", action="store_true", help="keep the engine's folder (log, data) after a clean run")
     args = ap.parse_args()
 
     d = Daemon(args.daemon, args.port, {"SKILL_VIRTUAL_EMBED": "1", "SKILL_PERSISTENT_FAULT_SECS": "20"})
@@ -291,11 +309,22 @@ def main():
                   ans[-220:].replace("\n", " "))
     finally:
         d.stop()
+        if sys.exc_info()[0] is not None:
+            print(f"\n(daemon log: {d.dir}/daemon.log)")
 
     failed = [n for n, ok in results if not ok]
+    # The engine's folder (its database, recordings: ~250 MB): kept to look
+    # into after a failure (or with --keep), else gone.
+    if failed or args.keep:
+        print(f"\n(daemon log: {d.dir}/daemon.log)")
+    else:
+        shutil.rmtree(d.dir, ignore_errors=True)
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")
     if failed:
         print("failed: " + "; ".join(failed))
+        if fell_behind:
+            print(f"note: the engine fell behind the stream ({fell_behind[0]}); checks that read the "
+                  "signal see stale data then. Use a release build (the default) or a less busy machine.")
     sys.exit(1 if failed else 0)
 
 

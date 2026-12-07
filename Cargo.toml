@@ -1,21 +1,15 @@
 # ── Cargo Workspace ────────────────────────────────────────────────────────────
 #
 # All Rust crates are members of a single workspace so they share one target
-# directory (src-tauri/target/).  This avoids multi-GB duplication that occurs
-# when crates under crates/ are built independently (each getting its own
-# target/ with duplicate copies of every transitive dependency).
-#
-# The shared target directory is configured via .cargo/config.toml:
-#   [build]
-#   target-dir = "src-tauri/target"
-#
-# This keeps the binary output where the Tauri CLI and build scripts expect it.
+# directory (target/).  This avoids multi-GB duplication that occurs when
+# crates under crates/ are built independently (each getting its own target/
+# with duplicate copies of every transitive dependency).
 
 [workspace]
 resolver = "2"
 exclude = []
 members = [
-    "src-tauri",
+    "crates/skill-app",
     "crates/skill-autostart",
     "crates/skill-calendar",
     "crates/skill-commands",
@@ -24,6 +18,7 @@ members = [
     "crates/skill-daemon-common",
     "crates/skill-data",
     "crates/skill-devices",
+    "crates/skill-i18n",
     "crates/skill-eeg",
     "crates/skill-exg",
     "crates/skill-headless",
@@ -33,17 +28,18 @@ members = [
     "crates/skill-gpu",
     "crates/skill-history",
     "crates/skill-iroh",
-    "crates/skill-jobs",
     "crates/skill-label-index",
     "crates/skill-lsl",
     "crates/skill-llm",
     "crates/skill-location",
+    "crates/skill-permissions",
+    "crates/skill-extensions",
+    "crates/skill-sign",
     "crates/skill-router",
     "crates/skill-screenshots",
     "crates/skill-settings",
     "crates/skill-skills",
     "crates/skill-tools",
-    "crates/skill-tray",
     "crates/skill-neutts",
     "crates/skill-tts",
     "crates/skill-asr",
@@ -58,10 +54,9 @@ members = [
     "crates/skill-db",
 ]
 
-# The product version, inherited by the three shipped crates (src-tauri,
-# skill-daemon, skill-tty) via `version.workspace = true`. Tauri reads it from
-# src-tauri's package version (tauri.conf.json has no `version`). `npm run bump`
-# writes VERSION and this line; nothing else carries the version.
+# The product version, inherited by the shipped crates (skill-app, skill-daemon,
+# skill-tty) via `version.workspace = true`. `npm run bump` writes VERSION and
+# this line; nothing else carries the version.
 [workspace.package]
 version = "0.1.3"
 
@@ -108,6 +103,9 @@ version = "0.1.3"
 # for a version crates.io does not have, dropping the entry fails to resolve
 # instead.  Either way: not a line to "clean up".
 openbci         = { path = "patches/openbci-0.0.2" }
+# idun's cloud WebSocket on rustls, not OpenSSL (its only change; its
+# `webbluetooth` is untouched, so it still unifies with the rest below).
+idun            = { path = "patches/idun-0.0.4" }
 # Every other BLE crate needs NO patch: all are published, and every one of
 # them plus skill-daemon, skill-devices and the vendored openbci declares the
 # same registry `webbluetooth` version (0.0.4), so the resolver unifies them
@@ -147,7 +145,7 @@ glib-macros     = { git = "https://github.com/eugenehp/gtk-rs-core.git", branch 
 eegdino          = { path = "patches/eegdino-0.2.0" }
 # gpu-allocator 0.28.0: pin its `windows` dep to the 0.62 bucket. wgpu-hal 30.0.0
 # uses `windows 0.62`, but gpu-allocator's upstream `windows >=0.53,<=0.62` lets the
-# resolver attach it to the 0.61 node the Tauri stack anchors — the version skew
+# resolver attach it to the 0.61 node other crates anchor (the Tauri stack did) — the version skew
 # breaks the D3D12 suballocator on Windows (rc.18+ release failures). See the patch's
 # Cargo.toml for detail. Vendored copy differs from crates.io only in that pin.
 gpu-allocator    = { path = "patches/gpu-allocator-0.28.0" }
@@ -157,7 +155,7 @@ gpu-allocator    = { path = "patches/gpu-allocator-0.28.0" }
 # The vendored copy differs from crates.io only in that version bump; see the
 # patch's Cargo.toml. Drop it when upstream ships a reqwest 0.12 release.
 oura-api         = { path = "patches/oura-api-0.1.2" }
-# libduckdb-sys 1.20000.2: links its static-extension autoregister archive
+# libduckdb-sys 1.20001.0: links its static-extension autoregister archive
 # `+whole-archive`, which rustc bundles into the rlib and repacks in a temp dir
 # at the final link. On macOS ld64 refused that repacked member ("not 8-byte
 # aligned", v0.1.0-rc.4 release), and even when it links, the debug map points
@@ -170,7 +168,14 @@ oura-api         = { path = "patches/oura-api-0.1.2" }
 # The directory is named for the version: when duckdb bumps libduckdb-sys,
 # re-vendor the new version with the same two-line change, or Cargo stops
 # applying it ("patch ... was not used") and the warning comes back.
-libduckdb-sys    = { path = "patches/libduckdb-sys-1.20000.2" }
+libduckdb-sys    = { path = "patches/libduckdb-sys-1.20001.0" }
+# parquet 60.2.0: its ZSTD codec on `structured-zstd` (pure Rust) instead of
+# the C library (`zstd-sys`). Recordings are ZSTD pages; the frames are
+# standard, so files either one wrote read with the other. Only
+# `src/compression.rs` (`mod zstd_codec`) and the dependency differ. Named for
+# the version like the DuckDB patch: when parquet moves, re-vendor it, or
+# `npm test`'s lock check fails.
+parquet          = { path = "patches/parquet-60.2.0" }
 # Minimal [patch] set that keeps crates.io out of the lock (verified): rlx-models
 # still declares `version = "^0.2.x"` registry deps on the runtime stack, and
 # third-party crates (tribev2, …) pull registry `rlx-models-*`. Dropping any of
@@ -216,8 +221,8 @@ rlx-tensor       = { git = "https://github.com/MIT-RLX/rlx.git", branch = "main"
 # rlx-models 0.2.20 takes these two from the registry at `^0.2.20`. `rlx-mcu` is
 # not published at all (`cargo update` failed: "no matching package named
 # rlx-mcu"), and `rlx-optim` was resolving from crates.io beside the git stack.
-# rlx-models also asks the registry for rlx-opscope, rlx-collectives and
-# rlx-fpga, which nothing here enables yet; Cargo warns on every build about an
+# rlx-models also asks the registry for rlx-opscope and rlx-fpga, which
+# nothing here enables yet; Cargo warns on every build about an
 # unused patch, so add them when a feature pulls one in. Missing a new rlx
 # crate fails `cargo update` loudly while crates.io lags behind git, but once
 # the version is published it splits silently into a second copy.
@@ -225,7 +230,13 @@ rlx-mcu          = { git = "https://github.com/MIT-RLX/rlx.git", branch = "main"
 rlx-optim        = { git = "https://github.com/MIT-RLX/rlx.git", branch = "main" }
 rlx-macros       = { git = "https://github.com/MIT-RLX/rlx.git", branch = "main" }
 rlx-distributed  = { git = "https://github.com/MIT-RLX/rlx.git", branch = "main" }
-rlx-models-core   = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main" }
+# rlx-models' rlx-kimi-k3 (pulled in by rlx-models itself) asks the registry
+# for `rlx-collectives = "^0.2.20"`, which crates.io does not have yet.
+rlx-collectives  = { git = "https://github.com/MIT-RLX/rlx.git", branch = "main" }
+# rlx-models' rlx-dpdfnet asks the registry for `rlx-onnx-proto = "^0.2.20"`,
+# which crates.io does not have yet (`cargo update` failed on it).
+rlx-onnx-proto   = { git = "https://github.com/MIT-RLX/rlx.git", branch = "main" }
+rlx-models-core  = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main" }
 rlx-llama32       = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main" }
 rlx-vjepa2        = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main" }
 rlx-wav2vec2-bert = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main" }
@@ -242,13 +253,18 @@ rlx-assets        = { git = "https://github.com/MIT-RLX/rlx-models.git", branch 
 
 [workspace.dependencies]
 anyhow = "1"
+# zstd in pure Rust (terminal logs, iroh payloads, and Parquet via the
+# patched `parquet`). No `cli`: its `libc`; no `legacy`: pre-1.0 frames.
+structured-zstd = { version = "0.4.4", default-features = false, features = [
+    "std", "hash", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon",
+] }
 thiserror = "2"
 base64 = "0.23"
 rusqlite = { version = "0.43", features = ["bundled"] }
 # DuckDB — one version for the whole graph: libduckdb-sys declares
 # `links = "duckdb"`, so every crate that links it must agree on it.  (bids-rs
 # no longer does: bids-layout dropped its DuckDB index in 0.0.5.)
-duckdb = { version = "1.20000", features = ["bundled", "json"] }
+duckdb = { version = "1.20001", features = ["bundled", "json"] }
 # bids-rs — BIDS dataset reading/writing/validation (https://github.com/eugenehp/bids-rs).
 # Only the sqlite-free, network-free subcrates: the `bids` umbrella also pulls
 # bids-dataset (ureq 3 + its own TLS stack).
@@ -259,19 +275,14 @@ bids-validate = "0.0.6"
 bids-layout   = "0.0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# ── TLS crypto provider ──────────────────────────────────────────────────────
-#
-# rustls defaults to aws-lc-rs whose C build (aws-lc-sys) takes ~45 s on a
-# clean compile — the single biggest bottleneck.  ring is already in the dep
-# tree (via iroh/noq-proto) and builds in <2 s, so we force all workspace
-# consumers onto ring instead.  Crates that depend on rustls (directly or
-# transitively) should use this workspace dep.
-rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
-# Force the `deflate` feature on zip 4.x so tauri-plugin-updater can extract
-# Deflate-compressed entries. Without this, zip 4.6.1 is compiled without
-# flate2 and produces "unsupported compression method" when the updater tries
-# to unpack a .nsis.zip built with standard Deflate (method 8).
-zip = { version = "9", features = ["deflate"] }
+# Force the `deflate` feature on zip: without it, zip is compiled without
+# flate2 and fails on standard Deflate entries ("unsupported compression
+# method"). zip's defaults, less `zstd` (the C library; zip's `zstd-rs` is a
+# prerelease port that still assembles C on x86-64): skill-neutts' archives
+# are Deflate.
+zip = { version = "9", default-features = false, features = [
+    "aes-crypto", "bzip2", "deflate", "deflate64", "lzma", "ppmd", "time", "xz",
+] }
 
 # Ordered map/set. `unsync::BBTreeSet` / `unsync::BBTreeMap` are drop-in for
 # std's `BTreeSet` / `BTreeMap` — same methods, `Index`, `FromIterator` and
@@ -302,7 +313,11 @@ rlx-minimax  = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "ma
 rlx-nemotron = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
 rlx-gemma    = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
 rlx-neutts   = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
-rlx-kittentts = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
+rlx-pocket-tts = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
+rlx-voxtral-tts = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
+rlx-sesame = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
+rlx-gepard = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
+rlx-metavoice = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
 rlx-inflect-nano = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
 rlx-whisper   = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
 rlx-vad       = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main", default-features = false }
@@ -349,12 +364,12 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 # keep these as allow so the workspace can pass the strict push hook.
 unwrap_used            = "allow"
 # expect_used — downgraded: thread::spawn().expect(), NonZero::new(1).expect(),
-# and Tauri app builder .expect() are idiomatic and unrecoverable. The lint
+# and builder .expect()s at start-up are idiomatic and unrecoverable. The lint
 # catches ~50 legitimate uses vs ~0 bugs.  Use `lock_or_recover()` for Mutex.
 # expect_used          = "warn"
 panic                  = "allow"
 undocumented_unsafe_blocks = "deny"
-# needless_pass_by_value — disabled: Tauri #[command] handlers and actor-thread
+# needless_pass_by_value — disabled: axum handlers and actor-thread
 # spawn sites require owned types; the lint produces ~280 false positives.
 # needless_pass_by_value = "warn"
 redundant_closure_for_method_calls = "allow"
@@ -410,6 +425,27 @@ split-debuginfo = "off"
 
 [profile.dev.package."*"]
 debug = 0
+opt-level = 1
+
+# What draws each frame: unoptimised, scrolling and resizing lag.
+[profile.dev.package.threers]
+opt-level = 3
+debug = 0
+[profile.dev.package.threers-ui]
+opt-level = 3
+debug = 0
+[profile.dev.package.skill-app]
+opt-level = 1
+
+# The engine's hot path, sample by sample: band metrics (sample entropy is
+# quadratic in the window), the recording writer, the database. Unoptimised,
+# a debug engine took in ~222 of a 32-channel stream's 256 samples a second,
+# fell behind, and its device checks judged stale data.
+[profile.dev.package.skill-eeg]
+opt-level = 1
+[profile.dev.package.skill-data]
+opt-level = 1
+[profile.dev.package.skill-db]
 opt-level = 1
 
 # DuckDB is C++ built by `cc`, which takes its -O level from this profile; at

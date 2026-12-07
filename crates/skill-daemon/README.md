@@ -1,6 +1,6 @@
 # skill-daemon
 
-Local backend daemon for Skill. The Tauri app is a thin UI client; persistent
+Local backend daemon for Skill. The app (crates/skill-app) is a thin UI client and runs the daemon inside itself; persistent
 work (devices, LLM, ASR, embeddings, HTTP API) runs here.
 
 ## Run

@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS kss_responses (
     id          BIGINT  PRIMARY KEY DEFAULT nextval('kss_responses_id_seq'),
     score       BIGINT  NOT NULL CHECK (score BETWEEN 1 AND 9),
     triggered_by VARCHAR NOT NULL,    -- 'break_coach' | 'random' | 'manual'
-    surface     VARCHAR NOT NULL,    -- 'vscode' | 'tauri' | 'browser'
+    surface     VARCHAR NOT NULL,    -- 'vscode' | 'native' | 'browser' ('tauri': older app builds)
     in_flow     BIGINT  NOT NULL DEFAULT 0,
     focus_score DOUBLE,                -- contemporaneous focus score, NULL if unknown
     fatigue_idx DOUBLE,                -- contemporaneous EEG fatigue index, NULL if no headset
@@ -467,7 +467,7 @@ impl ValidationStore {
             .flatten()
     }
 
-    // ── Read-back queries (for the Tauri history view + correlation jobs) ───
+    // ── Read-back queries (for a history view + correlation jobs) ───
 
     pub fn recent_kss(&self, since: i64) -> Vec<(i64, u8, String, i64)> {
         let guard = self.conn.lock_or_recover();
@@ -550,7 +550,7 @@ impl ValidationRuntime {
 }
 
 /// What the scheduler decided to do.  Returned by `decide_prompt` so clients
-/// (VS Code, Tauri) don't reason about timing themselves.
+/// (VS Code, the app) don't reason about timing themselves.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PromptDecision {
@@ -624,7 +624,7 @@ pub fn decide_prompt(
             // Probabilistic random-control sample.  We use a deterministic
             // hash of the current minute so the decision is stable across
             // multiple `should_prompt` calls within the same minute (the
-            // daemon may be polled by both VS Code and Tauri).
+            // daemon may be polled by both VS Code and the app).
             if ctx.config.kss.trigger_random {
                 let minute = ctx.now_unix / 60;
                 let h = simple_hash(minute as u64) as f32 / u32::MAX as f32;
@@ -1015,7 +1015,7 @@ mod tests {
                 frustration: 55,
                 task_kind: "flow_block".into(),
                 task_duration_secs: Some(2700),
-                surface: "tauri".into(),
+                surface: "native".into(),
             })
             .unwrap();
         assert!(id > 0);
@@ -1026,7 +1026,7 @@ mod tests {
         let (_d, s) = open_tmp();
         let now = now_secs();
         s.log_prompt("kss", "break_coach", "vscode").unwrap();
-        s.log_prompt("tlx", "post_task", "tauri").unwrap();
+        s.log_prompt("tlx", "post_task", "native").unwrap();
         s.log_prompt("kss", "random", "vscode").unwrap();
         assert_eq!(s.prompt_count_since("kss", now - 60), 2);
         assert_eq!(s.prompt_count_since("tlx", now - 60), 1);

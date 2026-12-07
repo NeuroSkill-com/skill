@@ -67,44 +67,25 @@ rustc -V
 cargo -V
 ```
 
-## 4) Tauri/Linux GUI dependencies
+## 4) Window, tray and audio libraries
 
-Install the Linux system libraries used by Tauri/WebKit:
+The app draws with wgpu (Vulkan or GL) through winit (X11 or Wayland); its
+tray icon runs on GTK with an appindicator; shortcuts and the clipboard use
+X11:
 
 ```bash
 sudo apt install -y \
-  libwebkit2gtk-4.1-dev \
-  libjavascriptcoregtk-4.1-dev \
-  libsoup-3.0-dev \
   libgtk-3-dev \
   libayatana-appindicator3-dev \
-  librsvg2-dev \
-  patchelf
+  libxkbcommon-dev \
+  libwayland-dev \
+  libxdo-dev \
+  libasound2-dev
 ```
 
-If you are on an older Ubuntu image that does not provide `4.1`/`libsoup-3.0`,
-use the legacy equivalents:
-
-```bash
-sudo apt install -y \
-  libwebkit2gtk-4.0-dev \
-  libjavascriptcoregtk-4.0-dev \
-  libsoup2.4-dev
-```
-
-## 4.1) Tray runtime dependency (required for `tauri dev`)
-
-NeuroSkill's tray integration needs a runtime appindicator library at launch.
-Install one of these before running `npm run tauri dev`:
-
-```bash
-sudo apt install -y libayatana-appindicator3-1
-# fallback package on some Ubuntu images:
-# sudo apt install -y libappindicator3-1
-```
-
-Without one of these runtime packages, `npm run tauri dev` can fail at startup
-with `Failed to load ayatana-appindicator3 or appindicator3 dynamic library`.
+At run time the tray needs `libayatana-appindicator3-1` (or the older
+`libappindicator3-1`); without it the app runs without a tray icon, and
+closing the window quits it.
 
 ## 5) Bluetooth / device communication deps
 
@@ -143,75 +124,40 @@ curl https://install.duckdb.org | sh
 
 ## 8) Build after prerequisites are installed
 
-From repo root, use the Linux-native script entrypoints:
+From the repo root:
 
 ```bash
 npm install
 
-# 1) Build AppImage via Tauri
-npm run tauri:build -- --target x86_64-unknown-linux-gnu --bundles appimage
+# The app (the daemon inside) + skill-tty, release
+npm run build
 
-# 2) Build .deb + .rpm with system tools (dpkg-deb + rpmbuild)
-#    Reuses the release binary from step 1.
+# Portable tarball: NeuroSkill/ with neuroskill, resources/, skill-tty
+npm run dist:linux -- --target x86_64-unknown-linux-gnu --skip-build
+
+# .deb + .rpm with system tools (dpkg-deb + rpmbuild), reusing the build
 npm run dist:linux:system -- --target x86_64-unknown-linux-gnu --skip-build
 ```
 
-Optional portable tarball package:
-
-```bash
-npm run dist:linux -- --target x86_64-unknown-linux-gnu
-```
-
-### Validate daemon sidecar in Linux packaging
-
-```bash
-bash scripts/test-daemon-packaging.sh --os linux
-# or (build + verify)
-bash scripts/test-daemon-packaging.sh --os linux --build
-```
-
-Checks include:
-
-- `dist/linux/*/NeuroSkill/skill-daemon` exists and is executable
-- portable tarball contains `NeuroSkill/skill-daemon`
-
 Notes:
 
-- `tauri:build:linux:*` scripts now target AppImage-only bundling.
-- `.deb`/`.rpm` are produced by `scripts/package-linux-system-bundles.sh`.
-- For intentional cross-target x86_64 builds from non-x86_64 hosts, use:
-
-```bash
-ALLOW_LINUX_CROSS=1 npm run tauri:build -- --target x86_64-unknown-linux-gnu --bundles appimage
-ALLOW_LINUX_CROSS=1 bash scripts/package-linux-system-bundles.sh --target x86_64-unknown-linux-gnu
-```
+- `.deb`/`.rpm` install to `/opt/neuroskill`, launched by `/usr/bin/neuroskill`.
+- The portable tarball is also the update the app downloads: unpacked in a
+  folder the user can write, the app updates itself; installed from a
+  package, updates come from the package.
 
 ## Runtime warning troubleshooting
 
 ### `pkg-config has not been configured to support cross-compilation`
 
-If you run on an ARM Linux host (for example `aarch64`) and force:
-
-```bash
-npx tauri build --target x86_64-unknown-linux-gnu
-```
-
-Cargo switches to cross-compilation mode. GTK/WebKit sys crates (`glib-sys`,
-`gobject-sys`) then require a full x86_64 sysroot + cross `pkg-config`
-configuration (`PKG_CONFIG_SYSROOT_DIR`, `PKG_CONFIG_PATH`, etc.).
-
-For normal local builds, use your native target instead:
-
-```bash
-npm run tauri build -- --target aarch64-unknown-linux-gnu
-```
-
-For x86_64 release artifacts, build on an x86_64 Linux runner (recommended),
-or set up a complete x86_64 cross toolchain + sysroot before invoking Tauri.
+Building for another architecture than the host's (say x86_64 on an ARM
+host) needs a full sysroot and cross `pkg-config` for the GTK crates the tray
+uses (`PKG_CONFIG_SYSROOT_DIR`, `PKG_CONFIG_PATH`, …). Build on a host of the
+target's architecture (CI does), or set those up first.
 
 ### `libEGL warning: egl: failed to create dri2 screen`
 
-These warnings usually come from Mesa/WebKit probing GPU backends. On some
+These warnings usually come from Mesa probing GPU backends. On some
 Linux setups (remote sessions, mixed Wayland/X11 stacks, unsupported drivers)
 the probe fails before falling back.
 
@@ -220,7 +166,7 @@ If the app otherwise works, this warning is typically non-fatal.
 To force a software-rendering fallback in dev:
 
 ```bash
-WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 npm run tauri dev
+LIBGL_ALWAYS_SOFTWARE=1 npm run dev
 ```
 
 ### `Failed to load ayatana-appindicator3 or appindicator3 dynamic library`
@@ -231,7 +177,7 @@ Install the tray runtime dependency and retry:
 sudo apt install -y libayatana-appindicator3-1
 # fallback package on some Ubuntu images:
 # sudo apt install -y libappindicator3-1
-npm run tauri dev
+npm run dev
 ```
 
 ### `[input-monitor] xprintidle not found`
@@ -244,8 +190,3 @@ sudo apt install xprintidle
 
 On Wayland sessions, `xprintidle` does not work (X11-only), so idle
 keyboard/mouse tracking is unavailable.
-
-### `[updater] ... fallback platforms ... not found`
-
-Linux release artifacts are currently not published in the updater feed, so
-automatic update checks can be unavailable depending on architecture.

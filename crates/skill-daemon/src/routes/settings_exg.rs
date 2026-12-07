@@ -55,7 +55,7 @@ pub fn probe_weights_for_config(config: &ExgModelConfig) -> Option<(String, Stri
     }
 
     let catalog: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../src-tauri/exg_catalog.json")).ok()?;
+        serde_json::from_str(include_str!("../../../../catalogs/exg_catalog.json")).ok()?;
     let backend = config.model_backend.as_str();
 
     if backend == "lumamba" {
@@ -881,7 +881,7 @@ pub(crate) async fn trigger_weights_download_impl(State(state): State<AppState>)
     }
 
     let catalog: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../src-tauri/exg_catalog.json")).unwrap_or_default();
+        serde_json::from_str(include_str!("../../../../catalogs/exg_catalog.json")).unwrap_or_default();
     let backend_str = config.model_backend.as_str().to_string();
     let (hf_repo, weights_file, config_file) = resolve_download_target(&catalog, &config);
 
@@ -1192,11 +1192,48 @@ pub(crate) async fn rebuild_index_impl() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "ok": true, "message": "index rebuild queued in daemon" }))
 }
 
+/// Body of `POST /v1/models/select-family`.
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct SelectFamilyRequest {
+    /// A family id of `exg_catalog.json` (`zuna`, `luna-large`, …).
+    pub family: String,
+    /// Where its weights come from: a HuggingFace repo or `local:<path>`;
+    /// the family's own repo when left out.
+    #[serde(default)]
+    pub repo: Option<String>,
+}
+
+/// Makes a catalog family the active EXG model: which config fields that
+/// sets (a variant and repo of its own for LUNA, EEG-DINO and LuMamba,
+/// `hf_repo` for the rest) is decided here, once, for every client.
+pub(crate) async fn select_exg_family_impl(
+    State(state): State<AppState>,
+    Json(req): Json<SelectFamilyRequest>,
+) -> Result<Json<serde_json::Value>, (axum::http::StatusCode, Json<serde_json::Value>)> {
+    const BUNDLED: &str = include_str!("../../../../catalogs/exg_catalog.json");
+    let refuse = |e: String| {
+        (
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"ok": false, "error": e})),
+        )
+    };
+    let catalog: serde_json::Value = serde_json::from_str(BUNDLED).unwrap_or_default();
+    let family_repo = catalog["families"][&req.family]["repo"].as_str().map(str::to_string);
+    let Some(repo) = req.repo.or(family_repo) else {
+        return Err(refuse(format!("no family {:?} in the catalog", req.family)));
+    };
+    let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let mut config = load_model_config(&skill_dir);
+    config.select_family(&req.family, &repo).map_err(refuse)?;
+    save_model_config(&skill_dir, &config);
+    Ok(Json(serde_json::json!({"ok": true, "config": config})))
+}
+
 pub(crate) async fn get_exg_catalog_impl(State(state): State<AppState>) -> Json<serde_json::Value> {
     let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
 
     let v = tokio::task::spawn_blocking(move || {
-        const BUNDLED: &str = include_str!("../../../../src-tauri/exg_catalog.json");
+        const BUNDLED: &str = include_str!("../../../../catalogs/exg_catalog.json");
         let mut v: serde_json::Value = serde_json::from_str(BUNDLED).unwrap_or_default();
 
         if let Some(families) = v.get_mut("families").and_then(|f| f.as_object_mut()) {
@@ -1279,6 +1316,14 @@ pub(crate) async fn get_exg_catalog_impl(State(state): State<AppState>) -> Json<
         };
         if let Some(obj) = v.as_object_mut() {
             obj.insert("active_model".to_string(), serde_json::json!(active_name));
+            // Which family that is, by id: what a picker shows selected.
+            let ids: Vec<String> = obj
+                .get("families")
+                .and_then(|f| f.as_object())
+                .map(|f| f.keys().cloned().collect())
+                .unwrap_or_default();
+            let active = config.active_family(ids.iter().map(String::as_str));
+            obj.insert("active_family".to_string(), serde_json::json!(active));
         }
 
         v
@@ -1291,6 +1336,37 @@ pub(crate) async fn get_exg_catalog_impl(State(state): State<AppState>) -> Json<
 
 #[cfg(test)]
 mod tests {
+    /// A family alone is enough: its repo comes from the catalog, the config
+    /// reads back as that family, and an unknown one changes nothing.
+    #[tokio::test]
+    async fn select_family_sets_the_config_once_for_every_client() {
+        let td = tempfile::TempDir::new().unwrap();
+        let state = crate::state::AppState::new_for_tests("t".into(), td.path().to_path_buf());
+        let r = super::select_exg_family_impl(
+            axum::extract::State(state.clone()),
+            axum::Json(super::SelectFamilyRequest {
+                family: "luna-base".into(),
+                repo: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.0["config"]["model_backend"], "luna");
+        let Json(cat) = super::get_exg_catalog_impl(axum::extract::State(state.clone())).await;
+        assert_eq!(cat["active_family"], "luna-base");
+        let refused = super::select_exg_family_impl(
+            axum::extract::State(state.clone()),
+            axum::Json(super::SelectFamilyRequest {
+                family: "nope".into(),
+                repo: None,
+            }),
+        )
+        .await;
+        assert!(refused.is_err());
+        let Json(cat) = super::get_exg_catalog_impl(axum::extract::State(state)).await;
+        assert_eq!(cat["active_family"], "luna-base");
+    }
+
     use super::*;
 
     fn mk_state() -> (tempfile::TempDir, AppState) {
@@ -1335,7 +1411,7 @@ mod tests {
     #[test]
     fn family_id_for_config_resolves_reve_by_hf_repo() {
         let catalog: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../src-tauri/exg_catalog.json")).unwrap();
+            serde_json::from_str(include_str!("../../../../catalogs/exg_catalog.json")).unwrap();
         let mut cfg = skill_eeg::eeg_model_config::ExgModelConfig::default();
         cfg.model_backend = skill_eeg::eeg_model_config::ExgModelBackend::Reve;
         cfg.hf_repo = "brain-bzh/reve-large".into();
@@ -1347,7 +1423,7 @@ mod tests {
     #[test]
     fn family_id_for_config_resolves_lumamba_variant() {
         let catalog: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../src-tauri/exg_catalog.json")).unwrap();
+            serde_json::from_str(include_str!("../../../../catalogs/exg_catalog.json")).unwrap();
         let mut cfg = skill_eeg::eeg_model_config::ExgModelConfig::default();
         cfg.model_backend = skill_eeg::eeg_model_config::ExgModelBackend::Lumamba;
         cfg.lumamba_variant = "lejepa-recon-128".into();

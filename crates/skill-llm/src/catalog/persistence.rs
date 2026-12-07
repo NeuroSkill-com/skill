@@ -18,14 +18,14 @@ use crate::config::ModelDiscoveryConfig;
 use std::path::{Path, PathBuf};
 
 /// The bundled default catalog, embedded at compile time.
-const BUNDLED_CATALOG_JSON: &str = include_str!("../../../../src-tauri/llm_catalog.json");
+const BUNDLED_CATALOG_JSON: &str = include_str!("../../../../catalogs/llm_catalog.json");
 
 /// Parse and return the bundled catalog.  Panics at startup (compile-time
 /// guarantee) if `llm_catalog.json` contains invalid JSON.
 fn bundled() -> LlmCatalog {
     #[allow(clippy::expect_used)]
     parse_catalog_json(BUNDLED_CATALOG_JSON)
-        .expect("src-tauri/llm_catalog.json is not valid JSON — fix it and recompile")
+        .expect("catalogs/llm_catalog.json is not valid JSON — fix it and recompile")
 }
 
 impl Default for LlmCatalog {
@@ -263,6 +263,32 @@ impl LlmCatalog {
             .and_then(|e| e.local_path.clone())
     }
 
+    /// With no model selected, selects a downloaded one — a recommended one
+    /// first, then the smallest — so Start has something to load; whether it
+    /// did. A selection is never changed (issue #92: a chosen model that is
+    /// not downloaded must not quietly load another).
+    pub fn pick_downloaded(&mut self) -> bool {
+        if !self.active_model.is_empty() {
+            return false;
+        }
+        let best = self
+            .entries
+            .iter()
+            .filter(|e| !e.is_mmproj() && e.state == DownloadState::Downloaded && e.local_path.is_some())
+            .min_by(|a, b| {
+                b.recommended
+                    .cmp(&a.recommended)
+                    .then(a.size_gb.partial_cmp(&b.size_gb).unwrap_or(std::cmp::Ordering::Equal))
+            });
+        match best {
+            Some(e) => {
+                self.active_model = e.filename.clone();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The model file to load: the selected model when it is downloaded, else
     /// the configured `model_path`, but only when nothing is selected or that
     /// file *is* the selected model.
@@ -409,6 +435,22 @@ mod model_path_tests {
             cat.model_path_to_load(Some(&old)),
             Some(PathBuf::from("/models/a.gguf"))
         );
+    }
+
+    /// Nothing selected: Start's pick is a downloaded model, which then
+    /// loads; a selection is left alone; nothing downloaded, no pick.
+    #[test]
+    fn with_nothing_selected_a_downloaded_model_is_picked() {
+        let (mut cat, a, b) = catalog();
+        cat.active_model.clear();
+        assert!(!cat.pick_downloaded(), "nothing downloaded");
+        mark_downloaded(&mut cat, &b, Path::new("/models/b.gguf"));
+        assert!(cat.pick_downloaded());
+        assert_eq!(cat.active_model, b);
+        assert_eq!(cat.model_path_to_load(None), Some(PathBuf::from("/models/b.gguf")));
+        cat.active_model = a.clone();
+        assert!(!cat.pick_downloaded(), "a choice is kept (#92)");
+        assert_eq!(cat.active_model, a);
     }
 
     /// Issue #92: selecting a model that isn't downloaded loaded the old one.

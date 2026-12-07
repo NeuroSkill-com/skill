@@ -226,7 +226,7 @@ fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
 
 // ── OCR engine ────────────────────────────────────────────────────────────────
 
-/// Download an OCR model file if it doesn't exist yet. Public alias for Tauri commands.
+/// Download an OCR model file if it doesn't exist yet. Public alias for the daemon's routes.
 pub fn download_ocr_model_pub(url: &str, dest: &Path) -> bool {
     download_ocr_model(url, dest)
 }
@@ -1453,7 +1453,7 @@ fn run_embed_thread(
     eprintln!("[screenshot-embed] thread exiting — indexes saved");
 }
 
-// ── Public query functions (called from Tauri commands) ───────────────────────
+// ── Public query functions (called from the daemon's routes) ───────────────────────
 
 /// Search screenshots by embedding vector using the HNSW index.
 pub fn search_by_vector(

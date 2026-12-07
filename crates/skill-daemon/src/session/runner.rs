@@ -607,6 +607,7 @@ pub(crate) async fn run_adapter_session(
                         if let Some(check) = last_clock_check.as_ref() {
                             trace.on_clock_check(check);
                         }
+                        seen_now(&state, &info);
                         pipeline_identity = Some(info.clone());
                         match open_pipeline(&state, &skill_dir, &current_desc, &info, &hooks, adapter.eeg_scale_uv()) {
                             Ok(p) => {
@@ -958,6 +959,10 @@ pub(crate) async fn run_adapter_session(
         }
     }
 
+    if let Some(info) = pipeline_identity.as_ref() {
+        seen_now(&state, info);
+    }
+
     // Lossless recording: a last attempt for samples still held.
     if !held.is_empty() {
         if pipeline.is_none() {
@@ -977,6 +982,27 @@ pub(crate) async fn run_adapter_session(
 
     if let Some(ref mut pipe) = pipeline {
         pipe.finalize();
+    }
+}
+
+/// Remembers that the session's device, and those recorded alongside it, were
+/// there now, where they are paired.
+fn seen_now(state: &AppState, info: &skill_devices::session::DeviceInfo) {
+    let alongside = super::companion::live();
+    let there = |p: &skill_daemon_common::PairedDeviceResponse| {
+        skill_daemon_common::ble_id::same_device(&p.id, &info.id)
+            || p.name == info.name
+            || alongside.iter().any(|c| c.connected && c.name == p.name)
+    };
+    let mut any = false;
+    if let Ok(mut s) = state.status.lock() {
+        for p in s.paired_devices.iter_mut().filter(|p| there(p)) {
+            p.last_seen = skill_daemon_state::util::now_unix_secs();
+            any = true;
+        }
+    }
+    if any {
+        skill_daemon_state::util::persist_paired_devices(state);
     }
 }
 
@@ -1083,6 +1109,31 @@ mod tests {
     fn test_state(dir: &std::path::Path) -> AppState {
         std::fs::create_dir_all(dir).unwrap();
         AppState::new_for_tests("test".to_string(), dir.to_path_buf())
+    }
+
+    #[tokio::test]
+    async fn a_paired_device_is_last_seen_when_its_session_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let paired = |id: &str, name: &str| skill_daemon_common::PairedDeviceResponse {
+            id: id.into(),
+            name: name.into(),
+            last_seen: 5,
+        };
+        state.status.lock().unwrap().paired_devices =
+            vec![paired("ble:ab-cd", "MuseS-8734"), paired("ble:ff-ff", "Other")];
+        seen_now(
+            &state,
+            &skill_devices::session::DeviceInfo {
+                name: "MuseS-8734".into(),
+                id: "ble:AB-CD".into(),
+                ..Default::default()
+            },
+        );
+        let seen: Vec<u64> = (state.status.lock().unwrap().paired_devices.iter())
+            .map(|p| p.last_seen)
+            .collect();
+        assert!(seen[0] > 1_700_000_000 && seen[1] == 5, "{seen:?}");
     }
 
     fn eeg_desc(kind: &'static str, ch: usize, rate: f64) -> DeviceDescriptor {
@@ -1500,6 +1551,79 @@ mod tests {
         } else {
             let metrics = count_named(dir.path(), |s| s.starts_with("exg_") && s.ends_with("_metrics.csv"));
             assert!(metrics > 0, "expected at least one EXG artifact");
+        }
+    }
+
+    /// With "discard recordings not worn" on, a session whose electrodes
+    /// never read (a flat signal: the headset on the desk) leaves nothing.
+    #[tokio::test]
+    async fn an_unworn_recording_is_discarded_when_asked() {
+        let dir = TempDir::new().unwrap();
+        let mut settings = skill_settings::load_settings(dir.path());
+        settings.discard_unworn = true;
+        let path = skill_settings::settings_path(dir.path());
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        std::fs::write(&path, serde_json::to_vec(&settings).unwrap()).unwrap();
+        let state = test_state(dir.path());
+        let mut adapter = MockAdapter::new(eeg_desc("muse", 4, 256.0));
+        adapter.eeg_session("Muse-Test", 4, 512, 256.0);
+        run(state, adapter).await;
+        let left = count_named(dir.path(), |s| s.starts_with("exg_"));
+        assert_eq!(left, 0, "{:?}", files_recursive(dir.path()));
+    }
+
+    /// Put on after 50 s and taken off 20 s later: with "discard recordings
+    /// not worn" on, the file keeps the worn part and 5 s either side, its
+    /// sidecar saying as much.
+    #[tokio::test]
+    async fn a_recording_is_trimmed_to_the_time_it_was_worn() {
+        let dir = TempDir::new().unwrap();
+        let mut settings = skill_settings::load_settings(dir.path());
+        settings.discard_unworn = true;
+        let path = skill_settings::settings_path(dir.path());
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        std::fs::write(&path, serde_json::to_vec(&settings).unwrap()).unwrap();
+        let state = test_state(dir.path());
+        let rate = 256.0;
+        let mut adapter = MockAdapter::new(eeg_desc("muse", 4, rate));
+        adapter.push(DeviceEvent::Connected(DeviceInfo {
+            name: "Muse-Test".into(),
+            id: "mock:Muse-Test".into(),
+            ..Default::default()
+        }));
+        let (off, on) = (50 * 256, 20 * 256);
+        for i in 0..(off + on + off) {
+            let worn = (off..off + on).contains(&i);
+            let v = if worn {
+                30.0 * (std::f64::consts::TAU * 10.0 * i as f64 / rate).sin()
+            } else {
+                0.0
+            };
+            adapter.push(DeviceEvent::Eeg(EegFrame {
+                channels: vec![v; 4],
+                timestamp_s: i as f64 / rate,
+            }));
+        }
+        adapter.push(DeviceEvent::Disconnected);
+        run(state, adapter).await;
+
+        let csv = files_recursive(dir.path())
+            .into_iter()
+            .find(|p| {
+                let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                n.starts_with("exg_") && (n.ends_with(".csv") || n.ends_with(".parquet")) && !n[4..].contains('_')
+            })
+            .expect("the recording is kept: it was worn");
+        let meta: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(csv.with_extension("json")).unwrap()).unwrap();
+        let kept = meta["total_samples"].as_u64().unwrap();
+        // ~20 s worn and 5 s either side (the quality monitor sees it a
+        // window late, and only some 8 times a second)
+        let secs = kept as f64 / rate;
+        assert!((25.0..36.0).contains(&secs), "kept {secs:.1} s of 120");
+        if csv.extension().is_some_and(|e| e == "csv") {
+            let rows = std::fs::read_to_string(&csv).unwrap().lines().count() as u64 - 1;
+            assert_eq!(rows, kept, "the file and its sidecar agree");
         }
     }
 
@@ -3549,15 +3673,26 @@ mod tests {
         // load stores a fraction of real time before the session is cancelled); that every one
         // of them is right does not.
         assert!(rows.len() >= 250, "{} rows of ~{pushed} pushed", rows.len());
-        let k_of = |r: &(f64, f64, f64)| ((r.0 - unix0 - 1.0) * RATE).round() as i64;
-        for w in rows.windows(2) {
-            assert_eq!(k_of(&w[1]), k_of(&w[0]) + 1, "consecutive samples at {}", w[0].0);
-        }
-        for r in &rows {
-            let k = k_of(r);
+        // Where sample k belongs on this machine's Unix clock. `unix0` is one reading of the
+        // two clocks' offset, off by however long this thread was held between its two reads
+        // (milliseconds, on a loaded machine): so the stamps are held to one steady clock
+        // exactly, and that clock to this machine's within 20 ms — not the source's claimed
+        // one, decades away.
+        let ideal = |k: i64| unix0 + 1.0 + k as f64 / RATE;
+        // (which sample the first row is: its value is k mod 4096, its stamp says roughly where)
+        let near = ((rows[0].0 - unix0 - 1.0) * RATE).round() as i64;
+        let k0 = near + ((rows[0].1 as i64 - near + 2048).rem_euclid(4096) - 2048);
+        let off = rows[0].0 - ideal(k0);
+        assert!(
+            off.abs() < 0.02,
+            "the recording's clock is {off:.4} s from this machine's"
+        );
+        for (i, r) in rows.iter().enumerate() {
+            // (consecutive: row i is sample k0 + i)
+            let k = k0 + i as i64;
             assert!(
-                (r.0 - (unix0 + 1.0 + k as f64 / RATE)).abs() < 0.0008,
-                "stamp {} of sample {k}",
+                (r.0 - ideal(k) - off).abs() < 0.0008,
+                "stamp {} of sample {k} (row {i})",
                 r.0
             );
             assert_eq!(r.1, (k % 4096) as f64, "channel 1 of sample {k}");
@@ -3600,7 +3735,7 @@ mod tests {
 
     // ── 20b. Virtual LSL → daemon discover + connect_lsl + status ─────────
     //
-    // Exercises the full daemon integration path that the Tauri UI would
+    // Exercises the full daemon integration path that the app's UI would
     // hit: start virtual source → discover_streams() finds it →
     // connect_lsl("lsl:SkillVirtualEEG") routes through daemon connect
     // logic → run_adapter_session → AppState.status reflects the connected

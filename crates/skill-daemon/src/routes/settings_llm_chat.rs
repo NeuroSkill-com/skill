@@ -310,7 +310,8 @@ pub(crate) fn chat_device_notice(state: &AppState) -> Option<ChatDeviceNotice> {
     };
     Some(ChatDeviceNotice {
         prompt_context: health.prompt_context()?,
-        notice: health.notice_markdown(detailed)?,
+        // (in the app's language; the model's context stays English)
+        notice: crate::monitor::chat_notice(&health, detailed)?,
     })
 }
 
@@ -336,6 +337,14 @@ pub(crate) async fn llm_chat_completions_impl(
     use axum::response::IntoResponse;
 
     let want_stream = req.stream.unwrap_or(false);
+    // Paired with the actor's `chat request` / `chat done`: a gap between this
+    // and `chat request` is time spent before the model (a 3.5 min one hid
+    // there, in skill ranking, with nothing logged).
+    tracing::info!(
+        stream = want_stream,
+        messages = req.messages.len(),
+        "chat completion received"
+    );
 
     #[cfg(feature = "llm")]
     {
@@ -390,8 +399,10 @@ pub(crate) async fn llm_chat_completions_impl(
         );
 
         if want_stream {
-            // SSE streaming response
-            let (tx, rx) = tokio::sync::mpsc::channel::<String>(64);
+            // SSE streaming response. Unbounded: the delta callbacks are sync and
+            // can't wait, and the old 64-slot `try_send` dropped tokens from the
+            // middle of the answer whenever the client fell 64 chunks behind.
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
             let chat_id2 = chat_id.clone();
 
             tokio::spawn(async move {
@@ -419,7 +430,7 @@ pub(crate) async fn llm_chat_completions_impl(
                                 "object": "chat.completion.chunk",
                                 "choices": [{"index": 0, "delta": delta_obj, "finish_reason": serde_json::Value::Null}],
                             });
-                            let _ = tx.try_send(format!("data: {}\n\n", chunk));
+                            let _ = tx.send(format!("data: {}\n\n", chunk));
                         }
                     },
                     |evt| {
@@ -449,7 +460,7 @@ pub(crate) async fn llm_chat_completions_impl(
                                 "object": "chat.completion.chunk",
                                 "choices": [{"index": 0, "delta": {"phase": phase}, "finish_reason": serde_json::Value::Null}],
                             });
-                            let _ = tx.try_send(format!("data: {}\n\n", chunk));
+                            let _ = tx.send(format!("data: {}\n\n", chunk));
                         }
                     },
                 ).await;
@@ -462,7 +473,7 @@ pub(crate) async fn llm_chat_completions_impl(
                         "object": "chat.completion.chunk",
                         "choices": [{"index": 0, "delta": {field: &buf}, "finish_reason": serde_json::Value::Null}],
                     });
-                    let _ = tx.try_send(format!("data: {}\n\n", chunk));
+                    let _ = tx.send(format!("data: {}\n\n", chunk));
                 }
 
                 // Device notice, as one more content delta.
@@ -472,7 +483,7 @@ pub(crate) async fn llm_chat_completions_impl(
                         "object": "chat.completion.chunk",
                         "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": serde_json::Value::Null}],
                     });
-                    let _ = tx.try_send(format!("data: {}\n\n", chunk));
+                    let _ = tx.send(format!("data: {}\n\n", chunk));
                 }
 
                 // Send final chunk with finish_reason and usage
@@ -492,19 +503,19 @@ pub(crate) async fn llm_chat_completions_impl(
                                 "total_tokens": prompt_tokens + completion_tokens,
                             },
                         });
-                        let _ = tx.send(format!("data: {}\n\n", final_chunk)).await;
+                        let _ = tx.send(format!("data: {}\n\n", final_chunk));
                     }
                     Err(e) => {
                         let err_chunk = serde_json::json!({
                             "error": { "message": e.to_string() },
                         });
-                        let _ = tx.send(format!("data: {}\n\n", err_chunk)).await;
+                        let _ = tx.send(format!("data: {}\n\n", err_chunk));
                     }
                 }
-                let _ = tx.send("data: [DONE]\n\n".to_string()).await;
+                let _ = tx.send("data: [DONE]\n\n".to_string());
             });
 
-            let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
+            let stream = tokio_stream::wrappers::UnboundedReceiverStream::new(rx);
             let body = axum::body::Body::from_stream(stream.map(|s| Ok::<_, std::convert::Infallible>(s)));
             return axum::response::Response::builder()
                 .header("Content-Type", "text/event-stream")
@@ -840,13 +851,22 @@ mod device_notice_tests {
     fn full_advice_first_then_a_short_reminder_until_problems_change() {
         let (_td, st) = state_with(vec![no_signal_af7()]);
         let first = chat_device_notice(&st).unwrap();
-        assert!(first.notice.contains("Moisten the forehead sensor"), "{}", first.notice);
+        // (in the app's language: what to do with the electrode named)
+        assert!(
+            first.notice.contains("No signal on AF7. Adjust the headset"),
+            "{}",
+            first.notice
+        );
         assert!(first.notice.contains("3 of 4 electrodes"), "{}", first.notice);
         assert!(first.prompt_context.contains("Answer the user's question fully"));
 
         let again = chat_device_notice(&st).unwrap();
-        assert!(again.notice.contains("No signal on AF7"));
-        assert!(!again.notice.contains("Moisten"), "reminder only: {}", again.notice);
+        assert!(
+            again.notice.contains("No signal on an electrode (AF7)"),
+            "{}",
+            again.notice
+        );
+        assert!(!again.notice.contains("Adjust"), "reminder only: {}", again.notice);
 
         st.device_health.lock().unwrap().issues.push(HealthIssue {
             code: "battery_low".into(),
@@ -856,7 +876,11 @@ mod device_notice_tests {
             channels: vec![],
         });
         let changed = chat_device_notice(&st).unwrap();
-        assert!(changed.notice.contains("Charge it soon"), "{}", changed.notice);
+        assert!(
+            changed.notice.contains("15% left. Charge it soon"),
+            "{}",
+            changed.notice
+        );
     }
 
     #[test]
@@ -873,5 +897,88 @@ mod device_notice_tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[0]["role"], "system");
         assert_eq!(out[1]["role"], "user");
+    }
+}
+
+#[cfg(all(test, feature = "llm"))]
+mod stream_tests {
+    use super::*;
+    use skill_llm::{GenMetrics, InferRequest, InferToken, LlmServerState};
+
+    /// A daemon whose model is a stand-in: for each request it says
+    /// `prefill`, sends `n` one-word tokens and finishes, then reports that
+    /// it is done on the returned channel.
+    fn with_fake_model(n: usize) -> (tempfile::TempDir, AppState, tokio::sync::mpsc::UnboundedReceiver<()>) {
+        let td = tempfile::tempdir().unwrap();
+        let st = AppState::new_for_tests("t".into(), td.path().to_path_buf());
+        let (srv, mut requests) = LlmServerState::with_actor_channel("fake");
+        *st.llm_state_cell.lock().unwrap() = Some(srv);
+        let (done_tx, done_rx) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            while let Some(req) = requests.blocking_recv() {
+                if let InferRequest::Generate { token_tx, .. } = req {
+                    token_tx.send(InferToken::Status("prefill".into())).ok();
+                    for i in 0..n {
+                        token_tx.send(InferToken::Delta(format!("w{i} "))).ok();
+                    }
+                    token_tx
+                        .send(InferToken::Done {
+                            finish_reason: "stop".into(),
+                            prompt_tokens: 3,
+                            completion_tokens: n,
+                            n_ctx: 4096,
+                            metrics: GenMetrics::default(),
+                        })
+                        .ok();
+                    done_tx.send(()).ok();
+                }
+            }
+        });
+        (td, st, done_rx)
+    }
+
+    /// The `data:` payloads of an SSE body, in order.
+    async fn sse_payloads(resp: axum::response::Response) -> Vec<String> {
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        String::from_utf8(body.to_vec())
+            .unwrap()
+            .lines()
+            .filter_map(|l| l.strip_prefix("data: ").map(str::to_string))
+            .collect()
+    }
+
+    fn stream_request() -> ChatCompletionsRequest {
+        serde_json::from_value(serde_json::json!({
+            "messages": [{"role": "user", "content": "hi"}],
+            "stream": true,
+            "params": {"max_tokens": 1000},
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_slow_reader_still_gets_every_token_and_prefill_comes_first() {
+        // (more tokens than the old 64-chunk queue, which dropped the rest)
+        const N: usize = 500;
+        let (_td, st, mut done) = with_fake_model(N);
+        let resp = llm_chat_completions_impl(State(st), Json(stream_request())).await;
+
+        // The slow reader: nothing is read until the model has sent it all
+        // and the daemon has had time to queue it.
+        done.recv().await.expect("the fake model answered");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let payloads = sse_payloads(resp).await;
+        let chunks: Vec<serde_json::Value> = payloads.iter().filter_map(|p| serde_json::from_str(p).ok()).collect();
+        let delta = |c: &serde_json::Value| c["choices"][0]["delta"].clone();
+
+        assert_eq!(delta(&chunks[0])["phase"], "prefill", "first chunk: {}", chunks[0]);
+        let text: String = chunks
+            .iter()
+            .filter_map(|c| delta(c)["content"].as_str().map(str::to_string))
+            .collect();
+        let expected: String = (0..N).map(|i| format!("w{i} ")).collect();
+        assert_eq!(text, expected, "every token, in order");
+        assert_eq!(payloads.last().map(String::as_str), Some("[DONE]"));
     }
 }

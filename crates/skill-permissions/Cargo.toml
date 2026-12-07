@@ -1,0 +1,15 @@
+[package]
+name = "skill-permissions"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "OS privacy permissions: whether this process holds them, and opening the settings pane that grants each"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

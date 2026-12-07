@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# ── Linux portable tarball ────────────────────────────────────────────────────
+#
+# The app's portable folder (scripts/assemble-native.mjs: neuroskill and
+# resources/), with skill-tty, an icon and a .desktop file beside them,
+# archived as dist/linux/<target>/NeuroSkill_<ver>_linux-<arch>.tar.gz.
+# Unpacked anywhere it runs as is; it is also the update the app's updater
+# lays over an installed folder.
+#
+# Usage: scripts/package-linux-dist.sh [--target <triple>] [--skip-build] [--output <dir>]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -6,30 +15,15 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 target=""
 skip_build=0
-features="custom-protocol"
 output_root=""
-
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --target)
-      target="${2:-}"
-      shift 2
-      ;;
-    --features)
-      features="${2:-}"
-      shift 2
-      ;;
-    --skip-build)
-      skip_build=1
-      shift
-      ;;
-    --output)
-      output_root="${2:-}"
-      shift 2
-      ;;
+    --target) target="${2:-}"; shift 2 ;;
+    --skip-build) skip_build=1; shift ;;
+    --output) output_root="${2:-}"; shift 2 ;;
     *)
       echo "Unknown argument: $1" >&2
-      echo "Usage: $0 [--target <triple>] [--features <cargo-features>] [--skip-build] [--output <dir>]" >&2
+      echo "Usage: $0 [--target <triple>] [--skip-build] [--output <dir>]" >&2
       exit 1
       ;;
   esac
@@ -37,113 +31,46 @@ done
 
 if [[ -z "$target" ]]; then
   case "$(uname -m)" in
-    x86_64)  target="x86_64-unknown-linux-gnu" ;;
+    x86_64) target="x86_64-unknown-linux-gnu" ;;
     aarch64) target="aarch64-unknown-linux-gnu" ;;
-    *)
-      echo "Unsupported host arch: $(uname -m). Please pass --target explicitly." >&2
-      exit 1
-      ;;
+    *) echo "Unsupported host arch: $(uname -m). Pass --target." >&2; exit 1 ;;
   esac
 fi
+output_root="${output_root:-$ROOT_DIR/dist/linux/$target}"
+version="$(head -n1 "$ROOT_DIR/VERSION" | tr -d '[:space:]')"
+release_dir="$ROOT_DIR/target/$target/release"
 
-if [[ -z "$output_root" ]]; then
-  output_root="$ROOT_DIR/dist/linux/$target"
-fi
-
-version="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
-binary_path="$ROOT_DIR/src-tauri/target/$target/release/skill"
-resources_dir="$ROOT_DIR/src-tauri/resources"
-
-echo "→ Linux portable package target: $target"
-echo "→ Version: $version"
-
+echo "→ Linux portable package: $target v$version"
 if [[ "$skip_build" -eq 0 ]]; then
-  echo "→ Building release binary without Tauri bundling"
-  node "$ROOT_DIR/scripts/tauri-build.js" build \
-    --target "$target" \
-    --features "$features" \
-    --no-bundle
+  node "$ROOT_DIR/scripts/compile-product.mjs" --target "$target" --release
 fi
 
-if [[ ! -f "$binary_path" ]]; then
-  echo "Expected release binary not found: $binary_path" >&2
+tty="$release_dir/skill-tty"
+if [[ ! -f "$tty" ]]; then
+  echo "ERROR: skill-tty not found at $tty (node scripts/compile-product.mjs --target $target)" >&2
   exit 1
 fi
 
-if [[ ! -d "$resources_dir/neutts-samples" ]]; then
-  echo "Missing resources/neutts-samples." >&2
-  exit 1
-fi
-
-package_root="$output_root/NeuroSkill"
-archive_name="NeuroSkill_${version}_${target}_linux-portable.tar.gz"
-archive_path="$output_root/$archive_name"
-
-rm -rf "$package_root"
-mkdir -p "$package_root/resources"
-
-cp "$binary_path" "$package_root/skill"
-chmod +x "$package_root/skill"
-
-# ── Bundle skill-daemon + skill-tty Tauri sidecars ───────────────────────────
-# Try the release target directory first (CI build), then Tauri sidecar dir.
-bundle_sidecar() {
-  local name="$1"
-  local candidates=(
-    "$ROOT_DIR/src-tauri/target/$target/release/$name"
-    "$ROOT_DIR/src-tauri/binaries/${name}-${target}"
-  )
-  for sidecar_bin in "${candidates[@]}"; do
-    if [[ -f "$sidecar_bin" ]]; then
-      cp "$sidecar_bin" "$package_root/$name"
-      chmod +x "$package_root/$name"
-      echo "✓ Bundled $name sidecar: $sidecar_bin"
-      return 0
-    fi
-  done
-  echo "⚠ $name sidecar not found for $target" >&2
-  echo "  Checked: ${candidates[*]}" >&2
-  return 1
-}
-
-bundle_sidecar skill-daemon
-bundle_sidecar skill-tty
-
-cp -R "$resources_dir/neutts-samples" "$package_root/resources/"
-
-cp "$ROOT_DIR/LICENSE" "$package_root/"
-cp "$ROOT_DIR/docs/LINUX.md" "$package_root/"
-
-cat > "$package_root/neuroskill" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-export NEUTTS_SAMPLES_DIR="$APP_DIR/resources/neutts-samples"
-
-cd "$APP_DIR"
-exec "$APP_DIR/skill" "$@"
-EOF
-
-chmod +x "$package_root/neuroskill"
-
-cp "$ROOT_DIR/src-tauri/icons/128x128.png" "$package_root/icon.png"
-
-cat > "$package_root/neuroskill.desktop" <<EOF
+# The folder (and a first archive, replaced below once the extras are in).
+node "$ROOT_DIR/scripts/assemble-native.mjs" --target "$target" --version "$version" --extra "$tty" >/dev/null
+folder="$release_dir/bundle/native/NeuroSkill"
+chmod +x "$folder/skill-tty"
+cp "$ROOT_DIR/app/icons/128x128.png" "$folder/icon.png"
+cp "$ROOT_DIR/LICENSE" "$folder/LICENSE"
+cat > "$folder/neuroskill.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=NeuroSkill
 Comment=Neurofeedback and local AI assistant
 Exec=neuroskill
-Icon=icon
+Icon=neuroskill
 Terminal=false
 Categories=Education;Science;
 EOF
 
+arch="${target%%-*}"
 mkdir -p "$output_root"
-rm -f "$archive_path"
-tar -czf "$archive_path" -C "$output_root" NeuroSkill
-
-echo "✓ Portable package directory: $package_root"
-echo "✓ Portable archive: $archive_path"
+tarball="$output_root/NeuroSkill_${version}_linux-${arch}.tar.gz"
+rm -f "$tarball"
+tar -czf "$tarball" -C "$(dirname "$folder")" "$(basename "$folder")"
+echo "✓ $tarball"

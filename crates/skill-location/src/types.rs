@@ -71,4 +71,8 @@ pub enum LocationError {
     Failed(String),
     #[error("network error: {0}")]
     Network(String),
+    /// An IP lookup was needed and the user has not allowed one: it sends the
+    /// computer's IP address to `ipwho.is`.
+    #[error("IP-based location is off (it sends your IP address to ipwho.is)")]
+    IpLookupOff,
 }

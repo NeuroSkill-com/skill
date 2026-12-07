@@ -56,7 +56,7 @@ pub(super) fn run_actor(
     });
     let log_file = log_file_handle.as_ref();
 
-    llm_info!(
+    llm_milestone!(
         &app,
         &log_buf,
         log_file,
@@ -112,7 +112,7 @@ pub(super) fn run_actor(
 
     ready_flag.store(true, Ordering::Relaxed);
     let model_file = model_path.file_name().and_then(|n| n.to_str()).unwrap_or("?");
-    llm_info!(
+    llm_milestone!(
         &app,
         &log_buf,
         log_file,
@@ -158,7 +158,7 @@ pub(super) fn run_actor(
                         continue;
                     }
                 };
-                llm_info!(
+                llm_milestone!(
                     &app,
                     &log_buf,
                     log_file,
@@ -170,6 +170,7 @@ pub(super) fn run_actor(
                 let err_tx = token_tx.clone();
                 let retry_tx = token_tx.clone();
                 let retry_params = params.clone();
+                let t_request = std::time::Instant::now();
                 let outcome = guard_panic(|| {
                     if !images.is_empty() {
                         if runner.supports_multimodal() {
@@ -207,6 +208,21 @@ pub(super) fn run_actor(
                         report_panic(&app, &log_buf, log_file, &err_tx, "generate", &panic);
                     }
                 }
+                // (`prompt=0`: an image prompt, whose length the runner keeps)
+                match runner.take_last_turn() {
+                    Some(t) => llm_milestone!(
+                        &app,
+                        &log_buf,
+                        log_file,
+                        "chat done in {:.2?} — prompt={} completion={} first_token={:.0}ms decode={:.1} tok/s",
+                        t_request.elapsed(),
+                        t.prompt_tokens,
+                        t.completion_tokens,
+                        t.first_token_ms,
+                        t.decode_tps
+                    ),
+                    None => llm_milestone!(&app, &log_buf, log_file, "chat done in {:.2?}", t_request.elapsed()),
+                }
             }
 
             InferRequest::Complete {
@@ -214,7 +230,7 @@ pub(super) fn run_actor(
                 params,
                 token_tx,
             } => {
-                llm_info!(
+                llm_milestone!(
                     &app,
                     &log_buf,
                     log_file,
@@ -242,7 +258,7 @@ pub(super) fn run_actor(
     }
 
     drop(runner);
-    llm_info!(&app, &log_buf, log_file, "[rlx-only actor] exiting — runner dropped");
+    llm_milestone!(&app, &log_buf, log_file, "[rlx-only actor] exiting — runner dropped");
     app.emit_event("llm:status", json!({"status":"stopped"}));
 }
 

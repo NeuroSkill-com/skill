@@ -1010,7 +1010,7 @@ curl -s -X POST http://127.0.0.1:8375/ \
 
 ### `say`
 
-Speak text aloud via the on-device KittenTTS engine (fire-and-forget).
+Speak text aloud via the on-device TTS engine (fire-and-forget).
 The server enqueues the utterance on a dedicated TTS thread and returns immediately —
 the response arrives before audio playback begins.
 

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NeuttsConfig {
-    /// Use NeuTTS instead of KittenTTS for all speech synthesis.
+    /// Use NeuTTS instead of the selected engine for all speech synthesis.
     pub enabled: bool,
 
     /// HuggingFace backbone repo, e.g. `"neuphonic/neutts-nano-q4-gguf"`.

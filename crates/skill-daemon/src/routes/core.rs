@@ -34,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/control/start-session", post(handlers::control_start_session))
         .route("/control/switch-session", post(handlers::control_switch_session))
         .route("/control/cancel-session", post(handlers::control_cancel_session))
+        .route("/control/companion", post(handlers::control_companion))
         .route("/control/scanner/start", post(handlers::control_scanner_start))
         .route("/control/scanner/stop", post(handlers::control_scanner_stop))
         .route("/control/scanner/state", get(handlers::control_scanner_state))

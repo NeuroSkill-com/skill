@@ -33,8 +33,10 @@ pub fn spawn(state: AppState) {
 }
 
 fn run_once(state: &AppState) {
-    let Some(home) = dirs::home_dir() else { return };
-    let dir = home.join(".skill").join("terminal-logs");
+    // (the shim's logs: this engine's only if its data is in ~/.skill)
+    let Some(dir) = crate::tty_finalizer::terminal_logs(state) else {
+        return;
+    };
     if !dir.is_dir() {
         return;
     }
@@ -100,7 +102,7 @@ fn migrate_one(store: &skill_data::activity_store::ActivityStore, path: &Path) -
         .unwrap_or(started_at_s);
 
     let compressed = std::fs::read(path)?;
-    let raw = zstd::decode_all(&compressed[..]).map_err(|e| anyhow::anyhow!("zstd decode: {e}"))?;
+    let raw = crate::zst::decode(&compressed).map_err(|e| anyhow::anyhow!("zstd decode: {e}"))?;
 
     // ANSI-strip and truncate at a UTF-8 char boundary.
     let mut stripped = skill_data::ansi::strip_ansi(&raw);
@@ -114,7 +116,7 @@ fn migrate_one(store: &skill_data::activity_store::ActivityStore, path: &Path) -
 
     // Compress the stripped (not raw) text — 5–10× smaller than the original
     // .log.zst and far more useful for search/embedding later.
-    let session_text_zstd = zstd::encode_all(stripped.as_bytes(), 3).unwrap_or_default();
+    let session_text_zstd = crate::zst::encode(stripped.as_bytes(), 3);
     let original_stripped_size = stripped.len() as u64;
 
     // Create the session row. `initial_cwd` is unknowable for legacy logs —

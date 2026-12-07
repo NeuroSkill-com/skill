@@ -83,6 +83,21 @@ pub fn open_existing(day_dir: &Path) -> Option<Conn> {
         .ok()
 }
 
+/// Removes the epochs (embeddings, metrics) from `from_ms` up to `to_ms`
+/// (unix ms) in `day_dir`'s store: a recording deleted is not found again
+/// by search, nor counted in a range's metrics. Returns how many went.
+pub fn delete_between(day_dir: &Path, from_ms: i64, to_ms: i64) -> usize {
+    let Some(conn) = open_existing(day_dir) else {
+        return 0;
+    };
+    backfill_unix_ms(&conn);
+    conn.execute(
+        "DELETE FROM embeddings WHERE unix_ms >= ?1 AND unix_ms < ?2",
+        params![from_ms, to_ms],
+    )
+    .unwrap_or(0)
+}
+
 /// SQL expression for a numeric metric from `metrics_json`, as `DOUBLE`.
 /// `field` must be a plain identifier (it is spliced into the SQL).
 pub fn metric(field: &str) -> String {

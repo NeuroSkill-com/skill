@@ -234,6 +234,11 @@ impl DayStore {
     /// Persist the HNSW index to disk.
     pub fn save_hnsw(&self) {
         if let Some(ref idx) = self.hnsw {
+            // (an empty one is saved as a file that cannot be read back, and
+            // would be moved aside as corrupt by the next session)
+            if idx.is_empty() {
+                return;
+            }
             if let Err(e) = idx.save(&self.index_path) {
                 error!(%e, "failed to save HNSW index");
             }

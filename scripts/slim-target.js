@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 NeuroSkill.com
 //
-// Shrink src-tauri/target without losing anything that matters.
+// Shrink target without losing anything that matters.
 //
 //   npm run clean:rust:debug [-- --dry-run] [-- --rebuild]
 //
@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TARGET = join(ROOT, "src-tauri", "target");
+const TARGET = join(ROOT, "target");
 const REMOVE = ["debug", "tmp"].map((name) => join(TARGET, name));
 
 function dirSize(dir) {
@@ -58,7 +58,7 @@ for (const a of args) {
 const present = REMOVE.filter((dir) => existsSync(dir));
 const before = present.reduce((sum, dir) => sum + dirSize(dir), 0);
 if (present.length === 0) {
-  console.log("[slim-target] nothing to remove: no debug or tmp directory under src-tauri/target.");
+  console.log("[slim-target] nothing to remove: no debug or tmp directory under target.");
 } else {
   for (const dir of present)
     console.log(`[slim-target] ${dryRun ? "would remove" : "removing"} ${dir} (${fmt(dirSize(dir))})`);

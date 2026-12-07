@@ -213,10 +213,8 @@ pub(crate) struct HfFilesParams {
     pub(crate) format: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub(crate) struct LlmFilenameRequest {
-    pub(crate) filename: String,
-}
+/// Shared with the clients (skill-daemon-common) so the body can't drift.
+pub(crate) use skill_daemon_common::LlmFilenameRequest;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -307,6 +305,10 @@ pub fn router() -> Router<AppState> {
             get(settings_device::get_lossless_recording).post(settings_device::set_lossless_recording),
         )
         .route(
+            "/settings/auto-connect-off",
+            get(settings_device::get_auto_connect_off).post(settings_device::set_auto_connect_off),
+        )
+        .route(
             "/settings/companion-devices",
             get(settings_device::get_companion_devices).post(settings_device::set_companion_devices),
         )
@@ -381,12 +383,20 @@ pub fn router() -> Router<AppState> {
             get(get_exg_auto_download_weights).post(set_exg_auto_download_weights),
         )
         .route(
+            "/settings/log-config",
+            get(settings_ui::get_log_config).post(settings_ui::set_log_config),
+        )
+        .route(
             "/settings/iroh-logs",
             get(settings_ui::get_iroh_logs).post(settings_ui::set_iroh_logs),
         )
         .route(
             "/settings/location-enabled",
             get(settings_ui::get_location_enabled).post(settings_ui::set_location_enabled),
+        )
+        .route(
+            "/settings/location-ip-lookup",
+            get(settings_ui::get_location_ip_lookup).post(settings_ui::set_location_ip_lookup),
         )
         .route("/settings/location-test", post(settings_ui::test_location))
         .route(
@@ -467,12 +477,40 @@ pub fn router() -> Router<AppState> {
             get(settings_ui::get_accent_color).post(settings_ui::set_accent_color),
         )
         .route(
+            "/ui/high-contrast",
+            get(settings_ui::get_high_contrast).post(settings_ui::set_high_contrast),
+        )
+        .route("/ui/glass", get(settings_ui::get_glass).post(settings_ui::set_glass))
+        .route(
+            "/settings/discard-unworn",
+            get(settings_ui::get_discard_unworn).post(settings_ui::set_discard_unworn),
+        )
+        .route(
             "/ui/daily-goal",
             get(settings_ui::get_daily_goal).post(settings_ui::set_daily_goal),
         )
         .route(
             "/ui/goal-notified-date",
             get(settings_ui::get_goal_notified_date).post(settings_ui::set_goal_notified_date),
+        )
+        .route(
+            "/settings/shortcuts",
+            get(super::settings_ui::get_shortcuts).post(super::settings_ui::set_shortcuts),
+        )
+        .route("/ui/theme", get(settings_ui::get_theme).post(settings_ui::set_theme))
+        .route(
+            "/ui/language",
+            get(settings_ui::get_language).post(settings_ui::set_language),
+        )
+        .route(
+            "/ui/scale",
+            get(settings_ui::get_ui_scale).post(settings_ui::set_ui_scale),
+        )
+        .route("/ui/onboarding", get(settings_ui::get_onboarding))
+        .route("/ui/onboarding/complete", post(settings_ui::complete_onboarding))
+        .route(
+            "/ui/whats-new-seen",
+            get(settings_ui::get_whats_new_seen).post(settings_ui::set_whats_new_seen),
         )
         .route(
             "/ui/main-window-auto-fit",
@@ -556,10 +594,12 @@ fn exg_routes() -> Router<AppState> {
         .route("/models/estimate-reembed", get(estimate_reembed))
         .route("/models/rebuild-index", post(rebuild_index))
         .route("/models/exg-catalog", get(get_exg_catalog))
+        .route("/models/select-family", post(settings_exg::select_exg_family_impl))
         .route(
             "/models/text-embedding",
             get(get_text_embedding_model).post(set_text_embedding_model),
         )
+        .route("/models/text-embedding/catalog", get(text_embedding_catalog))
 }
 
 fn llm_routes() -> Router<AppState> {
@@ -633,8 +673,11 @@ async fn get_model_config(state: State<AppState>) -> Json<ExgModelConfig> {
     settings_exg::get_model_config_impl(state).await
 }
 
-async fn set_model_config(state: State<AppState>, config: Json<ExgModelConfig>) -> Json<serde_json::Value> {
-    settings_exg::set_model_config_impl(state, config).await
+async fn set_model_config(
+    state: State<AppState>,
+    super::settings_handlers::ConfigBody(config): super::settings_handlers::ConfigBody<ExgModelConfig>,
+) -> Json<serde_json::Value> {
+    settings_exg::set_model_config_impl(state, Json(config)).await
 }
 
 async fn get_model_status(state: State<AppState>) -> Json<EegModelStatus> {
@@ -788,6 +831,15 @@ async fn rebuild_index() -> Json<serde_json::Value> {
 
 async fn get_exg_catalog(state: State<AppState>) -> Json<serde_json::Value> {
     settings_exg::get_exg_catalog_impl(state).await
+}
+
+/// The text-embedding models to offer, as `[{ code, dim, description }]`.
+async fn text_embedding_catalog() -> Json<serde_json::Value> {
+    let models: Vec<serde_json::Value> = skill_daemon_state::text_embedder::KNOWN_TEXT_MODELS
+        .iter()
+        .map(|(code, dim, description)| serde_json::json!({ "code": code, "dim": dim, "description": description }))
+        .collect();
+    Json(serde_json::Value::Array(models))
 }
 
 async fn get_text_embedding_model(State(state): State<AppState>) -> Json<serde_json::Value> {
@@ -1376,7 +1428,7 @@ _neuroskill_skip_terminal() {
 pub(crate) fn generate_shell_hook(shell: &str) -> String {
     let port = 18444;
     // The PTY shim now lives in a sibling `skill-tty` binary. Splitting it
-    // out means blanket process-name kills against `skill-daemon` (Tauri
+    // out means blanket process-name kills against `skill-daemon` (daemon
     // sidecar reload, kill-old-daemon-on-upgrade) no longer terminate active
     // recorded shells. We bake the absolute path in so user shells survive
     // PATH changes; auto-refresh on daemon startup re-bakes this path if the
@@ -1839,7 +1891,7 @@ async fn llm_search_hf_files(
     settings_llm_runtime::llm_search_hf_files_impl(state, query).await
 }
 
-async fn llm_get_downloads(state: State<AppState>) -> Json<Vec<serde_json::Value>> {
+async fn llm_get_downloads(state: State<AppState>) -> Json<Vec<skill_daemon_common::LlmDownloadItem>> {
     settings_llm_runtime::llm_get_downloads_impl(state).await
 }
 
@@ -1973,13 +2025,32 @@ mod tests {
     #[tokio::test]
     async fn embedding_overlap_is_clamped() {
         let (_td, st) = mk_state();
-        let Json(v_hi) = set_embedding_overlap(State(st.clone()), Json(serde_json::json!({"value": 99999.0}))).await;
+        let Json(v_hi) = set_embedding_overlap(State(st.clone()), Json(serde_json::json!({"value": 99999.0})))
+            .await
+            .unwrap();
         let hi = v_hi["value"].as_f64().unwrap_or(0.0) as f32;
         assert_eq!(hi, skill_constants::EMBEDDING_OVERLAP_MAX_SECS);
 
-        let Json(v_lo) = set_embedding_overlap(State(st), Json(serde_json::json!({"value": -1.0}))).await;
+        let Json(v_lo) = set_embedding_overlap(State(st), Json(serde_json::json!({"value": -1.0})))
+            .await
+            .unwrap();
         let lo = v_lo["value"].as_f64().unwrap_or(0.0) as f32;
         assert_eq!(lo, skill_constants::EMBEDDING_OVERLAP_MIN_SECS);
+    }
+
+    /// What the EXG tab used to send is read, and a body without a value is
+    /// refused instead of resetting the overlap to the default.
+    #[tokio::test]
+    async fn embedding_overlap_reads_the_old_key_and_refuses_none() {
+        let (_td, st) = mk_state();
+        let Json(v) = set_embedding_overlap(State(st.clone()), Json(serde_json::json!({"overlapSecs": 2.5})))
+            .await
+            .unwrap();
+        assert_eq!(v["value"].as_f64(), Some(2.5));
+        let refused = set_embedding_overlap(State(st.clone()), Json(serde_json::json!({}))).await;
+        assert_eq!(refused.unwrap_err().0, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        let Json(now) = get_embedding_overlap(State(st)).await;
+        assert_eq!(now["value"].as_f64(), Some(2.5), "the refused body changed nothing");
     }
 
     #[tokio::test]
@@ -2332,14 +2403,12 @@ mod tests {
             *g = cat;
         }
 
-        let Json(c) = llm_download_cancel(
-            State(st.clone()),
-            Json(LlmFilenameRequest {
-                filename: "model.gguf".into(),
-            }),
-        )
-        .await;
-        assert_eq!(c["ok"], true);
+        // Pause and cancel act on a download in progress.
+        if let Ok(mut g) = st.llm_catalog.lock() {
+            if let Some(e) = g.entries.iter_mut().find(|e| e.filename == "model.gguf") {
+                e.state = skill_llm::catalog::DownloadState::Downloading;
+            }
+        }
 
         let Json(p) = llm_download_pause(
             State(st.clone()),
@@ -2349,6 +2418,15 @@ mod tests {
         )
         .await;
         assert_eq!(p["ok"], true);
+
+        let Json(c) = llm_download_cancel(
+            State(st.clone()),
+            Json(LlmFilenameRequest {
+                filename: "model.gguf".into(),
+            }),
+        )
+        .await;
+        assert_eq!(c["ok"], true);
 
         let Json(sel_model) = llm_set_active_model(
             State(st.clone()),
@@ -2457,7 +2535,11 @@ mod tests {
         let (_td, st) = mk_state();
 
         let Json(cfg) = get_model_config(State(st.clone())).await;
-        let Json(set_ok) = set_model_config(State(st.clone()), Json(cfg.clone())).await;
+        let Json(set_ok) = set_model_config(
+            State(st.clone()),
+            crate::routes::settings_handlers::ConfigBody(cfg.clone()),
+        )
+        .await;
         assert_eq!(set_ok["ok"], true);
 
         let Json(status) = get_model_status(State(st.clone())).await;
@@ -2505,7 +2587,11 @@ mod tests {
     #[tokio::test]
     async fn llm_pause_cancel_update_live_flags() {
         let (_td, st) = mk_state();
-        let progress = std::sync::Arc::new(std::sync::Mutex::new(skill_llm::catalog::DownloadProgress::default()));
+        // As spawn_model_download makes it: a running task starts `Downloading`.
+        let progress = std::sync::Arc::new(std::sync::Mutex::new(skill_llm::catalog::DownloadProgress {
+            state: skill_llm::catalog::DownloadState::Downloading,
+            ..Default::default()
+        }));
         st.llm_downloads.insert("model.gguf".into(), progress.clone()).unwrap();
 
         let _ = llm_download_pause(

@@ -22,12 +22,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discoverLocales, extractKeys, extractKeysFromDir, NS_FILES } from "../src/lib/i18n/i18n-utils";
+import { discoverLocales, extractKeys, extractKeysFromDir, NS_FILES } from "./lib/i18n-utils";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const I18N_DIR = path.resolve(__dirname, "../src/lib/i18n");
+const I18N_DIR = path.resolve(__dirname, "../crates/skill-i18n/i18n");
 
 // ── Fix: append missing keys to a namespace file ──────────────────────────────
 
@@ -67,13 +67,13 @@ function main() {
 
   const enDir = path.join(I18N_DIR, "en");
   if (!fs.existsSync(enDir)) {
-    console.error("[sync-i18n] Missing source locale directory: src/lib/i18n/en");
+    console.error("[sync-i18n] Missing source locale directory: crates/skill-i18n/i18n/en");
     process.exit(1);
   }
 
   const locales = discoverLocales(I18N_DIR, "en");
   if (locales.length === 0) {
-    console.error("[sync-i18n] No non-source locales found under src/lib/i18n");
+    console.error("[sync-i18n] No non-source locales found under crates/skill-i18n/i18n");
     process.exit(1);
   }
 

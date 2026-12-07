@@ -6,7 +6,7 @@
 //! background task, what it does, why it's necessary, how often it
 //! wakes up, plus live heartbeat data (`last_tick_unix_ms`,
 //! `last_duration_ms`, `tick_count`) read from the central registry on
-//! `AppState`. The Tauri UI surfaces this in an "Activity" panel so users
+//! `AppState`. The app surfaces this in an "Activity" panel so users
 //! can understand (and challenge) the daemon's CPU footprint.
 //!
 //! The static metadata (name/does/why/cost/interval) lives in `MANIFEST`

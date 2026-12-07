@@ -4,7 +4,7 @@ Cross-platform calendar event fetching for NeuroSkill.
 
 | Platform | Backend |
 |----------|---------|
-| macOS    | Apple EventKit (`EKEventStore`) via Objective-C FFI — reads all calendars the user has added to Calendar.app (iCloud, Google, Exchange, local) |
+| macOS    | Apple EventKit (`EKEventStore`) through `objc2` — reads all calendars the user has added to Calendar.app (iCloud, Google, Exchange, local) |
 | Linux    | Parses `.ics` files from XDG locations: GNOME Calendar, Evolution, KOrganizer, Thunderbird, `~/Calendars/` |
 | Windows  | Parses `.ics` files from Outlook / Windows Calendar app paths under `%APPDATA%`, `%LOCALAPPDATA%`, and UWP package directories |
 

@@ -190,7 +190,7 @@ fn ax_poll_active_window() -> Option<ActiveWindowInfo> {
 
         // SAFETY: NSWorkspace and NSRunningApplication are stable AppKit APIs.
         // Returned Objective-C objects have autorelease lifetime tied to the
-        // current thread's autorelease pool which Tauri/the OS maintains.
+        // current thread's autorelease pool which the OS maintains.
         unsafe {
             let workspace = NSWorkspace::sharedWorkspace();
             let front_app: Option<&AnyObject> = msg_send![&workspace, frontmostApplication];

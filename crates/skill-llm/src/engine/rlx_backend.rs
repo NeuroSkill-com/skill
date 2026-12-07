@@ -779,7 +779,9 @@ fn resolve_qwen3_tokenizer(weights: &Path) -> Option<PathBuf> {
         }
     }
     let repo = std::env::var("SKILL_QWEN3_TOKENIZER_REPO").unwrap_or_else(|_| "Qwen/Qwen3-0.6B".to_string());
-    hf_hub::api::sync::Api::new()
+    // (`from_env`: `Api::new()` ignores HF_HOME)
+    hf_hub::api::sync::ApiBuilder::from_env()
+        .build()
         .ok()?
         .model(repo)
         .get("tokenizer.json")
@@ -1102,6 +1104,19 @@ pub(super) struct RlxTextRunner {
     /// Context the runner was compiled for; `None` for families whose builder
     /// skill doesn't size (they use their own default).
     max_seq: Option<usize>,
+    /// The last finished generation, for the actor's `chat done` line.
+    last_turn: Option<TurnStats>,
+}
+
+/// What a finished generation took: for the log, where a slow turn used to
+/// show only as a duration with nothing to say whether prefill or decode ate it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TurnStats {
+    /// `0` when the runner does not report it (image prompts).
+    pub prompt_tokens: usize,
+    pub completion_tokens: usize,
+    pub first_token_ms: f64,
+    pub decode_tps: f64,
 }
 
 /// Hide a leading, whitespace-only `<think>…</think>` block from streamed output.
@@ -1413,6 +1428,7 @@ fn finish_load(
         weights_path: model_path.to_path_buf(),
         explicit_tokenizer,
         max_seq,
+        last_turn: None,
     })
 }
 
@@ -1506,6 +1522,12 @@ fn send_empty_completion(token_tx: &UnboundedSender<InferToken>, prompt_tokens: 
 }
 
 impl RlxTextRunner {
+    /// The last finished generation's numbers, once (`None` after an error or
+    /// a warm pass).
+    pub(super) fn take_last_turn(&mut self) -> Option<TurnStats> {
+        self.last_turn.take()
+    }
+
     pub(super) fn family(&self) -> &'static str {
         self.family
     }
@@ -1580,6 +1602,12 @@ impl RlxTextRunner {
             max_tokens,
         );
 
+        // Say "prefill" before the runner goes quiet in it. The image path gets
+        // this from the runner's phase callback; text had nothing, so a stream
+        // sent no bytes at all until the first token — measured 4.7s of a 4.8s
+        // reply under load, which a client cannot tell from a hung request.
+        token_tx.send(InferToken::Status("prefill".into())).ok();
+
         let t_gen_start = std::time::Instant::now();
         let result = self
             .runner
@@ -1620,6 +1648,12 @@ impl RlxTextRunner {
             kv_tokens: kv_tokens as u64,
             kv_disk_bytes: kv_disk_bytes as u64,
         };
+        self.last_turn = Some(TurnStats {
+            prompt_tokens,
+            completion_tokens,
+            first_token_ms: metrics.prefill_ms,
+            decode_tps: metrics.decode_tps,
+        });
         token_tx
             .send(InferToken::Done {
                 finish_reason: finish_reason.into(),
@@ -1734,6 +1768,12 @@ impl RlxTextRunner {
             },
             ..GenMetrics::default()
         };
+        self.last_turn = Some(TurnStats {
+            prompt_tokens: 0,
+            completion_tokens,
+            first_token_ms: metrics.prefill_ms,
+            decode_tps: metrics.decode_tps,
+        });
         token_tx
             .send(InferToken::Done {
                 finish_reason: finish_reason.into(),
@@ -2857,8 +2897,7 @@ mod kv_store_runtime_tests {
             let _ = bench(&mut runner, &tpl, "warmup-img", "Hi.", Some(&w), 8, Some(0));
         }
 
-        let mut rows = Vec::new();
-        rows.push(bench(
+        let mut rows = vec![bench(
             &mut runner,
             &tpl,
             "text-short",
@@ -2866,7 +2905,7 @@ mod kv_store_runtime_tests {
             None,
             64,
             Some(0),
-        ));
+        )];
         // Repeat the SAME prompt — if the prefill cache is kept across turns, this
         // second same-length prefill should reuse it (near-zero compile) instead of
         // paying the full rebuild again.

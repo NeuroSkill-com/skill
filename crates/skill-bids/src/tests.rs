@@ -459,3 +459,39 @@ fn clock_checks_correct_acquisition_times() {
     assert_eq!(json["ClockOffsetSeconds"], 2.5);
     assert_eq!(json["AcquisitionTimeCorrected"], false);
 }
+
+#[test]
+fn a_cancelled_export_stops_and_leaves_nothing() {
+    let skill = fake_skill_dir();
+    let out = skill.path().join("cancelled");
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let opts = ExportOptions {
+        cancel: Some(flag),
+        ..opts(&out)
+    };
+    let err = export(skill.path(), &opts, &[], &mut |_| {}).unwrap_err();
+    assert_eq!(format!("{err}"), CANCELLED);
+    assert!(!out.exists(), "nothing left behind");
+    // And EDF the same.
+    let edf = crate::EdfOptions {
+        recordings: vec![],
+        out_dir: Some(skill.path().join("edf")),
+        tz_offset_secs: 0,
+        cancel: opts.cancel.clone(),
+        labels: vec![],
+    };
+    let err = crate::export_edf(skill.path(), &edf, &mut |_| {}).unwrap_err();
+    assert_eq!(format!("{err}"), CANCELLED);
+    assert!(!skill.path().join("edf").exists());
+}
+
+#[test]
+fn progress_goes_from_nothing_to_all_through_a_recording() {
+    let skill = fake_skill_dir();
+    let out = skill.path().join("progress");
+    let mut seen = vec![];
+    export(skill.path(), &opts(&out), &[], &mut |p| seen.push(p.fraction)).unwrap();
+    assert_eq!(seen.first(), Some(&0.0));
+    assert_eq!(seen.last(), Some(&1.0));
+    assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+}

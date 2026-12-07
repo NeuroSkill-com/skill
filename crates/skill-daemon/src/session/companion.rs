@@ -25,6 +25,7 @@
 //! Configured in `UserSettings::companion_devices`: connect targets, as for a
 //! session (`emotibit`, `emotibit:192.168.1.40`, `EmotiBit-BLE-E848`).
 
+use skill_daemon_common::CompanionStatus;
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
@@ -56,6 +57,126 @@ pub type Connecting = Pin<Box<dyn Future<Output = anyhow::Result<Box<dyn DeviceA
 /// How to connect to one companion; called again after every loss.
 pub type Connector = Box<dyn Fn() -> Connecting + Send + Sync>;
 
+/// The companions of the sessions running, by the order they came.
+static LIVE: std::sync::Mutex<std::collections::BTreeMap<u64, CompanionStatus>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Which companions are wanted, by name in lower case: as the settings have
+/// it, and as chosen by hand, which counts till the daemon ends.
+#[derive(Default, Clone, Copy)]
+struct Choice {
+    by_default: Option<bool>,
+    by_hand: Option<bool>,
+}
+
+static CHOICES: std::sync::Mutex<std::collections::BTreeMap<String, Choice>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn choose(name: &str, f: impl FnOnce(&mut Choice)) {
+    if let Ok(mut c) = CHOICES.lock() {
+        f(c.entry(name.to_lowercase()).or_default());
+    }
+}
+
+/// Records `name` alongside, or lets it go: as the user chose.
+pub fn choose_by_hand(name: &str, on: bool) {
+    choose(name, |c| c.by_hand = Some(on));
+}
+
+/// Whether `name` is recorded alongside unasked.
+pub fn choose_by_default(name: &str, on: bool) {
+    choose(name, |c| c.by_default = Some(on));
+}
+
+fn is_wanted(name: &str) -> bool {
+    let c = CHOICES.lock().ok().and_then(|c| c.get(&name.to_lowercase()).copied());
+    c.and_then(|c| c.by_hand.or(c.by_default)).unwrap_or(true)
+}
+
+/// Waits till `name` is wanted, or no longer is.
+async fn until_wanted(name: &str, on: bool) {
+    while is_wanted(name) != on {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// The companions as they are now, for `/v1/status`.
+pub fn live() -> Vec<CompanionStatus> {
+    LIVE.lock().map(|l| l.values().cloned().collect()).unwrap_or_default()
+}
+
+/// One companion's place among the live, for as long as it is followed.
+struct Tracked(u64);
+
+impl Tracked {
+    fn new(name: String) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(mut l) = LIVE.lock() {
+            let status = CompanionStatus {
+                name,
+                ..Default::default()
+            };
+            l.insert(id, status);
+        }
+        Self(id)
+    }
+
+    fn update(&self, f: impl FnOnce(&mut CompanionStatus)) {
+        if let Ok(mut l) = LIVE.lock() {
+            l.get_mut(&self.0).map(f);
+        }
+    }
+
+    fn connected(&self, on: bool) {
+        self.update(|s| {
+            s.connected = on;
+            if !on {
+                s.readings.clear();
+            }
+        });
+    }
+
+    /// What it measured, as the session is given it.
+    fn saw(&self, ev: &DeviceEvent) {
+        let reading = |key: &str, v: f64| {
+            self.update(|s| {
+                s.readings.insert(key.to_string(), v);
+            });
+        };
+        match ev {
+            DeviceEvent::Vitals(v) => {
+                for (key, v) in [
+                    ("heart_rate", v.hr_bpm),
+                    ("spo2", v.spo2_pct),
+                    ("temperature", v.temperature_c),
+                ] {
+                    if let Some(v) = v {
+                        reading(key, v);
+                    }
+                }
+            }
+            DeviceEvent::Sensor(f) => {
+                let Some((_, v)) = f.samples.last() else { return };
+                match f.channel.as_str() {
+                    "eda" => reading("eda", *v),
+                    "battery_pct" => self.update(|s| s.battery = Some(*v as f32)),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Drop for Tracked {
+    fn drop(&mut self) {
+        if let Ok(mut l) = LIVE.lock() {
+            l.remove(&self.0);
+        }
+    }
+}
+
 /// The session's device together with its companions; see the module docs.
 pub struct WithCompanions {
     primary: Box<dyn DeviceAdapter>,
@@ -65,13 +186,17 @@ pub struct WithCompanions {
 }
 
 impl WithCompanions {
-    /// `primary` with one companion per `(label, connector)`; the label names
-    /// the companion in markers and logs (`"emotibit"`).
-    pub fn new(primary: Box<dyn DeviceAdapter>, companions: Vec<(String, Connector)>) -> Self {
+    /// `primary` with one companion per `(label, name, connector)`; the label
+    /// names the companion in markers and logs (`"emotibit"`), the name to
+    /// the user (`"EmotiBit-BLE-E848"`).
+    pub fn new(primary: Box<dyn DeviceAdapter>, companions: Vec<(String, String, Connector)>) -> Self {
         let (tx, rx) = mpsc::channel(QUEUE);
         let tasks = companions
             .into_iter()
-            .map(|(label, connect)| tokio::spawn(follow(label, connect, tx.clone())))
+            .map(|(label, name, connect)| {
+                let tracked = Tracked::new(name.clone());
+                tokio::spawn(follow(label, name, tracked, connect, tx.clone()))
+            })
             .collect();
         let descriptor = merged(primary.descriptor());
         Self {
@@ -140,14 +265,27 @@ fn marker(label: &str, what: &str) -> DeviceEvent {
 
 /// Connect to one companion and forward what it sends, again and again, until
 /// the session is gone.
-async fn follow(label: String, connect: Connector, tx: mpsc::Sender<DeviceEvent>) {
+async fn follow(label: String, name: String, tracked: Tracked, connect: Connector, tx: mpsc::Sender<DeviceEvent>) {
     let mut told = false;
     let mut dropped = 0u64;
     loop {
-        match connect().await {
+        if !is_wanted(&name) {
+            tracked.update(|s| s.released = true);
+            tokio::select! {
+                () = until_wanted(&name, true) => {}
+                () = tx.closed() => return,
+            }
+            tracked.update(|s| s.released = false);
+        }
+        let connected = tokio::select! {
+            c = connect() => c,
+            () = until_wanted(&name, false) => continue,
+        };
+        match connected {
             Ok(mut adapter) => {
                 info!(companion = %label, "companion connected");
                 told = false;
+                tracked.connected(true);
                 if tx.send(marker(&label, "connected")).await.is_err() {
                     adapter.disconnect().await;
                     return;
@@ -159,20 +297,27 @@ async fn follow(label: String, connect: Connector, tx: mpsc::Sender<DeviceEvent>
                             adapter.disconnect().await;
                             return;
                         }
+                        () = until_wanted(&name, false) => None,
                     };
                     let Some(ev) = ev else { break };
                     if matches!(ev, DeviceEvent::Disconnected) {
                         break;
                     }
                     for out in translate(ev, &mut dropped, &label) {
+                        tracked.saw(&out);
                         if tx.send(out).await.is_err() {
                             adapter.disconnect().await;
                             return;
                         }
                     }
                 }
+                tracked.connected(false);
                 adapter.disconnect().await;
-                warn!(companion = %label, "companion lost; looking for it again");
+                if is_wanted(&name) {
+                    warn!(companion = %label, "companion lost; looking for it again");
+                } else {
+                    info!(companion = %label, "companion let go of");
+                }
                 if tx.send(marker(&label, "disconnected")).await.is_err() {
                     return;
                 }
@@ -187,6 +332,7 @@ async fn follow(label: String, connect: Connector, tx: mpsc::Sender<DeviceEvent>
         }
         tokio::select! {
             () = tokio::time::sleep(RETRY_EVERY) => {}
+            () = until_wanted(&name, false) => {}
             () = tx.closed() => return,
         }
     }
@@ -371,7 +517,7 @@ mod tests {
                 ))
             })
         });
-        let mut both = WithCompanions::new(primary, vec![("emotibit".into(), connect)]);
+        let mut both = WithCompanions::new(primary, vec![("emotibit".into(), "EmotiBit-1".into(), connect)]);
         assert_eq!(both.descriptor().kind, "lsl", "the session is its own device's");
         assert!(both.descriptor().caps.contains(DeviceCaps::EEG | DeviceCaps::VITALS));
 
@@ -412,6 +558,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_companion_let_go_of_stays_so_till_asked_back() {
+        let primary = Box::new(Scripted {
+            desc: descriptor("lsl", DeviceCaps::EEG),
+            events: (0..700).map(eeg).collect(),
+            pace: Duration::from_millis(2),
+            stay: false,
+        });
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let seen = attempts.clone();
+        let connect: Connector = Box::new(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(wristband(vec![vitals(60.0)], true)) })
+        });
+        // (a name of its own: the choices are the daemon's)
+        let name = "EmotiBit-by-hand";
+        choose_by_default(name, false);
+        let mut both = WithCompanions::new(primary, vec![("emotibit".into(), name.into(), connect)]);
+        let status = || live().into_iter().find(|c| c.name == name).unwrap();
+        let (mut all, mut n, mut tries) = (vec![], 0, vec![]);
+        while let Some(ev) = both.next_event().await {
+            n += usize::from(matches!(ev, DeviceEvent::Eeg(_)));
+            all.push(ev);
+            if [50, 250, 450].contains(&n) && tries.len() < [50, 250, 450].iter().filter(|k| n >= **k).count() {
+                tries.push((attempts.load(Ordering::SeqCst), status().connected, status().released));
+                choose_by_hand(name, tries.len() != 2);
+            }
+        }
+        // Not unasked; then asked for; then let go of, and asked back.
+        assert_eq!(tries[0], (0, false, true));
+        assert_eq!(tries[1], (1, true, false));
+        assert_eq!(tries[2], (1, false, true));
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            markers(&all),
+            ["emotibit connected", "emotibit disconnected", "emotibit connected"]
+        );
+    }
+
+    #[tokio::test]
     async fn a_missing_companion_is_looked_for_and_a_lost_one_comes_back() {
         let primary = Box::new(Scripted {
             desc: descriptor("lsl", DeviceCaps::EEG),
@@ -432,7 +617,7 @@ mod tests {
                 }
             })
         });
-        let mut both = WithCompanions::new(primary, vec![("emotibit".into(), connect)]);
+        let mut both = WithCompanions::new(primary, vec![("emotibit".into(), "EmotiBit-1".into(), connect)]);
         let all = drain(&mut both).await;
 
         assert_eq!(

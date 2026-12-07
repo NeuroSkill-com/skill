@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Daemon label routes — create/read/update/delete + HNSW search & rebuild.
 //!
-//! The daemon owns the label HNSW indices.  Tauri (and the CLI) call these
+//! The daemon owns the label HNSW indices.  The app (and the CLI) call these
 //! endpoints rather than managing indices themselves.
 
 use axum::{
@@ -10,25 +10,15 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use skill_daemon_common::ApiError;
+// Wire types shared with the clients (skill-daemon-common), so they can't drift.
+pub use skill_daemon_common::{LabelEntry, SearchLabelsRequest, UpdateLabelRequest};
 
 use crate::routes::settings_io::patch_user_settings_sync;
 use crate::state::AppState;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LabelEntry {
-    pub id: i64,
-    pub text: String,
-    pub context: Option<String>,
-    pub eeg_start: u64,
-    pub eeg_end: u64,
-    pub created_at: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub embedding_model: Option<String>,
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,21 +29,6 @@ pub struct CreateLabelRequest {
     /// Optional EEG window boundaries (unix seconds).
     pub eeg_start: Option<u64>,
     pub eeg_end: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateLabelRequest {
-    pub text: String,
-    pub context: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SearchLabelsRequest {
-    pub query: String,
-    pub k: Option<usize>,
-    pub ef: Option<usize>,
-    /// "text" (default), "context", or "eeg"
-    pub mode: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,6 +116,30 @@ mod tests {
             )
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    /// The JSON these routes build by hand parses into the shared response
+    /// types the clients read (skill-daemon-common), so neither side drifts.
+    #[tokio::test]
+    async fn search_and_embedding_status_match_the_shared_types() {
+        let td = TempDir::new().unwrap();
+        let state = AppState::new_for_tests("t".into(), td.path().to_path_buf());
+        let Json(status) = label_embedding_status(State(state.clone())).await;
+        let parsed: skill_daemon_common::LabelEmbeddingStatus =
+            serde_json::from_value(status.clone()).unwrap_or_else(|e| panic!("{e}: {status}"));
+        assert_eq!(parsed.total, 0);
+
+        let Json(found) = search_labels(
+            State(state),
+            Json(SearchLabelsRequest {
+                query: "focus".into(),
+                k: Some(5),
+                ..SearchLabelsRequest::default()
+            }),
+        )
+        .await;
+        let _: skill_daemon_common::LabelSearchResponse =
+            serde_json::from_value(found.clone()).unwrap_or_else(|e| panic!("{e}: {found}"));
     }
 
     #[tokio::test]

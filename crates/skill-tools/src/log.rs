@@ -4,7 +4,7 @@
 //!
 //! By default every log line is written to stderr via `eprintln!`.
 //! Call [`set_log_callback`] to redirect output \u2014 for example into the
-//! Tauri-side `SkillLogger` \u2014 without adding a Tauri dependency to this crate.
+//! host's logger \u2014 without a dependency on it.
 //!
 //! ## Quick start
 //!

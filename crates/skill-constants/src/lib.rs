@@ -185,7 +185,7 @@ pub mod prelude {
 // ── Onboarding ───────────────────────────────────────────────────────────────
 
 /// Canonical staged model-download order used by onboarding.
-pub const ONBOARDING_MODEL_DOWNLOAD_ORDER: [&str; 5] = ["zuna", "kitten", "neutts", "llm", "ocr"];
+pub const ONBOARDING_MODEL_DOWNLOAD_ORDER: [&str; 5] = ["zuna", "pocket-tts", "neutts", "llm", "ocr"];
 
 // ── Hardware ──────────────────────────────────────────────────────────────────
 
@@ -728,33 +728,74 @@ pub const LLM_LOG_CAP: usize = 5000;
 
 // ── TTS ───────────────────────────────────────────────────────────────────────
 
-/// Tauri event name for TTS progress notifications.
+/// Daemon event name for TTS progress notifications.
 pub const TTS_PROGRESS_EVENT: &str = "tts-progress";
 
 /// Seconds of silence appended after synthesised speech.
 pub const TTS_TAIL_SILENCE_SECS: f32 = 0.25;
 
-/// HuggingFace repository for the KittenTTS model.
-pub const KITTEN_TTS_HF_REPO: &str = "KittenML/kitten-tts-mini-0.8";
+/// HuggingFace repository for Pocket TTS (Kyutai, CC-BY-4.0): every language,
+/// the released voices, ungated.
+pub const POCKET_TTS_HF_REPO: &str = "kyutai/pocket-tts-without-voice-cloning";
 
-/// HuggingFace repository for the RLX-native KittenTTS bundle.
-/// Voices + config still come from [`KITTEN_TTS_HF_REPO`]; this repo supplies the
-/// decomposed RLX graph used by `rlx-kittentts` without ONNX Runtime.
-pub const KITTEN_TTS_RLX_HF_REPO: &str = "eugenehp/kitten-tts-mini-0.8-rlx";
+/// Pocket TTS's languages, as its repository names them (an engine's "model").
+pub const POCKET_TTS_LANGUAGES: [&str; 7] = [
+    "english_2026-10",
+    "french",
+    "german",
+    "italian",
+    "portuguese",
+    "spanish",
+    "dutch",
+];
 
-/// Files fetched from [`KITTEN_TTS_RLX_HF_REPO`] and copied into `<snapshot>/rlx_bundle/`.
-pub const KITTEN_TTS_RLX_BUNDLE_FILES: [&str; 3] = ["graph.json", "manifest.json", "weights.safetensors"];
+/// The voice Pocket TTS speaks `language` with unless another is chosen: a
+/// speaker of it, as Kyutai's own defaults have it.
+pub fn pocket_tts_native_voice(language: &str) -> &'static str {
+    match language {
+        "french" => "estelle",
+        "german" => "juergen",
+        "italian" => "giovanni",
+        "portuguese" => "rafael",
+        "spanish" => "lola",
+        "dutch" => "daan",
+        _ => POCKET_TTS_VOICES[0],
+    }
+}
 
-/// Default KittenTTS voice name.
-pub const KITTEN_TTS_VOICE_DEFAULT: &str = "Jasper";
+/// Pocket TTS's released voices; every language has them all.
+pub const POCKET_TTS_VOICES: [&str; 27] = [
+    "alba",
+    "anna",
+    "azelma",
+    "bill_boerst",
+    "caro_davy",
+    "charles",
+    "cosette",
+    "daan",
+    "eponine",
+    "estelle",
+    "eve",
+    "fantine",
+    "george",
+    "giovanni",
+    "jane",
+    "javert",
+    "jean",
+    "juergen",
+    "lola",
+    "marius",
+    "mary",
+    "michael",
+    "paul",
+    "peter_yearsley",
+    "rafael",
+    "stuart_bell",
+    "vera",
+];
 
-/// Default KittenTTS speech speed multiplier.
-pub const KITTEN_TTS_SPEED: f32 = 1.0;
-
-/// Default selected TTS engine. `"kitten"` / `"neutts"` use the legacy backends;
-/// `"qwen3-tts"` (and future engines) route through the `skill-tts` engine
-/// abstraction (`tts-engines` feature).
-pub const TTS_ENGINE_DEFAULT: &str = "kitten";
+/// Default selected TTS engine, a small model with native RLX graphs.
+pub const TTS_ENGINE_DEFAULT: &str = "pocket-tts";
 
 /// HuggingFace repository for the Qwen3-TTS model (daemon voice-output engine).
 /// 0.6B custom-voice checkpoint at 12 Hz; small, fast, F32 on Metal/CPU.
@@ -967,7 +1008,7 @@ pub const APP_AUTHORS: &[(&str, &str)] = &[
     ("Nataliya Kosmyna", "Neuroscience and Brain Computer Interfaces"),
 ];
 
-pub const APP_ACKNOWLEDGEMENTS: &str = "Built with Tauri, SvelteKit, and the ZUNA EEG foundation model by Zyphra. \
+pub const APP_ACKNOWLEDGEMENTS: &str = "Built with Rust, threers, and the ZUNA EEG foundation model by Zyphra. \
      EEG band-power research based on work by Klimesch (1999), \
      Pope et al. (1995), and Kosmyna & Maes (2019).";
 

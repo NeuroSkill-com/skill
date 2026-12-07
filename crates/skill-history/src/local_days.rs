@@ -93,6 +93,44 @@ pub struct LocalDayInfo {
 ///
 /// This is the **single source of truth** replacing the three divergent
 /// `buildLocalDays` implementations that lived in TypeScript.
+/// When the sessions in a UTC day folder start and end: the start from each
+/// session's file name (`<device>_<unix start>.json`, beside its samples),
+/// the end from when its samples file was last written. Empty when no file is
+/// named so (the caller then assumes the folder's whole day).
+fn session_times(dir: &Path) -> Vec<u64> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let Some(stem) = name.strip_suffix(".json") else {
+            continue;
+        };
+        let Some(start) = stem.split_once('_').and_then(|(_, ts)| ts.parse::<u64>().ok()) else {
+            continue;
+        };
+        // Unix seconds since 2001: not some other number in a name.
+        if start < 1_000_000_000 {
+            continue;
+        }
+        out.push(start);
+        // The samples are written only while recording (the sidecar may be
+        // rewritten later, with labels or metrics).
+        let samples = ["parquet", "csv"]
+            .iter()
+            .map(|ext| dir.join(format!("{stem}.{ext}")))
+            .find(|p| p.is_file());
+        let end = samples
+            .and_then(|p| std::fs::metadata(p).ok())
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        if let Some(end) = end.filter(|e| *e > start) {
+            out.push(end);
+        }
+    }
+    out
+}
+
 pub fn list_local_session_days(skill_dir: &Path, tz_offset_secs: i64) -> Vec<LocalDayInfo> {
     let utc_dirs = list_session_days(skill_dir);
     let now_secs = std::time::SystemTime::now()
@@ -116,11 +154,18 @@ pub fn list_local_session_days(skill_dir: &Path, tz_offset_secs: i64) -> Vec<Loc
             continue;
         };
 
-        // A UTC day [00:00, 23:59:59] can straddle two local calendar days.
-        let dir_start_utc = ymd_to_days(y, m, d) * 86400;
-        let dir_end_utc = dir_start_utc + 86400 - 1;
-
-        for &utc in &[dir_start_utc as u64, dir_end_utc as u64] {
+        // A UTC day [00:00, 23:59:59] can straddle two local calendar days:
+        // list the ones its sessions are in (where they start, and end),
+        // not both whatever it holds — that showed an empty day beside every
+        // day with recordings, wherever the time zone is not UTC.
+        let times = session_times(&skill_dir.join(dir));
+        let candidates: Vec<u64> = if times.is_empty() {
+            let dir_start_utc = ymd_to_days(y, m, d) * 86400;
+            vec![dir_start_utc as u64, (dir_start_utc + 86400 - 1) as u64]
+        } else {
+            times
+        };
+        for utc in candidates {
             let lk = utc_to_local_date_key(utc, tz_offset_secs);
             if lk <= today {
                 seen.insert(lk);
@@ -236,6 +281,32 @@ fn parse_local_key(key: &str) -> Option<(i32, u32, u32)> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+
+    /// A day in a time zone behind UTC: the folder's UTC day covers two
+    /// local days, but only the one with a session is listed.
+    #[test]
+    fn only_local_days_with_a_session_are_listed() {
+        let td = tempfile::TempDir::new().unwrap();
+        // 2026-11-21 10:36 UTC = 02:36 on the 21st at UTC-8.
+        let dir = td.path().join("20261121");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in [
+            "exg_1795257377.json",
+            "exg_1795257377.parquet",
+            "exg_1795257377_metrics.parquet",
+        ] {
+            std::fs::write(dir.join(f), "{}").unwrap();
+        }
+        let keys: Vec<String> = list_local_session_days(td.path(), -8 * 3600)
+            .into_iter()
+            .map(|d| d.key)
+            .collect();
+        assert!(keys.contains(&"2026-11-21".to_string()), "{keys:?}");
+        assert!(
+            !keys.contains(&"2026-11-20".to_string()),
+            "no session on the 20th: {keys:?}"
+        );
+    }
     use super::*;
 
     // UTC−7 (PDT): getTimezoneOffset() = 420 → offset = −25200

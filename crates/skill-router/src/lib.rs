@@ -2,12 +2,9 @@
 // Copyright (C) 2026 NeuroSkill.com
 //! Pure-logic core of the WebSocket / HTTP command router.
 //!
-//! This crate contains everything that does **not** depend on the Tauri
+//! This crate contains everything that does **not** depend on the app's
 //! runtime: UMAP projection + caching, embedding/label loaders, metric
 //! rounding types, and UMAP analysis helpers.
-//!
-//! The Tauri-specific command handlers (which need `AppHandle` and managed
-//! state) remain in `src-tauri/src/ws_commands.rs` and delegate here.
 
 use std::path::{Path, PathBuf};
 
@@ -385,7 +382,7 @@ pub fn available_precisions(_backend: &str) -> Vec<&'static str> {
     vec!["f32"]
 }
 
-/// Inner UMAP compute — shared by both WS and Tauri IPC paths.
+/// Inner UMAP compute — shared by both WS and daemon HTTP paths.
 ///
 /// Uses `rlx-umap` (parametric UMAP on RLX). With the `gpu` feature, selects
 /// the best available accelerator (CUDA → wgpu on Linux/Windows; Metal → MLX

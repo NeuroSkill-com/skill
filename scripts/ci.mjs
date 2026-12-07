@@ -10,7 +10,7 @@
 //   resolve-version          Resolve version from VERSION, validate tag + derived files
 //   verify-secrets V1 V2 ... Check env vars are non-empty
 //   prepare-changelog VER OUT [RANGE]  Generate release notes markdown
-//   publish-llm-catalog [--tag T --upload] [--mirror-to-rc-latest]  Validate + publish src-tauri/llm_catalog.json
+//   publish-llm-catalog [--tag T --upload] [--mirror-to-rc-latest]  Validate + publish catalogs/llm_catalog.json
 //   stage-release-assets ... Collect one platform's release files + updater entry (build jobs)
 //   publish-release ...      Publish every platform's staged assets as one release (publish job)
 //   discord-notify ...       Send Discord webhook notification
@@ -84,20 +84,20 @@ function confVersion() {
   }
 
   // The only other copy is the Cargo workspace version (bump.js writes both).
-  // The shipped crates inherit it, and Tauri takes its version from src-tauri's.
+  // The shipped crates inherit it.
   const cargoText = readFileSync("Cargo.toml", "utf8");
   const ws = cargoText.match(/^\[workspace\.package\]\s*\nversion\s*=\s*"([^"]+)"/m);
   if (!ws) throw new Error("Could not find [workspace.package] version in Cargo.toml");
   if (ws[1] !== version) {
     throw new Error(`Cargo.toml [workspace.package] version (${ws[1]}) does not match VERSION (${version})`);
   }
-  for (const path of ["src-tauri/Cargo.toml", "crates/skill-daemon/Cargo.toml", "crates/skill-tty/Cargo.toml"]) {
+  for (const path of ["crates/skill-app/Cargo.toml", "crates/skill-daemon/Cargo.toml", "crates/skill-tty/Cargo.toml"]) {
     if (!/^version\.workspace\s*=\s*true/m.test(readFileSync(path, "utf8"))) {
       throw new Error(`${path} must inherit the product version (version.workspace = true)`);
     }
   }
-  if (JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).version !== undefined) {
-    throw new Error("src-tauri/tauri.conf.json must not set a version: Tauri reads it from src-tauri/Cargo.toml");
+  if (JSON.parse(readFileSync("app/app.json", "utf8")).version !== undefined) {
+    throw new Error("app/app.json must not set a version: it is the Cargo workspace's");
   }
 
   return version;
@@ -268,7 +268,8 @@ function cmdPrepareChangelog(args) {
  *     --updater <bundle> --sig-file <bundle.sig> <file>...
  *
  * <key> is the latest.json platform key (darwin-aarch64, …); <bundle> is the
- * file the Tauri updater downloads and must also be among the files.
+ * file the app's updater downloads (also what installs built before the
+ * native app update to).
  */
 function cmdStageReleaseAssets(args) {
   const { platform, dir, updater, "sig-file": sigFile } = args;
@@ -343,7 +344,11 @@ function cmdPublishRelease(args) {
 
   // ── LLM catalog (validated; written next to latest.json) ──
   cmdPublishLlmCatalog({});
-  const shared = ["latest.json", "llm_catalog.json", "llm_catalog.json.sha256"];
+  const shared = [
+    "latest.json",
+    "llm_catalog.json",
+    "llm_catalog.json.sha256",
+  ];
 
   // ── draft → publish ──
   const existing = run(["gh", "release", "view", tag, "--json", "isDraft"], { capture: true });
@@ -364,7 +369,7 @@ function cmdPublishRelease(args) {
 
   ensureRcLatestRelease();
   run(["gh", "release", "upload", "rc-latest", ...shared, "--clobber"], { check: true });
-  console.log("✓ latest.json + llm_catalog.json mirrored to rc-latest");
+  console.log(`✓ ${shared.filter((f) => f.endsWith(".json")).join(" + ")} mirrored to rc-latest`);
 }
 
 /**
@@ -423,7 +428,7 @@ export function validateLlmCatalog(cat) {
 }
 
 /**
- * Publish the bundled LLM catalog (src-tauri/llm_catalog.json — the file
+ * Publish the bundled LLM catalog (catalogs/llm_catalog.json — the file
  * compiled into this build) as release assets with a `compatibility` block
  * ([`llmCatalogCompatibility`]) prepended, plus a SHA-256.
  *
@@ -469,7 +474,7 @@ function llmCatalogCompatibility() {
 }
 
 function cmdPublishLlmCatalog(args) {
-  const src = "src-tauri/llm_catalog.json";
+  const src = "catalogs/llm_catalog.json";
   const cat = JSON.parse(readFileSync(src, "utf8"));
   const errors = validateLlmCatalog(cat);
   if (errors.length) {
@@ -840,7 +845,7 @@ function cmdSelfTest() {
 
   // The catalog every release publishes (publish-llm-catalog) must be valid.
   try {
-    const catErrors = validateLlmCatalog(JSON.parse(readFileSync("src-tauri/llm_catalog.json", "utf8")));
+    const catErrors = validateLlmCatalog(JSON.parse(readFileSync("catalogs/llm_catalog.json", "utf8")));
     if (catErrors.length) errors.push(...catErrors.map((e) => `  llm_catalog.json: ${e}`));
     else log("✓ llm_catalog.json publishable");
   } catch (e) {
@@ -885,29 +890,17 @@ function cmdDryRunRelease(args) {
   const target = args.target || "aarch64-apple-darwin";
   const skipCompile = args["skip-compile"] || false;
 
-  log("Step 1/6: resolve version");
+  log("Step 1/5: resolve version");
   const version = confVersion();
   log(`version = ${version}`);
 
-  log("Step 2/6: build frontend");
-  if (!skipCompile) run(["npm", "run", "build"], { check: true });
-  else log("(skipped)");
-
-  log("Step 3/6: cargo build (compile-product)");
+  log("Step 2/5: cargo build (compile-product)");
   if (!skipCompile) {
-    compileProduct({
-      target,
-      release: true,
-      locked: false,
-      timings: false,
-      daemon: true,
-      app: true,
-      tty: "auto",
-    });
+    compileProduct({ target, release: true, locked: false, timings: false, app: true, tty: "auto" });
   } else log("(skipped)");
 
-  log("Step 4/6: assemble .app bundle");
-  const binary = `src-tauri/target/${target}/release/skill`;
+  log("Step 3/5: assemble .app bundle");
+  const binary = `target/${target}/release/skill-app`;
   if (!existsSync(binary)) {
     if (skipCompile) warning(`Binary not found at ${binary} — run without --skip-compile first`);
     else { error(`Binary not found at ${binary} after build`); process.exit(1); }
@@ -915,15 +908,15 @@ function cmdDryRunRelease(args) {
     run(["bash", "scripts/assemble-macos-app.sh", target], { check: true });
   }
 
-  log("Step 5/6: prepare changelog");
+  log("Step 4/5: prepare changelog");
   const tag = `v${version}`;
   const prev = run(["git", "describe", "--tags", "--abbrev=0", `${tag}^`], { capture: true });
   const prevTag = prev.status === 0 ? prev.stdout.trim() : "";
   const range = prevTag ? `${prevTag}..HEAD` : "HEAD~20..HEAD";
   cmdPrepareChangelog({ _: [version, "dry-run-release-notes.md", range] });
 
-  log("Step 6/6: summary");
-  const app = `src-tauri/target/${target}/release/bundle/macos/NeuroSkill.app`;
+  log("Step 5/5: summary");
+  const app = `target/${target}/release/bundle/macos/NeuroSkill.app`;
   console.log("\n" + "=".repeat(60));
   console.log(`  Dry-run release: v${version} (${target})`);
   console.log("=".repeat(60));

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Full macOS build: compiles WidgetKit extension, then runs Tauri build,
-# then embeds the .appex into the app bundle.
+# Full macOS build: compiles the WidgetKit extension and the app, then
+# assembles the .app with the widgets in it (scripts/assemble-macos-app.sh).
+# The widgets open neuroskill:// links, which the app takes from macOS.
 #
 # Usage: ./scripts/build-macos.sh [--debug]
 
@@ -23,13 +24,13 @@ WIDGET_ARGS=()
 [ "$CONFIG" = "Release" ] && WIDGET_ARGS+=(--release)
 "$WIDGET_DIR/build-widgets.sh" "${WIDGET_ARGS[@]+"${WIDGET_ARGS[@]}"}"
 
-# ── Step 2: Build Tauri app ────────────────────────────────────────────
+# ── Step 2: Build the app ──────────────────────────────────────────────
 echo ""
-echo "── Building Tauri app ($CONFIG) ──"
+echo "── Building the app ($CONFIG) ──"
 if [[ "$CONFIG" == "Release" ]]; then
-    cargo tauri build 2>&1
+    node "$ROOT_DIR/scripts/compile-product.mjs" --release
 else
-    cargo tauri build --debug 2>&1
+    node "$ROOT_DIR/scripts/compile-product.mjs" --debug
 fi
 
 # ── Step 3: Embed widget .appex into the app bundle ───────────────────
@@ -38,9 +39,9 @@ echo "── Embedding widgets into app bundle ──"
 
 APP_BUNDLE=""
 if [[ "$CONFIG" == "Release" ]]; then
-    APP_BUNDLE="$ROOT_DIR/src-tauri/target/release/bundle/macos/NeuroSkill.app"
+    APP_BUNDLE="$ROOT_DIR/target/release/bundle/macos/NeuroSkill.app"
 else
-    APP_BUNDLE="$ROOT_DIR/src-tauri/target/debug/bundle/macos/NeuroSkill.app"
+    APP_BUNDLE="$ROOT_DIR/target/debug/bundle/macos/NeuroSkill.app"
 fi
 
 if [[ ! -d "$APP_BUNDLE" ]]; then

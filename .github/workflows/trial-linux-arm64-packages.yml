@@ -34,7 +34,7 @@ on:
     inputs:
       scope:
         description: >-
-          `app` builds the full product (frontend + daemon + tty + Tauri app),
+          `app` builds the full product (the app with the daemon inside, + tty),
           as a Raspberry Pi user would install it. `daemon` builds only the
           daemon and packages it in the app's place (faster).
         required: false
@@ -107,7 +107,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       # `app` builds what a Raspberry Pi user installs: the same shared recipe
-      # as the x86_64 release (frontend, then daemon → tty → Tauri app).
+      # as the x86_64 release (the app, the daemon inside → tty).
       # `daemon` is the quick path and packages the daemon in the app's place.
       - name: Build in debian:${{ inputs.os }} (aarch64)
         shell: bash
@@ -127,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           case "${{ inputs.os }}" in bookworm) max=2.36 ;; trixie) max=2.41 ;; esac
-          for b in dist/linux-container/aarch64-unknown-linux-gnu/skill*; do
+          for b in dist/linux-container/aarch64-unknown-linux-gnu/skill-*; do
             need="$(objdump -T "$b" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
             echo "$(basename "$b") needs $need"
             if [[ "$(printf '%s\n' "${need#GLIBC_}" "$max" | sort -V | tail -1)" != "$max" ]]; then
@@ -197,7 +197,7 @@ jobs:
                 head -c4 "$f" | grep -q ELF || continue
                 if ldd "$f" | grep "not found"; then echo "missing libs: $f"; missing=1; fi
               done
-              /opt/neuroskill/skill-daemon --version
+              /opt/neuroskill/neuroskill --help
               exit $missing
             '
           done

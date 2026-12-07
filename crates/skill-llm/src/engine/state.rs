@@ -79,6 +79,32 @@ pub struct LlmServerState {
 }
 
 impl LlmServerState {
+    /// A ready server with no model: the returned receiver gets every request
+    /// the actor would, and its holder answers on each request's `token_tx`.
+    /// For testing the layers above the actor (tool loop, HTTP/SSE) without
+    /// a GGUF.
+    #[doc(hidden)]
+    #[cfg(feature = "llm")]
+    pub fn with_actor_channel(model_name: &str) -> (Arc<Self>, mpsc::UnboundedReceiver<InferRequest>) {
+        let (req_tx, req_rx) = mpsc::unbounded_channel();
+        let state = Self {
+            req_tx,
+            model_name: model_name.to_string(),
+            api_key: None,
+            allowed_tools: Arc::new(Mutex::new(LlmToolConfig::default())),
+            ready: Arc::new(AtomicBool::new(true)),
+            n_ctx: Arc::new(std::sync::atomic::AtomicUsize::new(4096)),
+            vision_ready: Arc::new(AtomicBool::new(false)),
+            cancelled_tool_calls: Arc::default(),
+            scripts_dir: std::env::temp_dir(),
+            skills: Arc::new(Vec::new()),
+            skill_ranker: std::sync::OnceLock::new(),
+            abort_tx: tokio::sync::watch::channel(0).0,
+            join_handle: Mutex::new(None),
+        };
+        (Arc::new(state), req_rx)
+    }
+
     /// Whether the actor has finished loading the model.
     pub fn is_ready(&self) -> bool {
         self.ready.load(Ordering::Relaxed)
@@ -139,7 +165,7 @@ impl LlmServerState {
 ///
 /// The axum router always has `/v1/*` routes registered; they check this cell
 /// at request time and return 503 when `None` (server stopped/not started).
-/// `start_llm_server` / `stop_llm_server` Tauri commands swap the contents.
+/// `start_llm_server` / `stop_llm_server` daemon routes swap the contents.
 pub type LlmStateCell = Arc<Mutex<Option<Arc<LlmServerState>>>>;
 
 /// Create a new, empty server state cell.
@@ -148,7 +174,7 @@ pub fn new_state_cell() -> LlmStateCell {
 }
 
 /// Gracefully stop the server referenced by `cell`, blocking until the actor
-/// thread has fully exited.  Safe to call from any thread, including the Tauri
+/// thread has fully exited.  Safe to call from any thread, including the app's
 /// `RunEvent::Exit` handler.  No-op if the server is not running.
 pub fn shutdown_cell(cell: &LlmStateCell) {
     if let Some(server_state) = cell.lock_or_recover().take() {
