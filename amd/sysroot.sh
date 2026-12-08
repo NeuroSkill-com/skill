@@ -3,7 +3,7 @@
 # system-wide changed); the build is pointed at it.
 set -u
 S=/var/tmp/skill-ui-check-$USER/sysroot
-mkdir -p $S/debs && cd $S/debs
+mkdir -p $S/debs && cd $S/debs || exit
 apt-get -s install "$@" 2>/dev/null | awk '/^Inst /{print $2}' > list
 echo "$(wc -l < list) packages"
 xargs -a list apt-get download -q >/dev/null 2>&1

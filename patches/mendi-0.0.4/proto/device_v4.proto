@@ -1,0 +1,63 @@
+// Mendi V4 Wire protocol
+// All fields are optional and can be included or excluded freely.
+// Omitted fields are interpreted as 0.
+syntax = "proto3";
+
+package mendi;
+
+// First characteristic UUID 0xABB1.
+message Frame {
+  int32 acc_x = 1;   // Acceleration X in int16. Default +-2G
+  int32 acc_y = 2;   // Acceleration Y
+  int32 acc_z = 3;   // Acceleration Z
+  int32 ang_x = 4;   // Angular velocity X in int16. Default +-125dps
+  int32 ang_y = 5;   // Angular velocity Y
+  int32 ang_z = 6;   // Angular velocity Z
+  float temp = 7;    // Temperature in celsius
+  int32 ir_l = 8;    // Infrared, left channel
+  int32 red_l = 9;   // Red LED, left channel
+  int32 amb_l = 10;  // Ambient light, left channel
+  int32 ir_r = 11;   // Infrared, right channel
+  int32 red_r = 12;  // Red LED, right channel
+  int32 amb_r = 13;  // Ambient light, right channel
+  int32 ir_p = 14;   // Infrared, pulse channel
+  int32 red_p = 15;  // Red LED, pulse channel
+  int32 amb_p = 16;  // Ambient light, pulse channel
+}
+
+// Second characteristic UUID 0xABB2.
+message Sensor {
+  bool read = 1;       // Set true for read operations.
+  uint32 address = 2;  // Register address (8-bit).
+  fixed32 data = 3;    // Data to write or data read (24-bit in lowest bytes).
+}
+
+// Third characteristic UUID 0xABB3.
+message Imu {
+  uint32 read = 1;     // Number of bytes to read (max 10).
+  uint32 address = 2;  // Register address (8-bit).
+  bytes data = 3;      // Data to write or data read (max 10 bytes).
+}
+
+// Fourth characteristic UUID 0xABB4.
+message Adc {
+  uint32 voltage = 1;  // Voltage in mV (e.g. 3510 = 3.51V).
+  bool charging = 2;   // True when battery is charging.
+  bool usb = 3;        // True when USB cable is connected.
+}
+
+// Fifth characteristic UUID 0xABB5.
+message Diagnostics {
+  Adc adc = 1;         // ADC measured at power on.
+  bool imu_ok = 2;     // True if IMU self-test passes.
+  bool sensor_ok = 3;  // True if sensor self-test passes.
+}
+
+// Sixth characteristic UUID 0xABB6.
+message Calibration {
+  float offset_l = 1;       // Left channel offset (-127mA to 127mA).
+  float offset_r = 2;       // Right channel offset (-127mA to 127mA).
+  float offset_p = 3;       // Pulse channel offset (-127mA to 127mA).
+  bool enable = 4;           // Automatic calibration on/off.
+  bool low_power_mode = 5;   // Low power mode on/off.
+}

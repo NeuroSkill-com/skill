@@ -35,9 +35,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_atspi_common"
-version = "0.21.1"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24f5baf62e34a4a6c30e3d697e4782f821a7337049c44c3b40576a27dfbb580d"
+checksum = "49d8189d4f4ea662799d2ecfc5274643d6c00ae0537f3b117e59cb71674ebb0a"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -49,9 +49,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_consumer"
-version = "0.39.2"
+version = "0.39.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3da8f27636015191b2264ee1df681503170a632cafd832fdc1edfdd4e3a2fd3"
+checksum = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d"
 dependencies = [
  "accesskit",
  "hashbrown 0.17.2",
@@ -59,9 +59,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_ios"
-version = "0.2.2"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5280724673bbfa8b30a838c013500b719392989be3b97c5a9964062c252c232"
+checksum = "148b2c5cfd95dda1e5206d1b992125edfbb2a22e01d760ef82ff27a0271e718f"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -73,9 +73,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_macos"
-version = "0.27.2"
+version = "0.27.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84"
+checksum = "1b39619ee890fc2143aea1eb3463c27a7bbf345c8d26d3e95ccb7493f1fa70e8"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -87,9 +87,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_unix"
-version = "0.24.1"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30d5192871228c54f1b0fb4a85cef000e11a3804f25d2165f14afa0daa67f3f6"
+checksum = "f3306042385f495780540ed0689c8caf3b976b13a6caccda93be9b745417060e"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -105,9 +105,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_windows"
-version = "0.35.2"
+version = "0.35.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc"
+checksum = "2cf48dbd04039df6029473f97881c7302010896ff48fa1d967422f312f44a12c"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -119,9 +119,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_winit"
-version = "0.34.2"
+version = "0.34.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd4ab4437b520ff03088fbe48676a11e7d44a929535e64b31432c1073e48dbcc"
+checksum = "0f40e0334712f85951a788509caa660b37a55fe92fd497efc5ce246174d74964"
 dependencies = [
  "accesskit",
  "accesskit_ios",
@@ -187,13 +187,13 @@ dependencies = [
 
 [[package]]
 name = "ahash"
-version = "0.8.15"
+version = "0.8.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
+checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
  "const-random",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "once_cell",
  "serde",
  "version_check",
@@ -273,9 +273,9 @@ checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
 name = "android_system_properties"
-version = "0.1.6"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae221649c9976a6f6c56ae1facf410f3ddb33cc661c4b7b61020a912d4237fbc"
+checksum = "204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f"
 dependencies = [
  "libc",
 ]
@@ -298,9 +298,9 @@ dependencies = [
 
 [[package]]
 name = "anstream"
-version = "1.0.0"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "824a212faf96e9acacdbd09febd34438f8f711fb84e09a8916013cd7815ca28d"
+checksum = "85c097ce94629611e0a15ef1078a2fe2ce3b4a0f4b44708e85eeb09dd5f188eb"
 dependencies = [
  "anstyle",
  "anstyle-parse",
@@ -313,37 +313,37 @@ dependencies = [
 
 [[package]]
 name = "anstyle"
-version = "1.0.14"
+version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
+checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 
 [[package]]
 name = "anstyle-parse"
-version = "1.0.0"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52ce7f38b242319f7cabaa6813055467063ecdc9d355bbb4ce0c68908cd8130e"
+checksum = "a0571a23d2188b4aae7adc1df454cc81d6232cf37674fa717ac119f6c74d0dc1"
 dependencies = [
  "utf8parse",
 ]
 
 [[package]]
 name = "anstyle-query"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
+checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "anstyle-wincon"
-version = "3.0.11"
+version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
+checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -656,11 +656,11 @@ dependencies = [
  "bitflags 2.13.2",
  "futures-channel",
  "futures-util",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "pipewire",
  "serde",
  "serde_repr",
- "zbus 6.5.0",
+ "zbus 6.6.0",
 ]
 
 [[package]]
@@ -732,9 +732,9 @@ dependencies = [
 
 [[package]]
 name = "async-process"
-version = "2.5.0"
+version = "2.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc50921ec0055cdd8a16de48773bfeec5c972598674347252c0399676be7da75"
+checksum = "9d70bec07044e0c42fcd4189783da1f378c3664e63145570fe43599b76a7dfba"
 dependencies = [
  "async-channel",
  "async-io",
@@ -761,9 +761,9 @@ dependencies = [
 
 [[package]]
 name = "async-signal"
-version = "0.2.14"
+version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52b5aaafa020cf5053a01f2a60e8ff5dccf550f0f77ec54a4e47285ac2bab485"
+checksum = "779776577c3b472c39320a898d999b19e3d31f416bfb5818df71c2f50dc5b17b"
 dependencies = [
  "async-io",
  "async-lock",
@@ -774,7 +774,7 @@ dependencies = [
  "rustix 1.1.6",
  "signal-hook-registry",
  "slab",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -801,9 +801,9 @@ dependencies = [
 
 [[package]]
 name = "async-task"
-version = "4.7.1"
+version = "4.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
+checksum = "ba73fde82d895a41b0f864a3657264424d9804474e343edc5ca2a4a804218736"
 
 [[package]]
 name = "async-trait"
@@ -910,9 +910,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "awear"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "349540a9d96836a4096c6b42ab7359a800aa1136ce2d5db420c0f74a9e530481"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -985,9 +983,9 @@ dependencies = [
 
 [[package]]
 name = "backon"
-version = "1.6.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cffb0e931875b666fc4fcb20fee52e9bbd1ef836fd9e9e04ec21555f9f85f7ef"
+checksum = "aa51bf3329e243b4ceebb25fddaa797b3e2d225c733b215548ffd1fa99294d5d"
 dependencies = [
  "fastrand",
  "gloo-timers",
@@ -1163,7 +1161,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "regex",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "shlex 1.3.0",
  "syn 2.0.119",
 ]
@@ -1249,9 +1247,9 @@ dependencies = [
 
 [[package]]
 name = "blake3"
-version = "1.8.8"
+version = "1.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64c0e36294adc8db531500e3f2b8ec75c4af9177271e9c6d33f93609d56e57cd"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
 dependencies = [
  "arrayvec",
  "cc",
@@ -1271,9 +1269,9 @@ dependencies = [
 
 [[package]]
 name = "block-buffer"
-version = "0.12.1"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
+checksum = "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7"
 dependencies = [
  "hybrid-array",
  "zeroize",
@@ -1356,9 +1354,9 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "borsh"
-version = "1.8.1"
+version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "553c5d846a6ba5150c65e3b1b8ec073bcf1abc20f9b7220de384a4443ea4e20a"
+checksum = "8a1f4a482976d8fcdf7c3077aace5d52caadd1a736cd79dbceeb339a934c6706"
 dependencies = [
  "borsh-derive",
  "bytes",
@@ -1367,9 +1365,9 @@ dependencies = [
 
 [[package]]
 name = "borsh-derive"
-version = "1.8.1"
+version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12cdfe656708a01f89b451a7d36466e6fe6c414de0aa18fc54f864f6f9ca9f56"
+checksum = "b1a69e8200f49ed7aa75b19107fae0a78aaf87356cb2383f959e4933a22f44c5"
 dependencies = [
  "once_cell",
  "proc-macro-crate 3.5.0",
@@ -1468,9 +1466,9 @@ dependencies = [
 
 [[package]]
 name = "byteorder"
-version = "1.5.0"
+version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "byteorder-lite"
@@ -1579,9 +1577,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -1767,9 +1765,9 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clipboard-win"
-version = "5.4.3"
+version = "5.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a"
+checksum = "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
 dependencies = [
  "error-code",
 ]
@@ -1832,9 +1830,9 @@ checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
 name = "colorchoice"
-version = "1.0.5"
+version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
+checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "combine"
@@ -1882,14 +1880,14 @@ dependencies = [
 
 [[package]]
 name = "console"
-version = "0.16.6"
+version = "0.16.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e96a4956774c13c126a8b5af4daa79384f4d826534c95a02d76afb39e2ab64e3"
+checksum = "dd750a4de70c5061be919fd94fc5a79d6edb134ca5c1b18e0826c8de9e4f72f3"
 dependencies = [
  "encode_unicode",
  "libc",
  "unicode-width 0.2.3",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -1923,7 +1921,7 @@ version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d66bb491e9fc48cb3fed9d57df886880a751d540d645ebc86b6d9d35b8fa8457"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "tiny-keccak",
 ]
 
@@ -2358,9 +2356,9 @@ dependencies = [
 
 [[package]]
 name = "ctrlc"
-version = "3.5.3"
+version = "3.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11247e6c4f83c2b15748f4873805483deaa2bbc855e773817c07a9f987f55c62"
+checksum = "9e3856ec917bc75acd6f710368fe26b352b5d274c20642d2c0a3ee620e27f818"
 dependencies = [
  "dispatch2",
  "nix 0.32.0",
@@ -2369,9 +2367,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.8"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
 ]
@@ -2694,7 +2692,7 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
- "block-buffer 0.12.1",
+ "block-buffer 0.12.2",
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
@@ -2728,7 +2726,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2991,20 +2989,21 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "emotibit"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe2277e79733fe2b288d120f3b21e6e1629d76a84236dcfe6b11afb6effc7e66"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "chrono",
  "clap",
  "env_logger",
+ "flate2",
  "futures-util",
  "if-addrs",
  "libm",
  "log",
+ "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "uuid",
  "webbluetooth",
@@ -3391,9 +3390,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "finl_unicode"
@@ -3573,9 +3572,9 @@ checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
 
 [[package]]
 name = "futures-lite"
-version = "2.6.1"
+version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f78e10609fe0e0b3f4157ffab1876319b5b0db102a2c60dc4626306dc46b44ad"
+checksum = "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
 dependencies = [
  "fastrand",
  "futures-core",
@@ -3758,14 +3757,12 @@ dependencies = [
 
 [[package]]
 name = "generator"
-version = "0.8.12"
+version = "0.8.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea6c6a73cd1aa4f4f00c02b109fa55d3a9d6ecc2fc4f53177b74ed6ee23b0c53"
+checksum = "66831419d9074e766421508dff218bf79d99616bc5e56e34599d3b433714a4a4"
 dependencies = [
- "cc",
  "libc",
  "log",
- "rustversion",
  "windows-core 0.100.0",
  "windows-sys 0.61.2",
 ]
@@ -3819,14 +3816,14 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
  "js-sys",
  "libc",
- "r-efi 6.0.0",
+ "r-efi 7.2.0",
  "rand_core 0.10.1",
  "wasm-bindgen",
 ]
@@ -3983,9 +3980,9 @@ dependencies = [
 
 [[package]]
 name = "gloo-timers"
-version = "0.3.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbb143cf96099802033e0d4f4963b19fd2e0b728bcf076cd9cf7f6634f092994"
+checksum = "a4460540da666acdb5722b2a62ac47d18f627fcfc0c728d04dc7226b3f6d40a7"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -4048,12 +4045,12 @@ dependencies = [
 
 [[package]]
 name = "graviola"
-version = "0.4.5"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc0377ccc5ef095424121430046e475cf06658e23475b1af526655cfad0b86b2"
+checksum = "a6544c0fd153728df3d9b4e9ff0137db211bd2922dc42fa818b86b19960ef12f"
 dependencies = [
  "cfg-if",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
 ]
 
 [[package]]
@@ -4385,9 +4382,9 @@ dependencies = [
 
 [[package]]
 name = "http"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
 dependencies = [
  "bytes",
  "itoa",
@@ -4445,9 +4442,9 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "1.13.0"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "229c6ff5584df4c6becbfe00567128bac768c8cd32ebc8a8366bd81ed072e8f3"
+checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -4649,7 +4646,7 @@ dependencies = [
 
 [[package]]
 name = "idun"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4731,9 +4728,9 @@ dependencies = [
 
 [[package]]
 name = "image-webp"
-version = "0.2.4"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
 dependencies = [
  "byteorder-lite",
  "quick-error 2.0.1",
@@ -4865,9 +4862,9 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
 name = "iroh"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40ac5d8330439176254581b6db4bc6f1d947d7cc741fda4e04b96d758addf1db"
+checksum = "b47ccc5094758ea037a2b87086a36f8f1964b64a0088b3e7e01533f290f7b6ad"
 dependencies = [
  "backon",
  "blake3",
@@ -4878,7 +4875,7 @@ dependencies = [
  "derive_more",
  "ed25519-dalek",
  "futures-util",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "http",
  "ipnet",
  "iroh-base",
@@ -4898,7 +4895,7 @@ dependencies = [
  "portmapper",
  "rand 0.10.4",
  "reqwest 0.13.5",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "rustls",
  "rustls-pki-types",
  "serde",
@@ -4915,16 +4912,16 @@ dependencies = [
 
 [[package]]
 name = "iroh-base"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eff8f9146946feac461ef2e5fcf7b4b795eff44958ef6faa85cba3cecea62ab3"
+checksum = "0129286688a3e9430d7c57fd7e9804e02132b1cb4df3d28f70c465aaf569b5a6"
 dependencies = [
  "curve25519-dalek",
  "data-encoding",
  "data-encoding-macro",
  "derive_more",
  "ed25519-dalek",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "n0-error",
  "rand 0.10.4",
  "serde",
@@ -4935,9 +4932,9 @@ dependencies = [
 
 [[package]]
 name = "iroh-dns"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cf4ac424ab7e13357c7bff7b6320b865e6ffc2320d726b58d1c8162f52a1406"
+checksum = "2f8e73718589963ca7b990c12607742b3c49898acd76daa2a0d601e492c575ab"
 dependencies = [
  "arc-swap",
  "cfg_aliases",
@@ -5002,16 +4999,16 @@ dependencies = [
 
 [[package]]
 name = "iroh-relay"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aef6e9c979c78b0dadf6a2aac4ff629c4ffb91ec34586275673524248dc72f55"
+checksum = "4fe759bdaf2395995b4ae7411c8a6cd2e80cf52da9bb346cccc743228593d0f6"
 dependencies = [
  "blake3",
  "bytes",
  "cfg_aliases",
  "data-encoding",
  "derive_more",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "http",
  "http-body-util",
  "hyper",
@@ -5129,9 +5126,9 @@ dependencies = [
 
 [[package]]
 name = "jiff"
-version = "1.0.3"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core",
  "jiff-static",
@@ -5145,18 +5142,18 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.0.2"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "jiff-static"
-version = "1.0.3"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
 dependencies = [
  "jiff-core",
  "proc-macro2",
@@ -5259,7 +5256,7 @@ version = "0.1.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "libc",
 ]
 
@@ -5428,7 +5425,7 @@ dependencies = [
 [[package]]
 name = "kitten_tts_mini_rlx"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -5802,9 +5799,9 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "llmfit-core"
-version = "1.1.21"
+version = "1.1.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3dfff89daf3d91a0fe45236a523fe0d8b997ccc4728d06e2c58065c1cbd1295"
+checksum = "b5e0dbee324226151a7e40d7b272444e9fbacce8f90b2735c57bc43c9701cb87"
 dependencies = [
  "base64 0.23.1",
  "dirs 7.0.0",
@@ -5977,9 +5974,9 @@ checksum = "d3d25b0e0b648a86960ac23b7ad4abb9717601dec6f66c165f5b037f3f03065f"
 
 [[package]]
 name = "mac-notification-sys"
-version = "0.6.15"
+version = "0.6.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd604973958ddcc11b561193c0fb96ba146506ef2f231ef2e7c35fd2cbc9beca"
+checksum = "3742d444d053d3eef0787b08bebde4839dd4540195c8313d119dc4eccbc444a5"
 dependencies = [
  "cc",
  "log",
@@ -5991,11 +5988,11 @@ dependencies = [
 
 [[package]]
 name = "mac_address"
-version = "1.2.1"
+version = "1.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3d0581a75c45969c63afd2bb87b1d8b25cfcc556c7a918cf9bb13b0fe8d2381"
+checksum = "dc044e573034e3d1f65e0fcee4467a6dc5720951cdb7ac2d16a32301ca9b4a29"
 dependencies = [
- "nix 0.31.4",
+ "nix 0.32.0",
  "windows-sys 0.61.2",
 ]
 
@@ -6105,9 +6102,9 @@ dependencies = [
 
 [[package]]
 name = "memchr"
-version = "2.8.3"
+version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "memmap2"
@@ -6141,9 +6138,7 @@ dependencies = [
 
 [[package]]
 name = "mendi"
-version = "0.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0c6335532392a4ac0ee9aa6cf5ff59b099ca9f79ed5ddb6bfa1d2f71fea82a5"
+version = "0.0.4"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -6355,14 +6350,13 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "muse-rs"
-version = "0.2.3"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f875332a5762e1536b25ae25cb054e79c327050510471fd0a0e4b52dcff40ddd"
+checksum = "fefe26efa0626d7c7b2dad685849ce4c0649183a1fbb59901d82549b35b007d7"
 dependencies = [
  "anyhow",
  "env_logger",
  "log",
- "serde",
  "serde_json",
  "tokio",
  "uuid",
@@ -6372,9 +6366,7 @@ dependencies = [
 
 [[package]]
 name = "mw75"
-version = "0.0.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17de2e27aad5292b760ad2e00d65251efd65c2989221b6ef782112172f7dbf25"
+version = "0.0.9"
 dependencies = [
  "anyhow",
  "bluer",
@@ -6398,9 +6390,9 @@ dependencies = [
 
 [[package]]
 name = "n0-dns-resolver"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0381996935dc55768ae8b13e7db69d3a90f13afb51dde80f870484027968bcd2"
+checksum = "bab01a5201f728edcdbd7cd33120f0e71367d34025074396b836f8a76080c33a"
 dependencies = [
  "derive_more",
  "ipconfig",
@@ -6411,7 +6403,7 @@ dependencies = [
  "ndk-context",
  "rand 0.10.4",
  "reqwest 0.13.5",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "rustls",
  "simple-dns",
  "system-configuration 0.8.0",
@@ -6608,9 +6600,9 @@ dependencies = [
 
 [[package]]
 name = "netdev"
-version = "0.47.0"
+version = "0.48.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98a4d13f8061600697d721c5fd45262aba533a7d4a7670e7c64fd02d68e4a9fb"
+checksum = "f5d2d03a8549713c9017d647eeb25c7e472c3fdb5ee35da3c2060c1b604b8ae8"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -6679,9 +6671,9 @@ dependencies = [
 
 [[package]]
 name = "netwatch"
-version = "0.20.2"
+version = "0.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2acf7a1ca9205d7c1fc9a1595193a8cbaa7537b4a07dca93c6ae3de7c8d0e597"
+checksum = "e3e277344dc7e07c1e91ed254bf5cbc944feb2ab523caa9a7067de21ac6a0c18"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -6805,19 +6797,6 @@ dependencies = [
 
 [[package]]
 name = "nix"
-version = "0.31.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
- "memoffset",
-]
-
-[[package]]
-name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
@@ -6826,6 +6805,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -6849,9 +6829,9 @@ dependencies = [
 
 [[package]]
 name = "noq"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c2cf8bf3b78c2684a8485782c3357344416f264050f8d08a06c45c4642d87a2"
+checksum = "916613ad7057fd36e8a120f720b61c72e3680b78e7be614c09a89149129833b6"
 dependencies = [
  "bytes",
  "cfg_aliases",
@@ -6859,7 +6839,7 @@ dependencies = [
  "noq-proto",
  "noq-udp",
  "pin-project-lite",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "rustls",
  "socket2 0.6.5",
  "thiserror 2.0.21",
@@ -6871,25 +6851,24 @@ dependencies = [
 
 [[package]]
 name = "noq-proto"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afb15c81d1f9b529d0c1f5095ee2e799eca9f361aa5f712424e758ce90f825d3"
+checksum = "caa60875afd25ee7507525f76707a88aa2c2d05a0da0bd06f53d82317847450a"
 dependencies = [
  "aes-gcm",
  "bytes",
  "derive_more",
  "enum-assoc",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "identity-hash",
  "lru-slab",
  "rand 0.10.4",
  "rand_pcg",
  "ring",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "rustls",
  "rustls-pki-types",
  "slab",
- "sorted-index-buffer",
  "thiserror 2.0.21",
  "tinyvec",
  "tracing",
@@ -6898,9 +6877,9 @@ dependencies = [
 
 [[package]]
 name = "noq-udp"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "716df6621d528211d75608903c0dd54bee78745444cdcbb791bcfbc55717a29f"
+checksum = "347908018c1d53a09dc2ba512d74414e030f45c791467b69dae6b1aead2160dc"
 dependencies = [
  "cfg_aliases",
  "libc",
@@ -6939,7 +6918,7 @@ dependencies = [
  "mac-notification-sys",
  "serde",
  "tauri-winrt-notification",
- "zbus 6.5.0",
+ "zbus 6.6.0",
 ]
 
 [[package]]
@@ -8438,16 +8417,16 @@ dependencies = [
 
 [[package]]
 name = "polling"
-version = "3.11.0"
+version = "3.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d0e4f59085d47d8241c88ead0f274e8a0cb551f3625263c05eb8dd897c34218"
+checksum = "7ef68681b8567f8908e84dbaf3e0ca8d6200671d9c4b6b791b6ced20341465bb"
 dependencies = [
  "cfg-if",
  "concurrent-queue",
  "hermit-abi",
  "pin-project-lite",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -8482,9 +8461,7 @@ dependencies = [
 
 [[package]]
 name = "poop"
-version = "0.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6c989c756158c3ea59e2070dd6ff0738597b898081c06b1d4e2d3b9bec04de6"
+version = "0.0.3"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -8517,9 +8494,9 @@ dependencies = [
 
 [[package]]
 name = "portmapper"
-version = "0.20.2"
+version = "0.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d36ce759df600731dd2511cd2d640bd551086b2f7b68bceb9bbcfd8c7ff86053"
+checksum = "22ed50a148a024a1a11b0e3162ac9ddb5fd540fa43f6cc67ec21fb698dbb154a"
 dependencies = [
  "bytes",
  "derive_more",
@@ -9003,7 +8980,7 @@ dependencies = [
  "pin-project-lite",
  "quinn-proto",
  "quinn-udp",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "rustls",
  "socket2 0.6.5",
  "thiserror 2.0.21",
@@ -9019,12 +8996,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe"
 dependencies = [
  "bytes",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "lru-slab",
  "rand 0.10.4",
  "rand_pcg",
  "ring",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "rustls",
  "rustls-pki-types",
  "slab",
@@ -9065,9 +9042,9 @@ checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
 
 [[package]]
 name = "r-efi"
-version = "6.0.0"
+version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rand"
@@ -9097,7 +9074,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
  "chacha20",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "rand_core 0.10.1",
 ]
 
@@ -9521,6 +9498,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-util",
+ "h2",
  "http",
  "http-body",
  "http-body-util",
@@ -9630,7 +9608,7 @@ dependencies = [
 [[package]]
 name = "rlx"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "rlx-driver",
@@ -9645,7 +9623,7 @@ dependencies = [
 [[package]]
 name = "rlx-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-gguf",
@@ -9660,7 +9638,7 @@ dependencies = [
 [[package]]
 name = "rlx-assets"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "memmap2",
@@ -9674,7 +9652,7 @@ dependencies = [
 [[package]]
 name = "rlx-audio-blocks"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
 ]
@@ -9682,7 +9660,7 @@ dependencies = [
 [[package]]
 name = "rlx-autodiff"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "half",
  "rlx-fusion",
@@ -9693,7 +9671,7 @@ dependencies = [
 [[package]]
 name = "rlx-bert"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -9708,7 +9686,7 @@ dependencies = [
 [[package]]
 name = "rlx-bioclip2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -9728,7 +9706,7 @@ dependencies = [
 [[package]]
 name = "rlx-bonsai"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9742,7 +9720,7 @@ dependencies = [
 [[package]]
 name = "rlx-chatterbox"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -9758,7 +9736,7 @@ dependencies = [
 [[package]]
 name = "rlx-cli"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -9773,7 +9751,7 @@ dependencies = [
 [[package]]
 name = "rlx-clinicalbert"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-bert",
@@ -9791,7 +9769,7 @@ dependencies = [
 [[package]]
 name = "rlx-cohere"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9800,9 +9778,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rlx-cohere-asr"
+version = "0.2.20"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+dependencies = [
+ "anyhow",
+ "rlx-cli",
+ "rlx-flow",
+ "rlx-ir",
+ "rlx-models-core",
+ "rlx-runtime",
+ "rlx-spectral",
+ "safetensors 0.7.0",
+ "serde_json",
+ "tokenizers",
+]
+
+[[package]]
 name = "rlx-collectives"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "half",
  "rlx-cpu",
@@ -9813,7 +9808,7 @@ dependencies = [
 [[package]]
 name = "rlx-compile"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-autodiff",
  "rlx-fusion",
@@ -9823,7 +9818,7 @@ dependencies = [
 [[package]]
 name = "rlx-conformer-ctc"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9841,7 +9836,7 @@ dependencies = [
 [[package]]
 name = "rlx-conformer-ctc-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "libm",
  "rlx-mcu",
@@ -9850,7 +9845,7 @@ dependencies = [
 [[package]]
 name = "rlx-coreml"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "block2 0.6.2",
  "bytemuck",
@@ -9871,7 +9866,7 @@ dependencies = [
 [[package]]
 name = "rlx-cpu"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "half",
  "libc",
@@ -9892,7 +9887,7 @@ dependencies = [
 [[package]]
 name = "rlx-cuda"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "bytemuck",
  "cudarc",
@@ -9913,7 +9908,7 @@ dependencies = [
 [[package]]
 name = "rlx-dac"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -9932,7 +9927,7 @@ dependencies = [
 [[package]]
 name = "rlx-dduf"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "half",
@@ -9944,7 +9939,7 @@ dependencies = [
 [[package]]
 name = "rlx-deberta"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9960,7 +9955,7 @@ dependencies = [
 [[package]]
 name = "rlx-deepseek"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -9979,7 +9974,7 @@ dependencies = [
 [[package]]
 name = "rlx-depth-pro2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -9996,12 +9991,12 @@ dependencies = [
 [[package]]
 name = "rlx-diamond"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 
 [[package]]
 name = "rlx-diarize"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -10012,7 +10007,7 @@ dependencies = [
 [[package]]
 name = "rlx-dinov2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -10031,7 +10026,7 @@ dependencies = [
 [[package]]
 name = "rlx-dinov3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -10048,7 +10043,7 @@ dependencies = [
 [[package]]
 name = "rlx-distributed"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "libc",
@@ -10062,9 +10057,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "rlx-dpdfnet"
+version = "0.2.20"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+dependencies = [
+ "anyhow",
+ "protobuf",
+ "rlx-cli",
+ "rlx-dpdfnet-core",
+ "rlx-ir",
+ "rlx-models-core",
+ "rlx-onnx-proto",
+ "rlx-runtime",
+ "rustfft",
+]
+
+[[package]]
+name = "rlx-dpdfnet-core"
+version = "0.2.20"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+
+[[package]]
 name = "rlx-driver"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "half",
  "rlx-ir",
@@ -10073,7 +10089,7 @@ dependencies = [
 [[package]]
 name = "rlx-embed"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10097,7 +10113,7 @@ dependencies = [
 [[package]]
 name = "rlx-embeddinggemma"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10113,7 +10129,7 @@ dependencies = [
 [[package]]
 name = "rlx-encodec"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10130,12 +10146,12 @@ dependencies = [
 [[package]]
 name = "rlx-f0"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 
 [[package]]
 name = "rlx-f5tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10148,7 +10164,7 @@ dependencies = [
 [[package]]
 name = "rlx-fara"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -10165,12 +10181,12 @@ dependencies = [
 [[package]]
 name = "rlx-fastmath"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 
 [[package]]
 name = "rlx-fft"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -10193,7 +10209,7 @@ dependencies = [
 [[package]]
 name = "rlx-fireredaudio"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10211,7 +10227,7 @@ dependencies = [
 [[package]]
 name = "rlx-fish"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -10233,7 +10249,7 @@ dependencies = [
 [[package]]
 name = "rlx-flint"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10255,7 +10271,7 @@ dependencies = [
 [[package]]
 name = "rlx-florence2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10276,7 +10292,7 @@ dependencies = [
 [[package]]
 name = "rlx-flow"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "half",
@@ -10291,7 +10307,7 @@ dependencies = [
 [[package]]
 name = "rlx-flux1"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10313,7 +10329,7 @@ dependencies = [
 [[package]]
 name = "rlx-flux2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -10338,7 +10354,7 @@ dependencies = [
 [[package]]
 name = "rlx-flux3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10362,7 +10378,7 @@ dependencies = [
 [[package]]
 name = "rlx-funasr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10385,7 +10401,7 @@ dependencies = [
 [[package]]
 name = "rlx-fusion"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-ir",
  "rlx-pocketfft",
@@ -10394,7 +10410,7 @@ dependencies = [
 [[package]]
 name = "rlx-gemma"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10419,7 +10435,7 @@ dependencies = [
 [[package]]
 name = "rlx-gepard"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -10443,7 +10459,7 @@ dependencies = [
 [[package]]
 name = "rlx-gguf"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -10457,7 +10473,7 @@ dependencies = [
 [[package]]
 name = "rlx-glm5next"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cpu",
@@ -10475,12 +10491,12 @@ dependencies = [
 [[package]]
 name = "rlx-gpu-dispatch"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 
 [[package]]
 name = "rlx-gpu-host"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "bytemuck",
  "half",
@@ -10494,7 +10510,7 @@ dependencies = [
 [[package]]
 name = "rlx-gpu-kernels"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-gpu-dispatch",
  "rlx-ir",
@@ -10504,7 +10520,7 @@ dependencies = [
 [[package]]
 name = "rlx-granite"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10515,7 +10531,7 @@ dependencies = [
 [[package]]
 name = "rlx-hoct"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "byteorder",
@@ -10535,7 +10551,7 @@ dependencies = [
 [[package]]
 name = "rlx-hy-mt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10549,7 +10565,7 @@ dependencies = [
 [[package]]
 name = "rlx-inflect-nano"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -10569,7 +10585,7 @@ dependencies = [
 [[package]]
 name = "rlx-inkling"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -10589,7 +10605,7 @@ dependencies = [
 [[package]]
 name = "rlx-ir"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "aes 0.9.4",
  "bincode",
@@ -10602,7 +10618,7 @@ dependencies = [
 [[package]]
 name = "rlx-jina-ocr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -10620,7 +10636,7 @@ dependencies = [
 [[package]]
 name = "rlx-jina-v5"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10636,7 +10652,7 @@ dependencies = [
 [[package]]
 name = "rlx-kimi-k3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -10664,7 +10680,7 @@ dependencies = [
 [[package]]
 name = "rlx-kittentts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "espeak-ng",
@@ -10683,9 +10699,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rlx-knn"
+version = "0.2.20"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
 name = "rlx-kokoro"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -10701,7 +10725,7 @@ dependencies = [
 [[package]]
 name = "rlx-kyutai-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10722,7 +10746,7 @@ dependencies = [
 [[package]]
 name = "rlx-lfm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10741,7 +10765,7 @@ dependencies = [
 [[package]]
 name = "rlx-lfm-vl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -10762,12 +10786,12 @@ dependencies = [
 [[package]]
 name = "rlx-libm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 
 [[package]]
 name = "rlx-linux-ref"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-libm",
 ]
@@ -10775,7 +10799,7 @@ dependencies = [
 [[package]]
 name = "rlx-llada2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -10795,7 +10819,7 @@ dependencies = [
 [[package]]
 name = "rlx-llama-base"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-gguf",
@@ -10805,7 +10829,7 @@ dependencies = [
 [[package]]
 name = "rlx-llama32"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10827,7 +10851,7 @@ dependencies = [
 [[package]]
 name = "rlx-llama4"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -10846,7 +10870,7 @@ dependencies = [
 [[package]]
 name = "rlx-locateanything"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -10863,9 +10887,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "rlx-loopmap"
+version = "0.2.20"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+dependencies = [
+ "anyhow",
+ "half",
+ "image",
+ "rlx-autodiff",
+ "rlx-cli",
+ "rlx-depth-pro2",
+ "rlx-flow",
+ "rlx-ir",
+ "rlx-models-core",
+ "rlx-runtime",
+ "rlx-tune",
+ "safetensors 0.7.0",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rlx-luxtts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -10881,7 +10926,7 @@ dependencies = [
 [[package]]
 name = "rlx-macros"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -10891,7 +10936,7 @@ dependencies = [
 [[package]]
 name = "rlx-maya1"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -10902,7 +10947,7 @@ dependencies = [
 [[package]]
 name = "rlx-mcu"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-libm",
 ]
@@ -10910,7 +10955,7 @@ dependencies = [
 [[package]]
 name = "rlx-melotts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -10921,7 +10966,7 @@ dependencies = [
 [[package]]
 name = "rlx-metal"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "bytemuck",
  "half",
@@ -10941,7 +10986,7 @@ dependencies = [
 [[package]]
 name = "rlx-metavoice"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -10961,7 +11006,7 @@ dependencies = [
 [[package]]
 name = "rlx-mimi"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -10981,7 +11026,7 @@ dependencies = [
 [[package]]
 name = "rlx-minicpm-sala"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11000,7 +11045,7 @@ dependencies = [
 [[package]]
 name = "rlx-minicpm-v"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -11020,7 +11065,7 @@ dependencies = [
 [[package]]
 name = "rlx-minicpm5"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11034,7 +11079,7 @@ dependencies = [
 [[package]]
 name = "rlx-minimax"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11053,7 +11098,7 @@ dependencies = [
 [[package]]
 name = "rlx-miotts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -11072,7 +11117,7 @@ dependencies = [
 [[package]]
 name = "rlx-miratts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -11088,7 +11133,7 @@ dependencies = [
 [[package]]
 name = "rlx-mistral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11100,7 +11145,7 @@ dependencies = [
 [[package]]
 name = "rlx-mistral-large4"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11119,7 +11164,7 @@ dependencies = [
 [[package]]
 name = "rlx-mistral-vl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -11137,7 +11182,7 @@ dependencies = [
 [[package]]
 name = "rlx-mllama"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -11157,7 +11202,7 @@ dependencies = [
 [[package]]
 name = "rlx-mlx"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "half",
  "libc",
@@ -11176,7 +11221,7 @@ dependencies = [
 [[package]]
 name = "rlx-mlx-io"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "half",
@@ -11194,7 +11239,7 @@ dependencies = [
 [[package]]
 name = "rlx-mlx-sys"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "cc",
  "cmake",
@@ -11203,7 +11248,7 @@ dependencies = [
 [[package]]
 name = "rlx-models"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11216,6 +11261,7 @@ dependencies = [
  "rlx-cli",
  "rlx-clinicalbert",
  "rlx-cohere",
+ "rlx-cohere-asr",
  "rlx-conformer-ctc",
  "rlx-cpu",
  "rlx-deberta",
@@ -11223,6 +11269,7 @@ dependencies = [
  "rlx-diarize",
  "rlx-dinov2",
  "rlx-dinov3",
+ "rlx-dpdfnet",
  "rlx-embed",
  "rlx-embeddinggemma",
  "rlx-f5tts",
@@ -11254,6 +11301,7 @@ dependencies = [
  "rlx-llama32",
  "rlx-llama4",
  "rlx-locateanything",
+ "rlx-loopmap",
  "rlx-luxtts",
  "rlx-maya1",
  "rlx-metal",
@@ -11308,6 +11356,7 @@ dependencies = [
  "rlx-tts",
  "rlx-uni2",
  "rlx-unlimited-ocr",
+ "rlx-unlimited-svg",
  "rlx-vad",
  "rlx-vibevoice-asr",
  "rlx-vision",
@@ -11330,7 +11379,7 @@ dependencies = [
 [[package]]
 name = "rlx-models-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11366,7 +11415,7 @@ dependencies = [
 [[package]]
 name = "rlx-moonshine"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rayon",
@@ -11385,7 +11434,7 @@ dependencies = [
 [[package]]
 name = "rlx-moonshine-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "libm",
  "rlx-mcu",
@@ -11394,7 +11443,7 @@ dependencies = [
 [[package]]
 name = "rlx-moonshine-streaming"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11412,7 +11461,7 @@ dependencies = [
 [[package]]
 name = "rlx-moshi"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -11433,7 +11482,7 @@ dependencies = [
 [[package]]
 name = "rlx-moss-nano"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -11450,7 +11499,7 @@ dependencies = [
 [[package]]
 name = "rlx-nanbeige"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11467,7 +11516,7 @@ dependencies = [
 [[package]]
 name = "rlx-nanocodec"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -11482,7 +11531,7 @@ dependencies = [
 [[package]]
 name = "rlx-nanowakeword"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -11492,7 +11541,7 @@ dependencies = [
 [[package]]
 name = "rlx-nemo"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -11503,7 +11552,7 @@ dependencies = [
 [[package]]
 name = "rlx-nemotron"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11523,7 +11572,7 @@ dependencies = [
 [[package]]
 name = "rlx-nemotron-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-audio-blocks",
@@ -11543,7 +11592,7 @@ dependencies = [
 [[package]]
 name = "rlx-neutrino"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-gguf",
@@ -11555,7 +11604,7 @@ dependencies = [
 [[package]]
 name = "rlx-neutts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -11579,7 +11628,7 @@ dependencies = [
 [[package]]
 name = "rlx-nllb"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -11599,7 +11648,7 @@ dependencies = [
 [[package]]
 name = "rlx-nmfp"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -11614,7 +11663,7 @@ dependencies = [
 [[package]]
 name = "rlx-nomic"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -11629,7 +11678,7 @@ dependencies = [
 [[package]]
 name = "rlx-ocr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11650,7 +11699,7 @@ dependencies = [
 [[package]]
 name = "rlx-omnicoder"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11661,7 +11710,7 @@ dependencies = [
 [[package]]
 name = "rlx-onnx-import"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11679,7 +11728,7 @@ dependencies = [
 [[package]]
 name = "rlx-onnx-proto"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "protobuf",
 ]
@@ -11687,7 +11736,7 @@ dependencies = [
 [[package]]
 name = "rlx-openwakeword"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -11697,7 +11746,7 @@ dependencies = [
 [[package]]
 name = "rlx-opt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-autodiff",
  "rlx-compile",
@@ -11708,7 +11757,7 @@ dependencies = [
 [[package]]
 name = "rlx-optim"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rayon",
 ]
@@ -11716,7 +11765,7 @@ dependencies = [
 [[package]]
 name = "rlx-orpheus"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -11743,7 +11792,7 @@ dependencies = [
 [[package]]
 name = "rlx-parlertts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -11762,7 +11811,7 @@ dependencies = [
 [[package]]
 name = "rlx-phi"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11774,7 +11823,7 @@ dependencies = [
 [[package]]
 name = "rlx-piper"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -11789,7 +11838,7 @@ dependencies = [
 [[package]]
 name = "rlx-pkg"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "bincode",
@@ -11813,7 +11862,7 @@ dependencies = [
 [[package]]
 name = "rlx-pocket-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -11835,7 +11884,7 @@ dependencies = [
 [[package]]
 name = "rlx-pocketfft"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-libm",
  "rlx-linux-ref",
@@ -11844,7 +11893,7 @@ dependencies = [
 [[package]]
 name = "rlx-porcupine"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -11854,7 +11903,7 @@ dependencies = [
 [[package]]
 name = "rlx-quant-calib"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -11864,7 +11913,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -11886,7 +11935,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11906,7 +11955,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -11931,7 +11980,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3-vl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -11952,7 +12001,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen35"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -11976,7 +12025,7 @@ dependencies = [
 [[package]]
 name = "rlx-rng"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-libm",
 ]
@@ -11984,7 +12033,7 @@ dependencies = [
 [[package]]
 name = "rlx-rocm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "libloading 0.8.9",
  "rlx-cpu",
@@ -12002,7 +12051,7 @@ dependencies = [
 [[package]]
 name = "rlx-runtime"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "half",
@@ -12018,6 +12067,7 @@ dependencies = [
  "rlx-gguf",
  "rlx-gpu-dispatch",
  "rlx-ir",
+ "rlx-knn",
  "rlx-macros",
  "rlx-metal",
  "rlx-mlx",
@@ -12036,7 +12086,7 @@ dependencies = [
 [[package]]
 name = "rlx-s1"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12049,7 +12099,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -12069,7 +12119,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam-ir"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cpu",
@@ -12083,7 +12133,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12103,7 +12153,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12123,12 +12173,12 @@ dependencies = [
 [[package]]
 name = "rlx-search"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 
 [[package]]
 name = "rlx-sesame"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -12152,7 +12202,7 @@ dependencies = [
 [[package]]
 name = "rlx-soprano"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -12174,7 +12224,7 @@ dependencies = [
 [[package]]
 name = "rlx-spectral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-fastmath",
  "rlx-libm",
@@ -12183,7 +12233,7 @@ dependencies = [
 [[package]]
 name = "rlx-ssm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cpu",
@@ -12194,7 +12244,7 @@ dependencies = [
 [[package]]
 name = "rlx-styletts2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -12207,7 +12257,7 @@ dependencies = [
 [[package]]
 name = "rlx-supertonic"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -12222,7 +12272,7 @@ dependencies = [
 [[package]]
 name = "rlx-ten-vad"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12235,7 +12285,7 @@ dependencies = [
 [[package]]
 name = "rlx-ten-vad-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "libm",
 ]
@@ -12243,7 +12293,7 @@ dependencies = [
 [[package]]
 name = "rlx-tensor"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-ir",
  "rlx-macros",
@@ -12253,7 +12303,7 @@ dependencies = [
 [[package]]
 name = "rlx-text"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "minijinja",
@@ -12267,7 +12317,7 @@ dependencies = [
 [[package]]
 name = "rlx-timesfm3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "ndarray 0.16.1",
@@ -12284,7 +12334,7 @@ dependencies = [
 [[package]]
 name = "rlx-timestral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "ndarray 0.16.1",
@@ -12300,7 +12350,7 @@ dependencies = [
 [[package]]
 name = "rlx-tiny-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -12325,7 +12375,7 @@ dependencies = [
 [[package]]
 name = "rlx-tinyllama"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12339,7 +12389,7 @@ dependencies = [
 [[package]]
 name = "rlx-torch-ckpt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "anyhow",
  "flate2",
@@ -12349,7 +12399,7 @@ dependencies = [
 [[package]]
 name = "rlx-translategemma"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12363,7 +12413,7 @@ dependencies = [
 [[package]]
 name = "rlx-trellis2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -12385,7 +12435,7 @@ dependencies = [
 [[package]]
 name = "rlx-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -12407,7 +12457,7 @@ dependencies = [
 [[package]]
 name = "rlx-tts-bench"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "clap",
@@ -12447,7 +12497,7 @@ dependencies = [
 [[package]]
 name = "rlx-tune"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-autodiff",
@@ -12464,7 +12514,7 @@ dependencies = [
 [[package]]
 name = "rlx-umap"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "crossbeam-channel",
  "ctrlc",
@@ -12476,6 +12526,7 @@ dependencies = [
  "rlx-driver",
  "rlx-gguf",
  "rlx-ir",
+ "rlx-knn",
  "rlx-metal",
  "rlx-mlx",
  "rlx-runtime",
@@ -12487,7 +12538,7 @@ dependencies = [
 [[package]]
 name = "rlx-unfuse"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-ir",
 ]
@@ -12495,7 +12546,7 @@ dependencies = [
 [[package]]
 name = "rlx-uni2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "image",
@@ -12512,12 +12563,13 @@ dependencies = [
 [[package]]
 name = "rlx-unlimited-ocr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
  "hf-hub",
  "image",
+ "rayon",
  "rlx-cli",
  "rlx-flow",
  "rlx-gguf",
@@ -12530,9 +12582,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rlx-unlimited-svg"
+version = "0.2.20"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+dependencies = [
+ "anyhow",
+ "image",
+ "rlx-cli",
+ "rlx-ir",
+ "rlx-runtime",
+ "rlx-unlimited-ocr",
+ "serde",
+ "serde_json",
+ "tokenizers",
+]
+
+[[package]]
 name = "rlx-vad"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12544,7 +12612,7 @@ dependencies = [
 [[package]]
 name = "rlx-vibevoice-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -12561,7 +12629,7 @@ dependencies = [
 [[package]]
 name = "rlx-vision"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -12576,7 +12644,7 @@ dependencies = [
 [[package]]
 name = "rlx-vjepa2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12594,7 +12662,7 @@ dependencies = [
 [[package]]
 name = "rlx-vlm-base"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
 ]
@@ -12602,7 +12670,7 @@ dependencies = [
 [[package]]
 name = "rlx-voice-gender"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-f0",
@@ -12613,7 +12681,7 @@ dependencies = [
 [[package]]
 name = "rlx-voxrt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -12623,7 +12691,7 @@ dependencies = [
 [[package]]
 name = "rlx-voxtral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12643,7 +12711,7 @@ dependencies = [
 [[package]]
 name = "rlx-voxtral-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -12669,7 +12737,7 @@ dependencies = [
 [[package]]
 name = "rlx-wake"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-autodiff",
@@ -12685,7 +12753,7 @@ dependencies = [
 [[package]]
 name = "rlx-wakeword"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-vad",
@@ -12698,12 +12766,12 @@ dependencies = [
 [[package]]
 name = "rlx-wakeword-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 
 [[package]]
 name = "rlx-wav2vec2-bert"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12721,7 +12789,7 @@ dependencies = [
 [[package]]
 name = "rlx-wespeaker"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -12732,7 +12800,7 @@ dependencies = [
 [[package]]
 name = "rlx-wgpu"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "bytemuck",
  "half",
@@ -12754,7 +12822,7 @@ dependencies = [
 [[package]]
 name = "rlx-whisper"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "half",
@@ -12779,7 +12847,7 @@ dependencies = [
 [[package]]
 name = "rlx-xcodec"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -12793,7 +12861,7 @@ dependencies = [
 [[package]]
 name = "rlx-zipvoice"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -12804,7 +12872,7 @@ dependencies = [
 [[package]]
 name = "rlx-zonos"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#b3f5a8dfdea305f7330e42a4f656fb7e6947ad6f"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
 dependencies = [
  "anyhow",
  "hound",
@@ -12823,7 +12891,7 @@ dependencies = [
 [[package]]
 name = "rlxsl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#9f3aacbe7518b282a7345148debeeb84b182f80a"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
 dependencies = [
  "rlx-ir",
 ]
@@ -12952,9 +13020,9 @@ checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
 
 [[package]]
 name = "rustc-hash"
-version = "2.1.3"
+version = "2.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
+checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
 
 [[package]]
 name = "rustc_version"
@@ -13007,9 +13075,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "log",
  "once_cell",
@@ -13022,9 +13090,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-graviola"
-version = "0.4.0"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf5d0a370be690f7f1aa4e1b912fde3f5f9a5c53285062fd2d6ac1a52ab3e883"
+checksum = "79daba81c4eb8e5ff0cd7288a6b04ea571a5a8ecbc04e2f5d3361955b0293893"
 dependencies = [
  "graviola",
  "rustls",
@@ -13229,7 +13297,7 @@ dependencies = [
  "aes 0.9.4",
  "cbc",
  "futures-util",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "hkdf",
  "hybrid-array",
  "num",
@@ -13280,7 +13348,7 @@ dependencies = [
  "log",
  "new_debug_unreachable",
  "precomputed-hash",
- "rustc-hash 2.1.3",
+ "rustc-hash 2.1.4",
  "servo_arc",
  "smallvec",
 ]
@@ -13565,9 +13633,9 @@ dependencies = [
 
 [[package]]
 name = "signal-hook-registry"
-version = "1.4.8"
+version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
 dependencies = [
  "errno",
  "libc",
@@ -13603,11 +13671,10 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "simd_cesu8"
-version = "1.2.0"
+version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11031e251abf8611c80f460e19dbdeb54a66db918e49c65a7065b46ac7aec520"
+checksum = "51d61a816cde498a2e06c57cadc42c3f2f149eadcaf9e18ab388d4190d683873"
 dependencies = [
- "rustc_version",
  "simdutf8",
 ]
 
@@ -13836,7 +13903,7 @@ dependencies = [
  "skill-tools",
  "skill-tts",
  "structured-zstd",
- "sysinfo 0.40.4",
+ "sysinfo 0.40.5",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -13933,7 +14000,7 @@ dependencies = [
  "skill-health",
  "skill-oura",
  "skill-time",
- "sysinfo 0.40.4",
+ "sysinfo 0.40.5",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -14033,7 +14100,7 @@ dependencies = [
  "llmfit-core",
  "serde",
  "serde_json",
- "sysinfo 0.40.4",
+ "sysinfo 0.40.5",
 ]
 
 [[package]]
@@ -14488,12 +14555,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sorted-index-buffer"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea06cc588e43c632923a55450401b8f25e628131571d4e1baea1bdfdb2b5ed06"
-
-[[package]]
 name = "soup3"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14917,9 +14978,9 @@ dependencies = [
 
 [[package]]
 name = "sync_wrapper"
-version = "1.0.2"
+version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bf256ce5efdfa370213c1dabab5935a12e49f2c58d15e9eac2870d3b4f27263"
+checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 dependencies = [
  "futures-core",
 ]
@@ -14963,9 +15024,9 @@ dependencies = [
 
 [[package]]
 name = "sysinfo"
-version = "0.40.4"
+version = "0.40.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e80749408e2d8bec0ffa303012cf4e1b3b355f4a09087b4fdf7473680f6a2de"
+checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
 dependencies = [
  "libc",
  "memchr",
@@ -15129,7 +15190,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -15163,7 +15224,7 @@ dependencies = [
  "parking_lot",
  "rustix 1.1.6",
  "signal-hook",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -15290,7 +15351,7 @@ dependencies = [
 [[package]]
 name = "threers"
 version = "0.1.3"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#ac8fe20af3e3d76f880ca6b2e0db79ed71628a71"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#1ca415c5953a27c7711ef0d469a2900259ba9fc9"
 dependencies = [
  "bytemuck",
  "console_error_panic_hook",
@@ -15316,12 +15377,12 @@ dependencies = [
 [[package]]
 name = "threers-captions"
 version = "0.1.3"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#ac8fe20af3e3d76f880ca6b2e0db79ed71628a71"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#1ca415c5953a27c7711ef0d469a2900259ba9fc9"
 
 [[package]]
 name = "threers-codec"
 version = "0.1.3"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#ac8fe20af3e3d76f880ca6b2e0db79ed71628a71"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#1ca415c5953a27c7711ef0d469a2900259ba9fc9"
 dependencies = [
  "rayon",
  "threers-captions",
@@ -15330,17 +15391,17 @@ dependencies = [
 [[package]]
 name = "threers-math"
 version = "0.1.3"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#ac8fe20af3e3d76f880ca6b2e0db79ed71628a71"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#1ca415c5953a27c7711ef0d469a2900259ba9fc9"
 
 [[package]]
 name = "threers-spell"
 version = "0.1.3"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#ac8fe20af3e3d76f880ca6b2e0db79ed71628a71"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#1ca415c5953a27c7711ef0d469a2900259ba9fc9"
 
 [[package]]
 name = "threers-ui"
 version = "0.1.3"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#ac8fe20af3e3d76f880ca6b2e0db79ed71628a71"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#1ca415c5953a27c7711ef0d469a2900259ba9fc9"
 dependencies = [
  "accesskit",
  "js-sys",
@@ -15622,7 +15683,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "http",
  "httparse",
  "rand 0.10.4",
@@ -16291,9 +16352,9 @@ dependencies = [
 
 [[package]]
 name = "ureq-proto"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "622dce33c252115466d83f63e9744a18f12b4406aae51a01c15ad8fcf1185eb3"
+checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
 dependencies = [
  "base64 0.23.1",
  "http",
@@ -16359,7 +16420,7 @@ version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",
@@ -16455,9 +16516,7 @@ dependencies = [
 
 [[package]]
 name = "vital"
-version = "0.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc4266c754a94e7ad2a2885b01e29715806e9bebc9e2c0b80745ea084d291fce"
+version = "0.0.3"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -16763,9 +16822,9 @@ dependencies = [
 
 [[package]]
 name = "webbluetooth"
-version = "0.0.4"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4502750f466fa28daf4f03fad699c1edba31f349f2b3fdba68c64d55225442bf"
+checksum = "528f430d3299d5451051e0fe5631c41e6626ed5599cafa85e058e8c3a3268726"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -16780,9 +16839,9 @@ dependencies = [
 
 [[package]]
 name = "webbluetooth-android"
-version = "0.0.4"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ccb46f769fb35848c067069aee646328dca379380df373d1a7f8c56dd8fa562"
+checksum = "8ea160257c69b046b6cf24e3ff189f67e9151b948fb7f28244f0d6590a559f5b"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -16792,9 +16851,9 @@ dependencies = [
 
 [[package]]
 name = "webbluetooth-apple"
-version = "0.0.4"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d676f3300b258b33f8a0fe70215ca7ce16704ebb547df2fc0581acd51d888723"
+checksum = "03931b0f89ac758e582b2134aa0aa8ef7aa08918be6f01f90ceb8f13853b5dd6"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -16804,9 +16863,9 @@ dependencies = [
 
 [[package]]
 name = "webbluetooth-core"
-version = "0.0.4"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98eba583230172e2be2c3859bcc81888b8eea82741618ba54c58207b26e17998"
+checksum = "9e295875730a711568d8174cf10a86c03af3555ce86b83837523a7294bb5e75a"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -16816,9 +16875,9 @@ dependencies = [
 
 [[package]]
 name = "webbluetooth-linux"
-version = "0.0.4"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2045179eec49db3137f26f62bcdb42d387d53515eb0be14a64bee7e8a4d2f667"
+checksum = "9201407a336dfc4f36b7733c28574f78d1122efe2706b4df461450278c5c9515"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -16829,18 +16888,18 @@ dependencies = [
 
 [[package]]
 name = "webbluetooth-wasm"
-version = "0.0.4"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ab6a6dd96032dcd1731e0d78647d85ec39c92fe6a4dfe37505cc23011b8f5b4"
+checksum = "8ddc1d152ca8807a198f76ec03b0c83f7120c3c30401d68cbd3ed3d021c23636"
 dependencies = [
  "webbluetooth-core",
 ]
 
 [[package]]
 name = "webbluetooth-windows"
-version = "0.0.4"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abb6e09806062b2505cbae6c159a2489312ccd3fa5fc4411b49b1d64b677fbb4"
+checksum = "1875c7e685152f721285a9c59835cfa0150864fb13780ce6ff5f554f1d1bb0f2"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -17207,9 +17266,9 @@ dependencies = [
 
 [[package]]
 name = "which"
-version = "8.0.6"
+version = "8.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bae2f2b2b816647a1cab1acc91f5bd20812d53cb344382635ec2181940c8034f"
+checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
 dependencies = [
  "libc",
 ]
@@ -17376,6 +17435,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-native-keyring-store"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17479,6 +17544,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -17877,9 +17951,9 @@ dependencies = [
 
 [[package]]
 name = "xcursor"
-version = "0.3.11"
+version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
+checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xkbcommon-dl"
@@ -17994,9 +18068,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.5.0"
+version = "6.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a7f9f5dd97fa527c1202ba1cb35d48e07f77d4de8542317c854f7aef22b0668"
+checksum = "1e0ea2f1a9da0558d47969ca08a4bb5397aa0a2d1e700e599c72f2064b2c0abe"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -18013,7 +18087,7 @@ dependencies = [
  "uuid",
  "windows-sys 0.61.2",
  "winnow 1.0.5",
- "zbus_macros 6.5.0",
+ "zbus_macros 6.6.0",
  "zbus_utils",
  "zcheapstr",
  "zruntime",
@@ -18071,9 +18145,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.5.0"
+version = "6.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f5aa7f2c4ea81b7ccfb26bafefdb4d1a44dd9d4f82c8426173a3727311743e4"
+checksum = "f6101224e3a5ff01f23f19510837e30aae926060869781b79f7b230203420c26"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -18094,9 +18168,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_utils"
-version = "6.1.0"
+version = "6.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af55e52da295311b368c45bcae221f020e28e97a2420360170ce389218e76ec7"
+checksum = "7b180774785a9d3ae6695dbf0d0baac91eb4facef62f7be0007d3e3965d86fc6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -18232,7 +18306,7 @@ dependencies = [
  "crc32fast",
  "deflate64",
  "flate2",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "hmac 0.13.0",
  "indexmap",
  "libc",

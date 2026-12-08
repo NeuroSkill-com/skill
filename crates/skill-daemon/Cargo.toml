@@ -157,7 +157,7 @@ base64 = { workspace = true }
 # BLE advertisement scanning.  One process-wide `Bluetooth::shared()` session
 # is shared with the device crates that connect, so the scan no longer has to
 # be torn down for a connect to succeed (see scanner.rs).
-webbluetooth = { version = "0.0.4", features = ["uuid"] }
+webbluetooth = { version = "0.0.6", features = ["uuid"] }
 cognionics = { version = "0.0.1", default-features = false }
 dirs = "7"
 rand = "0.10"
@@ -174,7 +174,11 @@ tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "registry"] }
-ureq       = { version = "3", features = ["json"] }
+# Capped below 3.6: its `rustls` feature switched the crypto provider from ring
+# to aws-lc-rs, which builds the C library aws-lc-sys. hf-hub, llmfit-core and
+# libduckdb-sys turn that feature on themselves, and Cargo keeps one ureq 3.x,
+# so this one cap keeps all of them on ring, `cargo update` included.
+ureq       = { version = ">=3, <3.6", features = ["json"] }
 urlencoding = "2"
 hex = "0.4"
 async-trait = "0.1"
@@ -238,8 +242,8 @@ notify-rust          = "4"
 # Search tests write legacy *.sqlite fixtures to exercise the one-time import.
 rusqlite = { workspace = true }
 tempfile             = "3"
-mendi                = { version = "0.0.3", features = ["simulate"] }
-mw75                 = { version = "0.0.8" }
+mendi                = { version = "0.0.4", features = ["simulate"] }
+mw75                 = { version = "0.0.9" }
 rlsl                 = { version = "0.1.3" }
 tokio-tungstenite    = "0.30"
 
