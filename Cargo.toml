@@ -58,7 +58,7 @@ members = [
 # skill-tty) via `version.workspace = true`. `npm run bump` writes VERSION and
 # this line; nothing else carries the version.
 [workspace.package]
-version = "0.1.4-rc.1"
+version = "0.1.4-rc.2"
 
 # btleplug is GONE from this graph, as of 2026-10-15.  There is no override and
 # no shim entry below, because no crate in the tree depends on it any more:
