@@ -8,6 +8,12 @@ Past releases are archived in [`changes/releases/`](changes/releases/).
 
 ## [Unreleased]
 
+## [0.1.4-rc.4] — 2026-12-08
+
+### Refactor
+
+- fix dependabot
+
 ## [0.1.4-rc.3] — 2026-12-08
 
 ### Bugfixes
@@ -800,16 +806,11 @@ Past releases are archived in [`changes/releases/`](changes/releases/).
 - **Be clear-eyed about where the win lands, though: nowhere measurable yet.** Every one of those 11 sites is a cold, one-shot path — dedup sets built once per request or per eval run, and metadata maps built once per model download. None is in a hot loop, so this is a correctness-neutral swap that puts the faster structure in place rather than a speedup anyone will notice. The concurrent `BBTreeMap`, which is where the concurrency numbers live, is not used: our shared state is `Mutex<HashMap<…>>`, and unordered → ordered is a semantics change, not a drop-in.
 - **It is not dependency-free, despite the README's claim.** The published crate requires `vstd` pinned exactly to `=0.0.0-2026-08-30-0159` — Verus's standard library, for the proofs it ships with — which brings `verus_builtin`, `verus_builtin_macros`, `verus_state_machines_macros`, `verus_syn`, `verus_prettyplease` and `convert_case`. Eight packages in total, all MIT or `MIT OR Apache-2.0`, so `cargo deny` and `cargo audit` both stay green. The `=` pins are the thing to watch: nothing else in the graph may ever want a different `vstd`, and these are dated `0.0.0` prereleases rather than semver releases. The rationale is recorded next to the dependency in the workspace root.
 
-## [0.1.0-rc.3] — 2026-10-26
-
-### Build
-
-- Minor updates and improvements
-
 ## Earlier releases
 
-The 166 releases before this point are kept in full under [`changes/releases/`](changes/releases/), one file each.
+The 167 releases before this point are kept in full under [`changes/releases/`](changes/releases/), one file each.
 
+- [0.1.0-rc.3](changes/releases/0.1.0-rc.3.md)
 - [0.1.0-rc.2](changes/releases/0.1.0-rc.2.md)
 - [0.1.0-rc.1](changes/releases/0.1.0-rc.1.md)
 - [0.0.131-rc.35](changes/releases/0.0.131-rc.35.md)
