@@ -47,7 +47,9 @@ jobs:
 
       - name: Open PR if the cache drifted
         env:
-          GH_TOKEN: ${{ github.token }}
+          # github.token can't open PRs unless the repo setting "Allow GitHub
+          # Actions to create and approve pull requests" is on; a PAT works either way.
+          GH_TOKEN: ${{ secrets.AUTOMATION_PR_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if git diff --quiet -- catalogs/hf_downloads_cache.json; then
@@ -87,6 +89,9 @@ jobs:
           if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -q OPEN; then
             echo "PR already open for $BRANCH — branch updated in place."
             gh pr edit "$BRANCH" --title "$TITLE" --body "$BODY" || true
-          else
-            gh pr create --title "$TITLE" --body "$BODY"
+          elif ! gh pr create --title "$TITLE" --body "$BODY"; then
+            # The branch is already pushed; don't fail the job over PR permissions.
+            URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${BRANCH}?expand=1"
+            echo "::warning::Could not open the PR (Actions lacks PR permission). Open it manually: ${URL}"
+            echo "Cache refreshed on \`${BRANCH}\` — [open PR manually](${URL})" >> "$GITHUB_STEP_SUMMARY"
           fi

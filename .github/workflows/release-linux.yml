@@ -154,6 +154,8 @@ jobs:
           echo "  TAR : $TAR  ($(du -sh "$TAR" | cut -f1))"
 
       - name: Write Linux release health metrics
+        # Informational only — must never block a release.
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -190,6 +192,8 @@ jobs:
 
       - name: Upload Linux release health metrics
         if: always()
+        # The artifact service flakes (HTML instead of JSON); that sank v0.1.4-rc.3.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: ci-health-release-linux
