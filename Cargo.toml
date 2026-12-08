@@ -481,23 +481,14 @@ opt-level = 1
 # ── Test profile ──────────────────────────────────────────────────────────────
 #
 [profile.release]
-lto           = "thin"
-codegen-units = 8
-
-# ── Size-optimised release profile (opt-in) ────────────────────────────────
-# Builds a noticeably smaller binary than `release` at the cost of much
-# longer link time. Used by the release-min CI builds and the size-comparison
-# matrix. Use with `cargo build --profile release-min ...`.
-#
-# Wins (measured on skill-daemon llm-rlx-metal):
+# Built for size as well as speed: every shipped binary is this profile.
 #   * lto = "fat"          — cross-crate dead-code elimination (~5-10%)
 #   * codegen-units = 1    — wider monomorphisation merging (~2-5%)
-#   * strip = "symbols"    — drops local + debuginfo + symtab (~3-8%)
-# Combined: typically 10-20% smaller than `release`.
-#
-# Not the default because the link step grows from ~3 min to ~10+ min on M4.
-[profile.release-min]
-inherits      = "release"
+#   * strip = "symbols"    — drops the symbol table (macOS ~50 MB, Linux ~70 MB
+#                            of a ~230-290 MB binary; Windows keeps symbols in
+#                            a separate .pdb, so it gains little here)
+# Costs: the link step grows from ~3 min to ~10+ min, and backtraces from a
+# release build show addresses rather than function names.
 lto           = "fat"
 codegen-units = 1
 strip         = "symbols"

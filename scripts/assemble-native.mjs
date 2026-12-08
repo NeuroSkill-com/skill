@@ -31,6 +31,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const APP = JSON.parse(readFileSync(join(ROOT, "app", "app.json"), "utf8"));
 const FOLDER = APP.productName;
+// The VC++ runtime is five DLLs; leave room for a toolset that adds a few.
+const MAX_EXTRA_DIR_DLLS = 16;
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
@@ -41,9 +43,17 @@ export function parseArgs(argv) {
     else if (a === "--version") opts.version = argv[++i] ?? "";
     else if (a === "--extra") opts.extra.push(argv[++i] ?? "");
     else if (a === "--extra-dir") {
-      // Every DLL in it (the VC++ runtime's directory).
+      // Every DLL in it (the VC++ runtime's directory, staged by
+      // ensure-vcredist.ps1). A handful at most: a shared folder such as
+      // System32 here put thousands of Windows DLLs in the installer.
       const d = argv[++i] ?? "";
-      for (const f of readdirSync(d)) if (f.toLowerCase().endsWith(".dll")) opts.extra.push(join(d, f));
+      const dlls = readdirSync(d).filter((f) => f.toLowerCase().endsWith(".dll"));
+      if (dlls.length > MAX_EXTRA_DIR_DLLS) {
+        throw new Error(
+          `--extra-dir ${d} holds ${dlls.length} DLLs (at most ${MAX_EXTRA_DIR_DLLS}); pass a folder of just the ones to ship`,
+        );
+      }
+      for (const f of dlls) opts.extra.push(join(d, f));
     }
     else if (a === "--debug") opts.release = false;
     else throw new Error(`unknown argument ${a}`);

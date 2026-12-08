@@ -11,7 +11,11 @@
       2. vswhere to find VS install path
       3. Download + install VC++ Redistributable from Microsoft, copy from System32
 
-    On success, sets CRT_REDIST_DIR via GITHUB_ENV (CI) or process env.
+    The five DLLs are then copied into a folder of their own, and that folder
+    is what CRT_REDIST_DIR names (GITHUB_ENV on CI, else the process env).
+    The packaging bundles every DLL in CRT_REDIST_DIR, so it must never be a
+    shared folder: rc.2 of 0.1.4 pointed it at System32 and shipped 3,433
+    Windows system DLLs (1.7 GB) inside the installer.
 #>
 
 Set-StrictMode -Version Latest
@@ -25,21 +29,43 @@ $required = @(
     "vcomp140.dll"
 )
 
+# The folders a CRT folder's DLLs come from: the CRT itself, and its OpenMP
+# sibling, which is where the redistributable keeps vcomp140.dll.
+function Get-CrtSources($crtDir) {
+    $dirs = @($crtDir)
+    $openmp = $crtDir -replace '\.CRT$', '.OpenMP'
+    if ($openmp -ne $crtDir -and (Test-Path $openmp)) { $dirs += $openmp }
+    return $dirs
+}
+
+function Find-Dll($dirs, $dll) {
+    foreach ($d in $dirs) {
+        $f = Join-Path $d $dll
+        if (Test-Path $f) { return $f }
+    }
+    return $null
+}
+
 function Test-AllDlls($dir) {
+    $dirs = Get-CrtSources $dir
     foreach ($dll in $required) {
-        if (-not (Test-Path (Join-Path $dir $dll))) { return $false }
+        if (-not (Find-Dll $dirs $dll)) { return $false }
     }
     return $true
 }
 
 function Find-CrtInRedistRoot($redistRoot) {
     if (-not $redistRoot -or -not (Test-Path $redistRoot)) { return $null }
-    foreach ($vcVer in @("VC143", "VC142")) {
-        $dirs = Get-ChildItem $redistRoot -Directory -ErrorAction SilentlyContinue |
+    # Any toolset: Microsoft.VC143.CRT (VS 2022), and whatever later Visual
+    # Studios call theirs (VS 18's is newer than VC143), newest first.
+    $dirs = Get-ChildItem $redistRoot -Directory -ErrorAction SilentlyContinue |
+              Sort-Object Name -Descending
+    foreach ($d in $dirs) {
+        $x64 = Join-Path $d.FullName "x64"
+        $crts = Get-ChildItem $x64 -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue |
                   Sort-Object Name -Descending
-        foreach ($d in $dirs) {
-            $candidate = Join-Path $d.FullName "x64\Microsoft.$vcVer.CRT"
-            if (Test-Path $candidate) { return $candidate }
+        foreach ($c in $crts) {
+            if (Test-AllDlls $c.FullName) { return $c.FullName }
         }
     }
     return $null
@@ -122,9 +148,10 @@ if (-not $crtDir) {
 }
 
 # ── Final verification ───────────────────────────────────────────────────────
+$sources = Get-CrtSources $crtDir
 $missing = @()
 foreach ($dll in $required) {
-    if (-not (Test-Path (Join-Path $crtDir $dll))) {
+    if (-not (Find-Dll $sources $dll)) {
         $missing += $dll
     }
 }
@@ -135,16 +162,23 @@ if ($missing.Count -gt 0) {
     exit 1
 }
 
-Write-Host "[ok] All $($required.Count) CRT DLLs verified:"
+# ── Stage exactly those DLLs in a folder of their own ────────────────────────
+$tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
+$stage = Join-Path $tempRoot "skill-crt-redist"
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Path $stage | Out-Null
+Write-Host "[ok] All $($required.Count) CRT DLLs verified, staged in ${stage}:"
 foreach ($dll in $required) {
-    Write-Host "  $(Join-Path $crtDir $dll)"
+    $src = Find-Dll $sources $dll
+    Copy-Item $src (Join-Path $stage $dll) -Force
+    Write-Host "  $src"
 }
 
 # ── Export CRT_REDIST_DIR ────────────────────────────────────────────────────
-$env:CRT_REDIST_DIR = $crtDir
+$env:CRT_REDIST_DIR = $stage
 
 if ($env:GITHUB_ENV) {
-    "CRT_REDIST_DIR=$crtDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    "CRT_REDIST_DIR=$stage" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 }
 
-Write-Host "[ok] CRT_REDIST_DIR=$crtDir"
+Write-Host "[ok] CRT_REDIST_DIR=$stage"
