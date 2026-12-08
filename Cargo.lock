@@ -13731,7 +13731,7 @@ dependencies = [
 
 [[package]]
 name = "skill-app"
-version = "0.1.4-rc.3"
+version = "0.1.4-rc.4"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -13852,7 +13852,7 @@ dependencies = [
 
 [[package]]
 name = "skill-daemon"
-version = "0.1.4-rc.3"
+version = "0.1.4-rc.4"
 dependencies = [
  "antneuro",
  "anyhow",
@@ -14472,7 +14472,7 @@ dependencies = [
 
 [[package]]
 name = "skill-tty"
-version = "0.1.4-rc.3"
+version = "0.1.4-rc.4"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
