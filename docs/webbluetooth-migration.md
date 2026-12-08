@@ -348,6 +348,43 @@ Once the pause is gone the `[patch.crates-io] btleplug` entry is the last thing
 left — and that only disappears when the crates still on the table above stop
 depending on btleplug by name, which is a separate migration from this one.
 
+## Moving to a new webbluetooth release (→ 0.0.6, 2026-12)
+
+Every 0.0.x release is a breaking one as far as Cargo is concerned, so a
+webbluetooth bump is never one crate's business: all eleven dependents move in
+one go or the graph splits into two sessions. In skill that is `skill-daemon`,
+`skill-devices` and the vendored `patches/openbci-0.0.2`. Upstream it is
+awear, emotibit, idun, mendi, muse-rs, mw75, poop and vital, which come first,
+because skill cannot ask for a version crates.io does not have. (`emotiv`
+would be a twelfth if its `raw` feature were turned on; 0.0.14 is still on
+0.0.4.)
+
+**The trap is `webbluetooth-wasm`.** awear, emotibit, mendi, muse-rs, poop and
+vital also ask for it by its own version under `cfg(target_arch = "wasm32")`.
+Bump `webbluetooth` alone and every native check is clean, because `cargo tree`
+resolves the host target only, while the browser build carries two
+webbluetooth stacks. Grep each device crate for every `webbluetooth-*`
+requirement, not just `webbluetooth`, and check with
+`cargo check --lib --target wasm32-unknown-unknown`.
+
+**The other trap is a blanket `cargo update`.** muse-rs 0.2.5 shipped on 0.0.6
+and emotibit 0.1.1 on 0.0.5 while the rest were still on 0.0.4; a plain
+`cargo update` took both and left three webbluetooth versions in the lock.
+
+What was done for 0.0.6: muse-rs 0.2.5 was already published on it; the other
+seven are not being republished, so skill vendors them. Each was bumped in its
+own checkout (version plus every `webbluetooth-*` requirement), checked with
+clippy, tests and the wasm build, packaged with `cargo package`, and unpacked
+into `patches/<name>-<version>/` behind a `[patch.crates-io]` path entry in the
+workspace `Cargo.toml`. The vendored versions are one past each crate's last
+release, so a missing entry fails to resolve instead of pulling in an older
+webbluetooth. To move again, do the same: re-vendor all seven at once and
+update **only** those crates, never a blanket `cargo update`.
+
+`scripts/check-webbluetooth-lockstep.sh` (run in CI before clippy) fails if
+`Cargo.lock`, which is resolved for every target at once, holds two versions of
+any `webbluetooth*` crate.
+
 ## Open questions for hardware validation
 
 Ranked. The first is the one that can regress a shipped device.

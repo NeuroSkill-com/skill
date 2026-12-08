@@ -103,16 +103,25 @@ version = "0.1.4-rc.1"
 # for a version crates.io does not have, dropping the entry fails to resolve
 # instead.  Either way: not a line to "clean up".
 openbci         = { path = "patches/openbci-0.0.2" }
-# idun's cloud WebSocket on rustls, not OpenSSL (its only change; its
-# `webbluetooth` is untouched, so it still unifies with the rest below).
-idun            = { path = "patches/idun-0.0.4" }
-# Every other BLE crate needs NO patch: all are published, and every one of
-# them plus skill-daemon, skill-devices and the vendored openbci declares the
-# same registry `webbluetooth` version (0.0.4), so the resolver unifies them
-# onto one package.  As of 2026-10-15 that is awear 0.3.0, idun 0.0.4,
-# mendi 0.0.3, muse-rs 0.2.2, mw75 0.0.8, poop 0.0.2, vital 0.0.2 — nine
-# dependents of one `webbluetooth` node, with no btleplug left between any of
-# them and the radio.
+# The other BLE device crates, vendored on webbluetooth 0.0.6.  Their
+# published releases are on older webbluetooth versions and are not being
+# republished, so each copy here is the crate as `cargo package` would ship it
+# with only its `webbluetooth*` requirements moved to 0.0.6 (and, for idun,
+# the cloud WebSocket on rustls, which upstream had unreleased).  The version
+# numbers are one past the last release, so none of them exists on crates.io:
+# dropping an entry fails to resolve rather than quietly pulling in an older
+# webbluetooth.  muse-rs 0.2.5 is published on 0.0.6 and needs no entry.
+awear           = { path = "patches/awear-0.3.1" }
+emotibit        = { path = "patches/emotibit-0.1.2" }
+idun            = { path = "patches/idun-0.0.5" }
+mendi           = { path = "patches/mendi-0.0.4" }
+mw75            = { path = "patches/mw75-0.0.9" }
+poop            = { path = "patches/poop-0.0.3" }
+vital           = { path = "patches/vital-0.0.3" }
+# With those, every BLE crate plus skill-daemon, skill-devices and the
+# vendored openbci declares the same `webbluetooth` version (0.0.6), so the
+# resolver unifies them onto one package: eleven dependents of one
+# `webbluetooth` node, with no btleplug left between any of them and the radio.
 #
 # That unification is a correctness requirement, not a tidiness one:
 # `Bluetooth::shared()` memoises into a `OnceLock`, so two copies of the
@@ -120,6 +129,13 @@ idun            = { path = "patches/idun-0.0.4" }
 # not connect.  Re-check after any change to the BLE deps:
 #
 #   cargo tree -p skill-daemon -i webbluetooth   # must be exactly one node
+#   scripts/check-webbluetooth-lockstep.sh       # the same, for every target
+#
+# `cargo tree` only sees the host target.  awear, emotibit, mendi, muse-rs,
+# poop and vital also ask for `webbluetooth-wasm` by its own version, under
+# `cfg(target_arch = "wasm32")`, and a stale one of those splits the browser
+# build while every native `cargo tree` looks clean.  Cargo.lock covers all
+# targets, so the script counts versions there; CI runs it.
 #
 # Bumping ONE of them is never enough, and the failure is not subtle.  Cargo
 # treats 0.0.x releases as mutually incompatible — `0.0.1` means `>=0.0.1,

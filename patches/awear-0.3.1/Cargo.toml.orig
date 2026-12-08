@@ -1,0 +1,95 @@
+[package]
+name          = "awear"
+version       = "0.3.1"
+edition       = "2021"
+# webbluetooth requires it, so this crate does too.
+rust-version  = "1.94"
+description   = "Rust client for AWEAR EEG devices over BLE using the Web Bluetooth API"
+keywords      = ["exg", "eeg", "ble", "awear"]
+categories    = ["science", "hardware-support", "wasm"]
+authors       = ["Eugene Hauptmann"]
+license       = "GPL-3.0-only"
+homepage      = "https://github.com/eugenehp/awear-rs"
+repository    = "https://github.com/eugenehp/awear-rs"
+documentation = "https://docs.rs/awear"
+readme        = "README.md"
+# The generated web build is not part of the source package.
+exclude       = ["examples/web/dist", ".DS_Store"]
+
+# ── Library target ────────────────────────────────────────────────────────────
+
+[lib]
+name = "awear"
+path = "src/lib.rs"
+
+# ── Binary targets ────────────────────────────────────────────────────────────
+
+# Headless CLI: scan, connect, and print all events to stdout.
+[[bin]]
+name = "awear-rs"
+path = "src/main.rs"
+
+# Full-screen ratatui TUI
+[[bin]]
+name = "tui"
+path = "src/bin/tui.rs"
+required-features = ["tui"]
+
+# Browser interface (examples/web). A `cdylib` because a page loads a `.wasm`;
+# `build.sh` next to it emits the directory to serve.
+[[example]]
+name       = "web"
+path       = "examples/web/lib.rs"
+crate-type = ["cdylib"]
+
+# ── Features ──────────────────────────────────────────────────────────────────
+
+[features]
+default = ["tui"]
+tui     = ["dep:ratatui", "dep:crossterm"]
+
+# ── Core library dependencies ─────────────────────────────────────────────────
+
+[dependencies]
+# The `uuid` feature lets `protocol`'s `Uuid` constants be passed straight in.
+#
+# Must stay in lockstep with every other `webbluetooth` requirement in a
+# consuming graph: Cargo treats 0.0.x releases as mutually incompatible, and
+# `Bluetooth::shared()` memoises into a `OnceLock`, so two copies of the crate
+# means two BLE sessions.
+webbluetooth = { version = "0.0.6", features = ["uuid"] }
+# Only `sync` (the event channel) is portable; runtime and timers are
+# native-only, below. See the top of `src/platform.rs`.
+tokio      = { version = "1", default-features = false, features = ["sync"] }
+# No `v4`: every UUID in `protocol` is a `from_u128` constant.
+uuid       = { version = "1" }
+log        = "0.4"
+serde      = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow     = "1"
+hmac       = "0.12"
+sha2       = "0.10"
+hex        = "0.4"
+
+# ── Native-only dependencies ──────────────────────────────────────────────────
+#
+# Split by target rather than by feature, so that a browser consumer gets the
+# right dependency set from `cargo build --target wasm32-unknown-unknown`.
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# `rt` backs `platform::spawn`, `time` backs `platform::{sleep, timeout}`;
+# `macros` and `rt-multi-thread` are for `#[tokio::main]` and `select!` in the
+# binaries.
+tokio      = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros"] }
+env_logger = "0.11"
+
+# TUI (feature = "tui"). Gated by target too: crossterm has no wasm backend.
+ratatui   = { version = "0.30.0", features = ["crossterm"], optional = true }
+crossterm = { version = "0.29", optional = true }
+
+# ── Browser-only dependencies ─────────────────────────────────────────────────
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `exec::spawn` and the `SET_TIMEOUT` operation stand in for a tokio runtime;
+# see `src/platform.rs`. Held at the same 0.0.4 `webbluetooth` depends on.
+webbluetooth-wasm = "0.0.6"

@@ -1,0 +1,104 @@
+[package]
+name          = "mendi"
+version       = "0.0.4"
+edition       = "2021"
+description   = "Rust client for the Mendi neurofeedback headband over BLE using the Web Bluetooth API"
+keywords      = ["fnirs", "neurofeedback", "ble", "mendi", "brain"]
+categories    = ["science", "hardware-support", "asynchronous", "wasm"]
+authors       = ["Eugene Hauptmann"]
+license       = "MIT"
+repository    = "https://github.com/eugenehp/mendi"
+homepage      = "https://github.com/eugenehp/mendi"
+documentation = "https://docs.rs/mendi"
+readme        = "README.md"
+# webbluetooth requires it, so this crate does too.
+rust-version  = "1.94"
+
+[package.metadata.docs.rs]
+# The simulator and mock are most of what a test-writing user looks up.
+features = ["simulate"]
+
+[lib]
+name = "mendi"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mendi"
+path = "src/main.rs"
+
+# Simulator CLI — only built with --features simulate
+[[bin]]
+name = "mendi-sim"
+path = "src/bin/simulate.rs"
+required-features = ["simulate"]
+
+# TUI — only built with --features tui
+[[bin]]
+name = "mendi-tui"
+path = "src/bin/tui.rs"
+required-features = ["tui"]
+
+# Browser interface (examples/web). A `cdylib` because the artefact a page
+# loads is a `.wasm`, not an executable; `build.sh` next to it emits the
+# directory to serve.
+[[example]]
+name       = "web"
+path       = "examples/web/lib.rs"
+crate-type = ["cdylib"]
+
+[features]
+default            = []
+simulate           = ["dep:rand"]
+tui                = ["dep:ratatui", "dep:crossterm", "simulate"]
+regenerate-proto   = ["dep:prost-build"]
+
+[dependencies]
+# The `uuid` feature lets `protocol`'s `Uuid` constants be passed straight in.
+#
+# Must stay in lockstep with every other `webbluetooth` requirement in a
+# consuming graph. Cargo treats 0.0.x releases as mutually incompatible, so a
+# consumer pinned to a different 0.0.x resolves to *two* copies of the crate —
+# and `Bluetooth::shared()` memoises into a `OnceLock`, so two copies means two
+# BLE sessions and devices that will not connect.
+webbluetooth = { version = "0.0.6", features = ["uuid"] }
+# Only `sync` everywhere: `mpsc` is the event channel handed to callers and
+# needs no runtime. Runtime and timer features are native-only (below) — tokio's
+# timer is not implemented for wasm32-unknown-unknown; see `src/platform.rs`.
+tokio      = { version = "1", default-features = false, features = ["sync"] }
+# No `v4`: every UUID in `protocol` is a `from_u128` constant, and the random
+# generator would force a randomness backend to be configured on wasm.
+uuid       = { version = "1" }
+log        = "0.4"
+anyhow     = "1"
+prost      = "0.13"
+
+# ── Native-only dependencies ──────────────────────────────────────────────────
+#
+# Split by target rather than by feature, so that a browser consumer gets the
+# right dependency set from `cargo build --target wasm32-unknown-unknown` with
+# no feature flags to remember.
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# `rt` backs `platform::spawn`, `time` backs `platform::{sleep, timeout}` and the
+# simulator; `macros` covers `#[tokio::main]`; `signal` is the simulator CLI's
+# Ctrl-C handler.
+tokio      = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros", "signal"] }
+env_logger = "0.11"
+# `simulate` and `tui` are gated by target as well as by feature: the simulator
+# runs on tokio's timer and crossterm has no wasm backend, so asking for either
+# on wasm is inert rather than a compile error.
+rand       = { version = "0.9", optional = true }
+ratatui    = { version = "0.30.0", features = ["crossterm"], optional = true }
+crossterm  = { version = "0.29", optional = true }
+
+# ── Browser-only dependencies ─────────────────────────────────────────────────
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# What `src/platform.rs` routes spawning and timers onto in a browser. Held at
+# the same 0.0.4 `webbluetooth` itself depends on: `exec` and `host` keep their
+# task table and pending-request map in module-level state, so a second copy
+# would mean tasks spawned onto an executor nothing drives.
+webbluetooth-wasm = "0.0.6"
+
+[build-dependencies]
+prost-build = { version = "0.13", optional = true }

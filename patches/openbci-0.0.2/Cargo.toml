@@ -122,7 +122,7 @@ serialport = "4"
 # No `uuid` feature needed: `IntoUuid` is implemented for `&str`, and openbci's
 # characteristic UUIDs were already `&str` constants.  No `unrestricted`
 # either — the Ganglion's services are named in `GanglionConfig::services`.
-webbluetooth = { version = "0.0.4", optional = true }
+webbluetooth = { version = "0.0.6", optional = true }
 
 # Owns the runtime the blocking `Board` trait drives webbluetooth's futures on,
 # and the notification pump that outlives `start_stream`.  webbluetooth itself

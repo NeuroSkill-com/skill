@@ -146,6 +146,11 @@ jobs:
       - name: Fetch skills submodule
         run: git submodule update --init --depth=1 skills
 
+      # One webbluetooth version across every target, wasm32 included —
+      # `cargo tree` on this runner would only see Linux. Seconds, no build.
+      - name: webbluetooth lockstep
+        run: bash scripts/check-webbluetooth-lockstep.sh
+
       - name: Setup Rust bootstrap (Linux)
         uses: ./.github/actions/setup-rust-bootstrap-linux
 

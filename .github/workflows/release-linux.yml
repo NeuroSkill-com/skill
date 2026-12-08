@@ -162,7 +162,7 @@ jobs:
           DEB="${{ steps.artifacts.outputs.deb }}"
           RPM="${{ steps.artifacts.outputs.rpm }}"
           TAR="${{ steps.artifacts.outputs.portable_tar }}"
-          BIN="target/x86_64-unknown-linux-gnu/release/skill"
+          BIN="target/x86_64-unknown-linux-gnu/release/skill-app"
 
           DEB_BYTES="$(stat -c %s "$DEB")"
           RPM_BYTES="$(stat -c %s "$RPM")"

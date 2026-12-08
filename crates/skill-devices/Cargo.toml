@@ -22,7 +22,7 @@ bitflags    = { version = "2", features = ["serde"] }
 # Muse EEG – library only, no TUI feature.
 # 0.2 swapped the BLE backend from btleplug to webbluetooth; the
 # MuseClient / MuseDevice / MuseHandle / MuseEvent API is unchanged.
-muse-rs = { version = "0.2.2", default-features = false }
+muse-rs = { version = "0.2.5", default-features = false }
 
 # OpenBCI board drivers (Ganglion BLE, Cyton serial, …).
 #
@@ -47,7 +47,7 @@ openbci = { version = "0.0.2", features = ["ble"] }
 # 0.0.8 dropped btleplug and talks to `webbluetooth` directly, so this is no
 # longer one of the crates the btleplug shim stands in for — it reaches
 # `Bluetooth::shared()` natively.
-mw75 = { version = "0.0.8", default-features = false }
+mw75 = { version = "0.0.9", default-features = false }
 
 # Emotiv EPOC / Insight / Flex (Cortex WebSocket API)
 #
@@ -68,7 +68,7 @@ emotiv = { version = "0.0.14", default-features = false }
 # `Bluetooth::shared()` natively.  Purely additive: the three new items are the
 # service/characteristic UUIDs its grant needs (`GUARDIAN_SERVICE`,
 # `BATTERY_SERVICE`, `DEVICE_ID_CHARACTERISTIC`) and the prelude is unchanged.
-idun = { version = "0.0.4", default-features = false }
+idun = { version = "0.0.5", default-features = false }
 
 # Mendi fNIRS headband (BLE).
 #
@@ -77,7 +77,7 @@ idun = { version = "0.0.4", default-features = false }
 # shim stands in for — it reaches `Bluetooth::shared()` natively.  Its
 # `webbluetooth-wasm` dep is `cfg(target_arch = "wasm32")`-gated and never
 # enters a native build.
-mendi = { version = "0.0.3", default-features = false }
+mendi = { version = "0.0.4", default-features = false }
 
 # Cognionics / CGX EEG headsets (USB/FTDI serial)
 cognionics = { version = "0.0.1", default-features = false }
@@ -103,14 +103,14 @@ rusb = { version = "0.9", features = ["vendored"] }
 # firmware version) — but nothing was REMOVED: 45 public items became 84, and
 # the prelude only gained `BoardType`, `FirmwareVersion`, `ReadyInfo`.  That is
 # why this was a one-line change here.
-awear = { version = "0.3.0", default-features = false }
+awear = { version = "0.3.1", default-features = false }
 
 # Vital Neuro EEG headphones (BLE: 3 ch @ 250 Hz, accelerometer, battery).
 #
 # Same `webbluetooth 0.0.4` requirement as muse-rs and skill-daemon, which is
 # what keeps `Bluetooth::shared()` a single session — see the lockstep note in
 # the workspace Cargo.toml.
-vital = { version = "0.0.2" }
+vital = { version = "0.0.3" }
 
 # Oura Ring 3/4/5 (BLE, reverse-engineered protocol via open_oura).
 #
@@ -133,17 +133,17 @@ oura-protocol = { git = "https://github.com/Th0rgal/open_oura", rev = "e57c43ce5
 # vital / skill-daemon, so it unifies onto the one `Bluetooth::shared()` session
 # rather than opening a second CBCentralManager.  Its `webbluetooth-wasm` dep is
 # `cfg(target_arch = "wasm32")`-gated and never enters a native build.
-poop = { version = "0.0.2", default-features = false }
+poop = { version = "0.0.3", default-features = false }
 
 # EmotiBit (EDA / PPG / IMU / temperature wristband board).  Only the `ble`
 # feature: the defaults add a ratatui TUI, an espflash flasher, LSL/OSC outputs
 # and a WebSocket bridge, none of which this app renders.  It also speaks WiFi
 # (stock firmware) with no extra feature.  `ble` is the same `webbluetooth 0.0.4`
 # + `uuid` as the crates above, so it joins the one `Bluetooth::shared()` session.
-emotibit = { version = "0.1.0", default-features = false, features = ["ble"] }
+emotibit = { version = "0.1.2", default-features = false, features = ["ble"] }
 
 # Same `webbluetooth 0.0.4` lockstep requirement as muse-rs / vital / skill-daemon.
-webbluetooth = { version = "0.0.4", features = ["uuid"] }
+webbluetooth = { version = "0.0.6", features = ["uuid"] }
 
 # Needed by the Oura ring adapter: `futures` for webbluetooth's notification and
 # scan streams, `hex` to parse the auth key, `anyhow`/`tracing` to report a
