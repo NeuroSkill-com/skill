@@ -47,3 +47,9 @@ updates:
       # together, or skill ships two HF clients and two HTTP stacks.
       - dependency-name: "hf-hub"
         update-types: ["version-update:semver-major"]
+      # Git-pinned crates move only via `scripts/rlx bump`. Dependabot rewrites
+      # the rev on most of a repo's packages but not all (PR #111 left rlx-pkg
+      # on the old rev's dependency list → `unresolved import sha2`/`lz4_flex`).
+      - dependency-name: "rlx*"
+      - dependency-name: "kitten_tts_mini_rlx"
+      - dependency-name: "threers*"
