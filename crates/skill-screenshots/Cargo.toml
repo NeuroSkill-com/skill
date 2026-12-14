@@ -98,7 +98,7 @@ ocr-rocm  = ["rlx-ocr/rocm"]
 ocr-wgpu  = ["rlx-ocr/gpu"]
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-xcap = { version = "0.9", default-features = false, optional = true }
+xcap = { version = "0.10", default-features = false, optional = true }
 
 [lints]
 workspace = true
