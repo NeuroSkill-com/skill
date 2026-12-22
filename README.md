@@ -45,7 +45,7 @@ Windows, CUDA or Vulkan on Linux. Without a usable GPU they run on the CPU.
 - **ANT Neuro:** eego 8, eego 24, eego 64, eego mylab, eego sport, eego rt, eego hub
 - **AttentivU:** AttentivU Glasses *(iOS bridge only)*
 - **AWEAR:** AWEAR EEG
-- **BrainBit LLC:** BrainBit, BrainBit 2, BrainBit Flex 4/8
+- **BrainBit LLC:** BrainBit, BrainBit 2, BrainBit Pro, BrainBit Flex 4/8
 - **BrainMaster Technologies:** Atlantis 4×4 (4-ch), Discovery (24-ch), Freedom (24-ch wireless)
 - **Cognionics / CGX:** Quick-20r, Quick-32r, Quick-8r, AIM-2
 - **EmotiBit:** EmotiBit sensor board (WiFi / BLE)

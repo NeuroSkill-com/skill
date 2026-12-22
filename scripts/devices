@@ -55,7 +55,8 @@ if [[ -t 1 ]]; then G=$'\033[1;32m'; B=$'\033[1;34m'; Y=$'\033[1;33m'; DIM=$'\03
 to_cargo_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 checkout() { # $1 = crate, $2 = candidates "a:b"
-  local env="DEVICES_$(tr 'a-z-' 'A-Z_' <<<"$1")"
+  local env
+  env="DEVICES_$(tr 'a-z-' 'A-Z_' <<<"$1")"
   if [[ -n "${!env:-}" ]]; then printf '%s' "${!env}"; return; fi
   local c
   IFS=: read -ra cands <<<"$2"
