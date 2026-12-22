@@ -1,7 +1,7 @@
 //! # openbci
 //!
 //! A pure-Rust driver for [OpenBCI](https://openbci.com) EEG/EMG boards.
-//! No C/C++ runtime, no BrainFlow dependency — speaks directly to the hardware
+//! No C/C++ runtime, no native library — speaks directly to the hardware
 //! over serial, Bluetooth LE, WiFi, or UDP.
 //!
 //! ## Supported boards
@@ -212,12 +212,36 @@
 //! openbci = { version = "0.0.1", default-features = false }
 //! ```
 
+pub mod bgapi;
 pub mod board;
 pub mod channel_config;
 pub mod electrode;
 pub mod error;
 pub mod packet;
 pub mod sample;
+
+// The Bluetooth layer under the Ganglion driver: the one module that names a
+// `webbluetooth` version, chosen by a `wb-*` feature. Internal; see its docs
+// for the contract.
+#[cfg(feature = "ble")]
+mod ble;
+
+// ── The Bluetooth crates, re-exported ────────────────────────────────────────
+
+/// The `webbluetooth` this crate is built against, for what a caller needs of
+/// it directly (e.g. `Bluetooth::set_shared` before anything opens Bluetooth).
+///
+/// Use it from here rather than depending on `webbluetooth` yourself. Cargo
+/// treats each 0.0.x release as incompatible with the next, so a caller pinned
+/// to a different one than this crate resolves to *two* copies — and its
+/// `Bluetooth::shared()` memoises into a `OnceLock`, so two copies are two BLE
+/// sessions, and devices found through one will not connect through the other.
+/// Through this path there is only ever the one.
+///
+/// Which version it is follows the `wb-*` feature (`wb-006`: 0.0.6), so a
+/// change of version is a change of this crate's minor version.
+#[cfg(feature = "wb-006")]
+pub use webbluetooth;
 
 #[cfg(test)]
 mod tests;

@@ -875,6 +875,8 @@ OUT=$(aget "/v1/settings/hf-endpoint")
 
 OUT=$(aget "/v1/settings/device-log")
 [[ -n "$OUT" ]] && pass "settings device-log" || fail "settings device-log: empty"
+OUT=$(aget "/v1/settings/supported-devices")
+echo "$OUT" | grep -q '"instruction_keys"' && pass "settings supported-devices" || fail "settings supported-devices: no catalog"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 18. DND (extended REST)

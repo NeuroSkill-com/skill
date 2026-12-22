@@ -387,73 +387,121 @@ pub(super) async fn connect_ganglion(state: &AppState) -> anyhow::Result<Box<dyn
 
 // ── BrainBit (BLE via NeuroSDK2) ───────────────────────────────────────────
 
+/// A batch of samples from the SDK callback: per sample, the channel values
+/// in Volts.
+type BrainBitBatch = Vec<Vec<f64>>;
+
 pub(super) async fn connect_brainbit(target: &str) -> anyhow::Result<Box<dyn DeviceAdapter>> {
     use brainbit::prelude::*;
 
     info!("scanning for BrainBit…");
-    let (sample_tx, sample_rx) = tokio::sync::mpsc::channel::<Vec<brainbit::device::EegSample>>(64);
+    let (sample_tx, sample_rx) = tokio::sync::mpsc::channel::<BrainBitBatch>(64);
     let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
 
     let target_addr = target.strip_prefix("brainbit:").unwrap_or("").to_string();
 
-    let (device_name, device_addr, keepalive_thread) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let scanner = Scanner::new(&[SensorFamily::LEBrainBit]).context("BrainBit scanner")?;
-        scanner.start().context("BrainBit scan start")?;
-        std::thread::sleep(std::time::Duration::from_secs(5));
-        scanner.stop().context("BrainBit scan stop")?;
-        let devices = scanner.devices().context("BrainBit devices")?;
-        if devices.is_empty() {
-            anyhow::bail!("No BrainBit device found nearby");
-        }
-        // Pick matching device or first.
-        let info = if !target_addr.is_empty() {
-            devices
-                .iter()
-                .find(|d| d.address_str() == target_addr)
-                .or(devices.first())
-        } else {
-            devices.first()
-        }
-        .ok_or_else(|| anyhow::anyhow!("No matching BrainBit device"))?;
+    let (device_name, channel_names, sample_rate, keepalive_thread) =
+        tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let scanner = Scanner::new(&crate::scanner::BRAINBIT_FAMILIES).context("BrainBit scanner")?;
+            scanner.start().context("BrainBit scan start")?;
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            scanner.stop().context("BrainBit scan stop")?;
+            let devices = scanner.devices().context("BrainBit devices")?;
+            if devices.is_empty() {
+                anyhow::bail!("No BrainBit device found nearby");
+            }
+            // Pick matching device or first.
+            let info = if !target_addr.is_empty() {
+                devices
+                    .iter()
+                    .find(|d| d.address_str() == target_addr)
+                    .or(devices.first())
+            } else {
+                devices.first()
+            }
+            .ok_or_else(|| anyhow::anyhow!("No matching BrainBit device"))?;
 
-        let mut device = BrainBitDevice::connect(&scanner, info).context("BrainBit connect")?;
-        let name = device.name().unwrap_or_else(|_| "BrainBit".into());
-        let addr = device.address().unwrap_or_default();
+            let mut device = BrainBitDevice::connect(&scanner, info).context("BrainBit connect")?;
+            let name = device.name().unwrap_or_else(|_| "BrainBit".into());
+            let addr = device.address().unwrap_or_default();
+            let family = device.family();
 
-        // Set up streaming callback.
-        let tx = sample_tx;
-        device
-            .on_signal(move |samples| {
-                let _ = tx.blocking_send(samples.to_vec());
-            })
-            .context("BrainBit on_signal")?;
-        device.start_signal().context("BrainBit start_signal")?;
+            // The callbacks run on the SDK's thread, so they must not block:
+            // a full channel drops the batch (counted, logged at most every
+            // 5 s) instead of stalling the SDK.
+            let forward = {
+                let tx = sample_tx;
+                let mut dropped: u64 = 0;
+                let mut last_report = std::time::Instant::now();
+                move |batch: BrainBitBatch| {
+                    if let Err(tokio::sync::mpsc::error::TrySendError::Full(batch)) = tx.try_send(batch) {
+                        dropped += batch.len() as u64;
+                        if last_report.elapsed() >= std::time::Duration::from_secs(5) {
+                            tracing::warn!(dropped, "BrainBit samples dropped: the session is not keeping up");
+                            last_report = std::time::Instant::now();
+                        }
+                    }
+                }
+            };
 
-        // Keep scanner/device alive until adapter disconnects.
-        let keepalive_thread = std::thread::Builder::new()
-            .name("brainbit-keepalive".to_string())
-            .spawn(move || {
-                let _ = stop_rx.recv();
-                drop(device);
-                drop(scanner);
-            })
-            .context("spawn keepalive")?;
+            let (channel_names, sample_rate) = if family == SensorFamily::LEBrainBit {
+                let mut forward = forward;
+                device
+                    .on_signal(move |samples| forward(samples.iter().map(|s| s.channels.to_vec()).collect()))
+                    .context("BrainBit on_signal")?;
+                let names: Vec<String> = brainbit::device::BRAINBIT_CHANNEL_NAMES
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect();
+                (names, f64::from(brainbit::device::BRAINBIT_SAMPLING_RATE))
+            } else {
+                // BrainBit 2 / Pro / Flex: the channels are the device's own.
+                let names: Vec<String> = device
+                    .supported_channels_bb2()
+                    .context("BrainBit channels")?
+                    .iter()
+                    .map(|c| c.name_str())
+                    .collect();
+                let rate = device
+                    .sampling_frequency()
+                    .ok()
+                    .and_then(|f| f.to_hz())
+                    .map_or(f64::from(brainbit::device::BRAINBIT_SAMPLING_RATE), f64::from);
+                let mut forward = forward;
+                device
+                    .on_signal_bb2(move |samples| forward(samples.iter().map(|s| s.channels.clone()).collect()))
+                    .context("BrainBit on_signal_bb2")?;
+                (names, rate)
+            };
+            if channel_names.is_empty() {
+                anyhow::bail!("BrainBit reported no EEG channels");
+            }
+            device.start_signal().context("BrainBit start_signal")?;
+            info!(name = %name, addr = %addr, family = ?family, channels = channel_names.len(), rate = sample_rate, "BrainBit streaming");
 
-        Ok((name, addr, keepalive_thread))
-    })
-    .await
-    .context("spawn")??;
+            // Keep scanner/device alive until adapter disconnects.
+            let keepalive_thread = std::thread::Builder::new()
+                .name("brainbit-keepalive".to_string())
+                .spawn(move || {
+                    let _ = stop_rx.recv();
+                    drop(device);
+                    drop(scanner);
+                })
+                .context("spawn keepalive")?;
 
-    info!(name = %device_name, addr = %device_addr, "BrainBit connected");
+            Ok((name, channel_names, sample_rate, keepalive_thread))
+        })
+        .await
+        .context("spawn")??;
 
     use skill_devices::session::{DeviceCaps, DeviceDescriptor};
     let desc = DeviceDescriptor {
         kind: "brainbit",
-        eeg_channels: 4,
-        eeg_sample_rate: 250.0,
-        channel_names: vec!["O1".into(), "O2".into(), "T3".into(), "T4".into()],
+        eeg_channels: channel_names.len(),
+        eeg_sample_rate: sample_rate,
+        pipeline_channels: channel_names.len(),
+        channel_names,
         caps: DeviceCaps::EEG,
-        pipeline_channels: 4,
         ppg_channel_names: Vec::new(),
         imu_channel_names: Vec::new(),
         fnirs_channel_names: Vec::new(),
@@ -462,6 +510,7 @@ pub(super) async fn connect_brainbit(target: &str) -> anyhow::Result<Box<dyn Dev
         name: device_name,
         desc,
         rx: sample_rx,
+        pending: std::collections::VecDeque::new(),
         stop_tx: Some(stop_tx),
         keepalive_thread: Some(keepalive_thread),
         connected_sent: false,
@@ -472,7 +521,9 @@ pub(super) async fn connect_brainbit(target: &str) -> anyhow::Result<Box<dyn Dev
 struct BrainBitAdapter {
     name: String,
     desc: skill_devices::session::DeviceDescriptor,
-    rx: tokio::sync::mpsc::Receiver<Vec<brainbit::device::EegSample>>,
+    rx: tokio::sync::mpsc::Receiver<BrainBitBatch>,
+    /// Samples of the last batch not yet emitted (Volts), with their timestamps.
+    pending: std::collections::VecDeque<(Vec<f64>, f64)>,
     stop_tx: Option<std::sync::mpsc::Sender<()>>,
     keepalive_thread: Option<std::thread::JoinHandle<()>>,
     connected_sent: bool,
@@ -493,14 +544,26 @@ impl skill_devices::session::DeviceAdapter for BrainBitAdapter {
                 ..Default::default()
             }));
         }
-        let samples = self.rx.recv().await?;
+        // Every sample of a batch becomes a frame; the batch arrives when its
+        // last sample does, so earlier ones are spaced back at the device rate.
+        while self.pending.is_empty() {
+            let samples = self.rx.recv().await?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            let n = samples.len();
+            let period = 1.0 / self.desc.eeg_sample_rate;
+            self.pending.extend(
+                samples
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, s)| (s, now - (n - 1 - i) as f64 * period)),
+            );
+        }
+        let (volts, ts) = self.pending.pop_front()?;
         // BrainBit sends in Volts; convert to µV.
-        let s = samples.first()?;
-        let channels: Vec<f64> = s.channels.iter().map(|&v| v * 1e6).collect();
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
+        let channels: Vec<f64> = volts.iter().map(|&v| v * 1e6).collect();
         Some(DeviceEvent::Eeg(EegFrame {
             channels,
             timestamp_s: ts,
@@ -696,6 +759,7 @@ mod tests {
             name: "TestBrainBit".into(),
             desc,
             rx,
+            pending: std::collections::VecDeque::new(),
             stop_tx: None,
             keepalive_thread: None,
             connected_sent: false,
@@ -756,6 +820,7 @@ mod tests {
             name: "TestBB".into(),
             desc,
             rx,
+            pending: std::collections::VecDeque::new(),
             stop_tx: None,
             keepalive_thread: None,
             connected_sent: false,
@@ -784,6 +849,7 @@ mod tests {
             name: "TestBB".into(),
             desc,
             rx,
+            pending: std::collections::VecDeque::new(),
             stop_tx: None,
             keepalive_thread: None,
             connected_sent: false,

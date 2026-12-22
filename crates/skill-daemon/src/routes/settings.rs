@@ -346,6 +346,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/settings/device-log", get(settings_device::get_device_log))
         .route(
+            "/settings/supported-devices",
+            get(settings_device::get_supported_devices),
+        )
+        .route(
             "/settings/neutts-config",
             get(settings_ui::get_neutts_config).post(settings_ui::set_neutts_config),
         )

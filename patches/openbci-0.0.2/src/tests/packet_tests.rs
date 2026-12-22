@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(samples.len(), 2);
         let accel = samples[0].accel.unwrap();
         assert!(
-            (accel[2] - (-0.016 * 8.0)).abs() < 1e-9,
+            (accel[2] - (-(0.016f32 as f64) * 8.0)).abs() < 1e-12, // 0.016 in f32
             "accel[2]={} should be -0.128 g",
             accel[2]
         );
@@ -541,7 +541,7 @@ mod tests {
         let samples = decode_ganglion(&pkt, &mut state, 3);
         let accel = samples[0].accel.unwrap();
         assert!(
-            (accel[1] - 0.016 * 5.0).abs() < 1e-9,
+            (accel[1] - (0.016f32 as f64) * 5.0).abs() < 1e-12, // 0.016 in f32
             "accel[1]={} should be 0.08 g",
             accel[1]
         );

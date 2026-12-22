@@ -7,7 +7,9 @@
 
 [workspace]
 resolver = "2"
-exclude = []
+# A path dependency under the workspace root is otherwise an implicit member,
+# which would put vendored upstream code under the workspace's lints and clippy.
+exclude = ["patches/openbci-0.0.2"]
 members = [
     "crates/skill-app",
     "crates/skill-autostart",
@@ -86,40 +88,12 @@ version = "0.1.4-rc.4"
 # from member Cargo.toml files.
 
 [patch.crates-io]
-# openbci replaced with a vendored copy whose Ganglion driver reaches
-# `webbluetooth` directly — the same migration muse-rs, mw75, mendi, awear and
-# idun made upstream.  Here it stays local: decided 2026-10-15 that openbci is
-# NOT being republished for now, so this entry is permanent rather than a
-# placeholder waiting on a release.  Everything outside the four changed files
-# is verbatim upstream 0.0.1 (21 of 25 .rs files), though the fork calls itself
-# 0.0.2; see that directory's Cargo.toml for the provenance diff and for why
-# that version and `skill-devices`' requirement have to move together.
-#
-# This entry is load-bearing, not tidying, and the 0.0.2 marking is what makes
-# that safe.  While the btleplug shim was in place, dropping this entry only
-# cost a layer — published openbci asked for btleplug and got the shim.  With
-# the shim retired it would have put REAL btleplug back in the graph, and a
-# second `CBCentralManager` with it, silently.  Now that `skill-devices` asks
-# for a version crates.io does not have, dropping the entry fails to resolve
-# instead.  Either way: not a line to "clean up".
-openbci         = { path = "patches/openbci-0.0.2" }
-# The other BLE device crates, vendored on webbluetooth 0.0.6.  Their
-# published releases are on older webbluetooth versions and are not being
-# republished, so each copy here is the crate as `cargo package` would ship it
-# with only its `webbluetooth*` requirements moved to 0.0.6 (and, for idun,
-# the cloud WebSocket on rustls, which upstream had unreleased).  The version
-# numbers are one past the last release, so none of them exists on crates.io:
-# dropping an entry fails to resolve rather than quietly pulling in an older
-# webbluetooth.  muse-rs 0.2.5 is published on 0.0.6 and needs no entry.
-awear           = { path = "patches/awear-0.3.1" }
-emotibit        = { path = "patches/emotibit-0.1.2" }
-idun            = { path = "patches/idun-0.0.5" }
-mendi           = { path = "patches/mendi-0.0.4" }
-mw75            = { path = "patches/mw75-0.0.9" }
-poop            = { path = "patches/poop-0.0.3" }
-vital           = { path = "patches/vital-0.0.3" }
-# With those, every BLE crate plus skill-daemon, skill-devices and the
-# vendored openbci declares the same `webbluetooth` version (0.0.6), so the
+# The BLE device crates are no longer vendored here (openbci aside, which is a
+# path dependency on patches/openbci-0.0.2): they come from their GitHub repos —
+# see `[workspace.dependencies]` — each refactored so that its `webbluetooth`
+# version is a feature rather than a fork.
+# Every BLE crate (through its `wb-006` feature) plus skill-daemon and
+# skill-devices declares the same `webbluetooth` version (0.0.6), so the
 # resolver unifies them onto one package: eleven dependents of one
 # `webbluetooth` node, with no btleplug left between any of them and the radio.
 #
@@ -352,6 +326,52 @@ rlx-tts-bench = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "m
 # other Bonsai catalog families — no direct rlx-bonsai/rlx-qwen35 dep needed.
 # rlx-ocr keeps its default features (rlx + tensor-ops); consumers add `convert-rten`.
 rlx-ocr       = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main" }
+
+# ── BLE device crates (GitHub `main`) ──────────────────────────────────────────
+#
+# Every one reaches the radio through `webbluetooth`, and every one keeps all of
+# its `webbluetooth` calls in one module (`src/ble/`, emotibit's
+# `src/bluetooth/`) whose implementation a `wb-*` feature picks — `wb-006` is
+# webbluetooth 0.0.6.  So a crate can move to a new webbluetooth on its own
+# schedule (a new `wb-*` and one new file), and this list is where the version
+# the app runs on is chosen: switch every `wb-006` below together, or the
+# lockstep check (scripts/check-webbluetooth-lockstep.sh) fails on two
+# `Bluetooth::shared()` sessions.
+#
+# Pinned by Cargo.lock like rlx.  Locally, .cargo/devices-local.toml
+# (gitignored; `scripts/devices local`) patches each repo to its checkout
+# under ../skill-devices, so changes there build here before they are pushed.
+muse-rs  = { git = "https://github.com/eugenehp/muse-rs",       branch = "main", default-features = false, features = ["wb-006"] }
+awear    = { git = "https://github.com/eugenehp/awear-rs",      branch = "main", default-features = false, features = ["wb-006"] }
+emotibit = { git = "https://github.com/eugenehp/emotibit-rs",   branch = "main", default-features = false, features = ["ble", "wb-006"] }
+idun     = { git = "https://github.com/eugenehp/idun-rs",       branch = "main", default-features = false, features = ["wb-006"] }
+mendi    = { git = "https://github.com/eugenehp/mendi",         branch = "main", default-features = false, features = ["wb-006"] }
+mw75     = { git = "https://github.com/eugenehp/mw75",          branch = "main", default-features = false, features = ["wb-006"] }
+# `poop` is the crate, whoop-rs the repo.
+poop     = { git = "https://github.com/eugenehp/whoop-rs",      branch = "main", default-features = false, features = ["wb-006"] }
+vital    = { git = "https://github.com/eugenehp/vital-rs",      branch = "main", default-features = false, features = ["wb-006"] }
+
+# ── Other device crates (GitHub `main`) ────────────────────────────────────────
+#
+# The devices that do not use Bluetooth LE (or not through webbluetooth): SDK
+# wrappers, serial, TCP and cloud clients. Pinned by Cargo.lock and switched to
+# the ../skill-devices checkouts by `scripts/devices local`, like the BLE ones.
+# `antneuro` stays on crates.io 0.0.1: that version (the eego SDK wrapper with
+# the `native` backend) is not on GitHub, whose antneuro-rs is a different API.
+brainbit    = { git = "https://github.com/eugenehp/brainbit-rs",    branch = "main", default-features = false }
+brainmaster = { git = "https://github.com/eugenehp/brainmaster",     branch = "main", default-features = false }
+brainvision = { git = "https://github.com/eugenehp/brainvision-rs",  branch = "main", default-features = false }
+cognionics  = { git = "https://github.com/eugenehp/cognionics",      branch = "main", default-features = false }
+emotiv      = { git = "https://github.com/eugenehp/emotiv-rs",       branch = "main", default-features = false }
+gtec        = { git = "https://github.com/eugenehp/gtec-rs",         branch = "main", default-features = false }
+neurofield  = { git = "https://github.com/eugenehp/neurofield-rs",   branch = "main", default-features = false }
+neurosity   = { git = "https://github.com/eugenehp/neurosity-rs",    branch = "main", default-features = false }
+neurosky    = { git = "https://github.com/eugenehp/neurosky-rs",     branch = "main", default-features = false }
+# Vendored rather than from GitHub: the Ganglion's BLE driver on webbluetooth
+# (same `src/ble/` + `wb-*` layout as the others) is not upstream.  The copy is
+# `git archive` of the ../skill-devices/openbci checkout; refresh it the same way.  The
+# serial, WiFi and Galea boards are upstream's.
+openbci  = { path = "patches/openbci-0.0.2", default-features = false, features = ["ble", "wb-006"] }
 
 # ── Workspace lints ────────────────────────────────────────────────────────────
 #

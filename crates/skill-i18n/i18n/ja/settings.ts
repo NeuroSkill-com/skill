@@ -151,11 +151,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "BrainBitヘッドバンドの電源を入れてください。プラットフォーム用のNeuroSDK2ライブラリ（libneurosdk2）がインストールされていることを確認してください。",
   "settings.supportedDevices.instruction.brainbit2":
-    "スキャナーがBLE経由でBrainBitデバイスを自動検出します。デバイスをタップしてペアリングと接続を行ってください。",
+    "スキャナーはBLE経由でBrainBit、BrainBit 2、BrainBit Pro、BrainBit Flexを検出します。デバイスをタップしてペアリングと接続を行ってください。",
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4（4ch）",
   "settings.supportedDevices.device.brainmasterDiscovery": "Discovery（24ch）",
@@ -185,9 +186,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "環境変数SKILL_NEUROSITY_EMAIL、SKILL_NEUROSITY_PASSWORD、SKILL_NEUROSITY_DEVICE_IDを設定してください。",
+    "設定 → デバイス → デバイスAPI でNeurosityのメールアドレス、パスワード、デバイスIDを入力してください（またはSKILL_NEUROSITY_EMAILとSKILL_NEUROSITY_PASSWORDを設定）。",
   "settings.supportedDevices.instruction.neurosity2":
-    "ターゲット'neurosity:<device-id>'を使用してNeurosity Cloud API経由で接続してください。",
+    "ターゲット'neurosity:<device-id>'で接続してください。ヘッドセットがオンラインの間、生EEGがNeurosity Cloudからリアルタイムで配信されます。",
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",
   "settings.supportedDevices.instruction.brainvision1":

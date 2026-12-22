@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use threers::ui::components::ButtonKind;
 use threers::ui::environment::Token;
 use threers::ui::view::{
-    HorizontalAlignment, VerticalAlignment, adaptive_grid, button, hstack, icon, image, inset_group, progress_view,
-    spacer, text, toggle_with, vstack,
+    HorizontalAlignment, VerticalAlignment, adaptive_grid, button, hstack, icon, inset_group, progress_view, spacer,
+    text, toggle_with, vstack,
 };
 use threers::ui::{Role, Semantics};
 
@@ -348,16 +348,8 @@ pub fn new(m: &Model) -> El {
 
 /// Its photo, or an icon of how it is reached.
 fn portrait(r: &Row, size: f32) -> El {
-    if let Some((file, picture)) = r.photo.and_then(|f| crate::photos::image(f).map(|i| (f, i))) {
-        return image(
-            file,
-            picture,
-            &format!("width: {size}px; height: {size}px; object-fit: contain"),
-        )
-        .padding(4.0)
-        .corner_radius(10.0)
-        .fixed_color("background", "#ffffff")
-        .css("flex-shrink: 0");
+    if let Some(tile) = r.photo.and_then(|f| widgets::photo_tile(f, size)) {
+        return tile;
     }
     let markup = if r.bluetooth {
         r#"<path d="m7 7 10 10-5 5V2l5 5L7 17"/>"#

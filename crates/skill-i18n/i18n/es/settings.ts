@@ -173,11 +173,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "Enciende tu diadema BrainBit. Asegúrate de que la biblioteca NeuroSDK2 esté instalada para tu plataforma.",
   "settings.supportedDevices.instruction.brainbit2":
-    "El escáner detecta automáticamente dispositivos BrainBit por BLE. Toca el dispositivo para emparejarlo.",
+    "El escáner encuentra BrainBit, BrainBit 2, BrainBit Pro y BrainBit Flex por BLE. Toca el dispositivo para emparejarlo y conectarlo.",
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4 (4 canales)",
   "settings.supportedDevices.device.brainmasterDiscovery": "Discovery (24 canales)",
@@ -207,9 +208,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "Define SKILL_NEUROSITY_EMAIL, SKILL_NEUROSITY_PASSWORD y SKILL_NEUROSITY_DEVICE_ID.",
+    "Introduce el correo, la contraseña y el ID de dispositivo de Neurosity en Ajustes → Dispositivos → API de dispositivos (o define SKILL_NEUROSITY_EMAIL y SKILL_NEUROSITY_PASSWORD).",
   "settings.supportedDevices.instruction.neurosity2":
-    "Usa el objetivo 'neurosity:<device-id>' para conectar por la API en la nube de Neurosity.",
+    "Conecta con el objetivo 'neurosity:<device-id>'. El EEG sin procesar llega en directo desde la nube de Neurosity mientras el casco está en línea.",
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",
   "settings.supportedDevices.instruction.brainvision1":

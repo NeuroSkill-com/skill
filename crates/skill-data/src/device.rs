@@ -709,8 +709,8 @@ pub struct SupportedCompany {
 /// This is the **single source of truth** — the Svelte frontend fetches
 /// this via the `get_supported_companies` daemon route.
 pub fn supported_companies() -> Vec<SupportedCompany> {
-    // Sorted alphabetically by company name.
-    vec![
+    // Returned sorted by `id` (see the end), whatever order they are written in.
+    let mut companies = vec![
         // ── A ─────────────────────────────────────────────────────────────
         SupportedCompany {
             id: "antneuro".into(),
@@ -800,6 +800,11 @@ pub fn supported_companies() -> Vec<SupportedCompany> {
                 },
                 SupportedDevice {
                     name_key: "settings.supportedDevices.device.brainbit2".into(),
+                    ios_only: false,
+                    image: "/devices/brainbit-pro.png".into(),
+                },
+                SupportedDevice {
+                    name_key: "settings.supportedDevices.device.brainbitPro".into(),
                     ios_only: false,
                     image: "/devices/brainbit-pro.png".into(),
                 },
@@ -1168,7 +1173,9 @@ pub fn supported_companies() -> Vec<SupportedCompany> {
                 "settings.supportedDevices.instruction.whoop3".into(),
             ],
         },
-    ]
+    ];
+    companies.sort_by(|a, b| a.id.cmp(&b.id));
+    companies
 }
 
 #[cfg(test)]

@@ -414,4 +414,25 @@ allow-git = [
     "https://github.com/Th0rgal/open_oura",
     # threers — the native app's renderer and UI (skill-app); tracks GitHub main.
     "https://github.com/eugenehp/threers.git",
+    # The BLE device crates (skill-devices), each on webbluetooth through a
+    # `wb-*` feature; they track GitHub main, pinned in Cargo.lock.
+    "https://github.com/eugenehp/muse-rs",
+    "https://github.com/eugenehp/awear-rs",
+    "https://github.com/eugenehp/emotibit-rs",
+    "https://github.com/eugenehp/idun-rs",
+    "https://github.com/eugenehp/mendi",
+    "https://github.com/eugenehp/mw75",
+    "https://github.com/eugenehp/whoop-rs",
+    "https://github.com/eugenehp/vital-rs",
+    # The other device crates (skill-daemon / skill-devices); they track
+    # GitHub main, pinned in Cargo.lock.
+    "https://github.com/eugenehp/brainbit-rs",
+    "https://github.com/eugenehp/brainmaster",
+    "https://github.com/eugenehp/brainvision-rs",
+    "https://github.com/eugenehp/cognionics",
+    "https://github.com/eugenehp/emotiv-rs",
+    "https://github.com/eugenehp/gtec-rs",
+    "https://github.com/eugenehp/neurofield-rs",
+    "https://github.com/eugenehp/neurosity-rs",
+    "https://github.com/eugenehp/neurosky-rs",
 ]
