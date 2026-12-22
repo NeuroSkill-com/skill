@@ -579,10 +579,10 @@ pub(super) async fn connect_neurosity(_state: &AppState, target: &str) -> anyhow
         anyhow::bail!("Neurosity password missing (Device API settings or SKILL_NEUROSITY_PASSWORD)");
     }
 
-    let (sample_tx, sample_rx) = tokio::sync::mpsc::channel::<Vec<f64>>(512);
-    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+    // One entry per sample: the channel values and the sample's timestamp.
+    let (sample_tx, sample_rx) = tokio::sync::mpsc::channel::<(Vec<f64>, f64)>(4096);
 
-    let (device_name, eeg_channels, sample_rate, channel_names, read_thread) =
+    let (device_name, eeg_channels, sample_rate, channel_names, subscription) =
         tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
             let mut client = NeurosityClient::new(&device_id);
             client
@@ -607,7 +607,9 @@ pub(super) async fn connect_neurosity(_state: &AppState, target: &str) -> anyhow
             } else {
                 default_names.len()
             };
-            let channel_names = if default_names.len() == eeg_channels {
+            let channel_names = if info.channel_names.len() == eeg_channels {
+                info.channel_names.clone()
+            } else if default_names.len() == eeg_channels {
                 default_names
             } else {
                 (1..=eeg_channels).map(|i| format!("Ch{i}")).collect()
@@ -623,28 +625,37 @@ pub(super) async fn connect_neurosity(_state: &AppState, target: &str) -> anyhow
                 format!("Neurosity {}", info.device_nickname)
             };
 
+            // Every raw epoch (`data[channel][sample]`) from the cloud's event
+            // stream; each sample is stamped from the epoch's start time. The
+            // client refreshes its token and reconnects the stream itself.
             let tx = sample_tx;
-            let read_thread = std::thread::Builder::new()
-                .name("neurosity-read".to_string())
-                .spawn(move || loop {
-                    if stop_rx.try_recv().is_ok() {
-                        break;
-                    }
-                    match client.brainwaves_raw() {
-                        Ok(raw) => {
-                            let channels: Vec<f64> =
-                                raw.data.iter().map(|c| c.last().copied().unwrap_or(0.0)).collect();
-                            if !channels.is_empty() && tx.blocking_send(channels).is_err() {
-                                break;
-                            }
+            let subscription = client
+                .stream_brainwaves_raw(move |epoch| {
+                    let rate = if epoch.info.sampling_rate > 0 {
+                        f64::from(epoch.info.sampling_rate)
+                    } else {
+                        sample_rate
+                    };
+                    let n = epoch.data.iter().map(Vec::len).max().unwrap_or(0);
+                    let t0 = if epoch.info.start_time > 0 {
+                        epoch.info.start_time as f64 / 1000.0
+                    } else {
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs_f64())
+                            .unwrap_or(0.0)
+                            - n as f64 / rate
+                    };
+                    for i in 0..n {
+                        let channels: Vec<f64> = epoch.data.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).collect();
+                        if tx.blocking_send((channels, t0 + i as f64 / rate)).is_err() {
+                            return;
                         }
-                        Err(_) => std::thread::sleep(Duration::from_millis(250)),
                     }
-                    std::thread::sleep(Duration::from_millis(25));
                 })
-                .context("spawn reader")?;
+                .context("Neurosity raw EEG stream")?;
 
-            Ok((display_name, eeg_channels, sample_rate, channel_names, read_thread))
+            Ok((display_name, eeg_channels, sample_rate, channel_names, subscription))
         })
         .await
         .context("spawn")??;
@@ -666,8 +677,7 @@ pub(super) async fn connect_neurosity(_state: &AppState, target: &str) -> anyhow
         name: device_name,
         desc,
         rx: sample_rx,
-        stop_tx: Some(stop_tx),
-        read_thread: Some(read_thread),
+        subscription: Some(subscription),
         connected_sent: false,
     }))
 }
@@ -675,9 +685,9 @@ pub(super) async fn connect_neurosity(_state: &AppState, target: &str) -> anyhow
 struct NeurosityAdapter {
     name: String,
     desc: skill_devices::session::DeviceDescriptor,
-    rx: tokio::sync::mpsc::Receiver<Vec<f64>>,
-    stop_tx: Option<std::sync::mpsc::Sender<()>>,
-    read_thread: Option<std::thread::JoinHandle<()>>,
+    rx: tokio::sync::mpsc::Receiver<(Vec<f64>, f64)>,
+    /// The cloud stream; stopping it returns at once.
+    subscription: Option<neurosity::stream::Subscription>,
     connected_sent: bool,
 }
 
@@ -697,29 +707,14 @@ impl skill_devices::session::DeviceAdapter for NeurosityAdapter {
             }));
         }
 
-        let channels = self.rx.recv().await?;
-        Some(DeviceEvent::Eeg(EegFrame {
-            channels,
-            timestamp_s: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs_f64())
-                .unwrap_or(0.0),
-        }))
+        let (channels, timestamp_s) = self.rx.recv().await?;
+        Some(DeviceEvent::Eeg(EegFrame { channels, timestamp_s }))
     }
 
     async fn disconnect(&mut self) {
         self.rx.close();
-        if let Some(tx) = self.stop_tx.take() {
-            let _ = tx.send(());
-        }
-        if let Some(handle) = self.read_thread.take() {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                tokio::task::spawn_blocking(move || {
-                    let _ = handle.join();
-                }),
-            )
-            .await;
+        if let Some(sub) = self.subscription.take() {
+            sub.stop();
         }
     }
 }
@@ -1078,7 +1073,7 @@ mod tests {
 
     #[tokio::test]
     async fn neurosity_adapter_emits_connected_first() {
-        let (_tx, rx) = tokio::sync::mpsc::channel::<Vec<f64>>(16);
+        let (_tx, rx) = tokio::sync::mpsc::channel::<(Vec<f64>, f64)>(16);
         let desc = skill_devices::session::DeviceDescriptor {
             kind: "neurosity",
             eeg_channels: 8,
@@ -1094,8 +1089,7 @@ mod tests {
             name: "TestNeurosity".into(),
             desc,
             rx,
-            stop_tx: None,
-            read_thread: None,
+            subscription: None,
             connected_sent: false,
         };
         let ev = adapter.next_event().await;

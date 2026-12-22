@@ -16,7 +16,7 @@ use crate::error::{OpenBciError, Result};
 /// Find the local network IP that can route to `remote_ip`.
 ///
 /// We connect a UDP socket (no actual packet sent) and read back the
-/// chosen local interface address — same trick as BrainFlow's C++ code.
+/// chosen local interface address.
 pub fn local_ip_for(remote_ip: &str) -> Result<String> {
     let sock = UdpSocket::bind("0.0.0.0:0")?;
     sock.connect(format!("{}:80", remote_ip))?;

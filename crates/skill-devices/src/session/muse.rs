@@ -162,6 +162,24 @@ impl MuseAdapter {
                 }));
             }
 
+            // Athena optics (muse-rs 0.3 split them out of `Ppg`).  Each lane
+            // becomes a PPG channel numbered by lane, which is what 0.2 sent as
+            // `ppg_channel`: lanes 0–2 are ambient / infrared / red, and the
+            // pipeline ignores the rest, as it did before.
+            MuseEvent::Optics(r) => {
+                let ts = if r.timestamp > 0.0 {
+                    r.timestamp / 1000.0
+                } else {
+                    now_secs()
+                };
+                let samples: Vec<f64> = r.samples.iter().map(|&v| f64::from(v)).collect();
+                self.pending.push_back(DeviceEvent::Ppg(PpgFrame {
+                    channel: r.lane,
+                    samples,
+                    timestamp_s: ts,
+                }));
+            }
+
             MuseEvent::Accelerometer(imu) => {
                 let last = imu.samples[2];
                 self.last_accel = [last.x, last.y, last.z];
@@ -200,8 +218,8 @@ impl MuseAdapter {
                 self.pending.push_back(DeviceEvent::Meta(val));
             }
 
-            // muse-rs 0.2.3 lets the enum grow: an event this adapter does not
-            // know yet carries nothing the session records.
+            // The enum is non-exhaustive: an event this adapter does not know
+            // yet carries nothing the session records.
             _ => {}
         }
     }

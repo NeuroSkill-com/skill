@@ -548,11 +548,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "Schalten Sie das BrainBit-Stirnband ein. Stellen Sie sicher, dass die NeuroSDK2-Bibliothek für Ihre Plattform installiert ist.",
   "settings.supportedDevices.instruction.brainbit2":
-    "Der Scanner erkennt BrainBit-Geräte automatisch über BLE. Tippen Sie auf das Gerät zum Koppeln.",
+    "Der Scanner findet BrainBit, BrainBit 2, BrainBit Pro und BrainBit Flex über BLE. Tippen Sie auf das Gerät zum Koppeln und Verbinden.",
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4 (4-Kanal)",
   "settings.supportedDevices.device.brainmasterDiscovery": "Discovery (24-Kanal)",
@@ -582,9 +583,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "Setzen Sie SKILL_NEUROSITY_EMAIL, SKILL_NEUROSITY_PASSWORD und SKILL_NEUROSITY_DEVICE_ID.",
+    "Geben Sie E-Mail, Passwort und Geräte-ID Ihres Neurosity-Kontos unter Einstellungen → Geräte → Geräte-API ein (oder setzen Sie SKILL_NEUROSITY_EMAIL und SKILL_NEUROSITY_PASSWORD).",
   "settings.supportedDevices.instruction.neurosity2":
-    "Verwenden Sie das Ziel 'neurosity:<device-id>' für die Verbindung über die Neurosity-Cloud-API.",
+    "Verbinden Sie mit dem Ziel 'neurosity:<device-id>'. Das Roh-EEG wird live aus der Neurosity-Cloud gestreamt, solange das Headset online ist.",
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",
   "settings.supportedDevices.instruction.brainvision1":

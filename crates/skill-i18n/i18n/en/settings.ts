@@ -160,11 +160,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "Power on your BrainBit headband. Ensure NeuroSDK2 library (libneurosdk2) is installed for your platform.",
   "settings.supportedDevices.instruction.brainbit2":
-    "The scanner auto-detects BrainBit devices over BLE. Tap the device to pair and connect.",
+    "The scanner finds BrainBit, BrainBit 2, BrainBit Pro and BrainBit Flex over BLE. Tap the device to pair and connect.",
   // ── BrainMaster ──
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4 (4-ch)",
@@ -199,9 +200,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "Set environment variables SKILL_NEUROSITY_EMAIL, SKILL_NEUROSITY_PASSWORD, and SKILL_NEUROSITY_DEVICE_ID.",
+    "Enter your Neurosity email, password and device ID under Settings → Devices → Device API (or set SKILL_NEUROSITY_EMAIL and SKILL_NEUROSITY_PASSWORD).",
   "settings.supportedDevices.instruction.neurosity2":
-    "Use target 'neurosity:<device-id>' to connect via Neurosity Cloud API.",
+    "Connect with the target 'neurosity:<device-id>'. Raw EEG streams live from the Neurosity Cloud while the headset is online.",
   // ── BrainVision ──
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",

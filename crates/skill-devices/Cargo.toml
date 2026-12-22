@@ -19,35 +19,25 @@ async-trait = "0.1"
 tokio       = { version = "1", features = ["sync", "rt"] }
 bitflags    = { version = "2", features = ["serde"] }
 
-# Muse EEG – library only, no TUI feature.
-# 0.2 swapped the BLE backend from btleplug to webbluetooth; the
-# MuseClient / MuseDevice / MuseHandle / MuseEvent API is unchanged.
-muse-rs = { version = "0.2.5", default-features = false }
+# The BLE device crates come from their GitHub repos, declared once in the
+# workspace root's `[workspace.dependencies]` with the `webbluetooth` version
+# (`wb-006`) they are built against.  Each is library-only here: no TUI.
 
-# OpenBCI board drivers (Ganglion BLE, Cyton serial, …).
-#
-# Resolved through `[patch.crates-io] openbci = { path = "patches/openbci-0.0.2" }`
-# in the workspace root: a fork of upstream 0.0.1, versioned 0.0.2, whose
-# Ganglion driver talks to `webbluetooth` instead of btleplug, so it joins the
-# one `Bluetooth::shared()` session the way awear / idun / mendi / muse-rs /
-# mw75 / poop / vital do.  The serial, WiFi and Galea boards are verbatim
-# upstream.
-#
-# "0.0.2" is NOT on crates.io and is not meant to be — the vendored copy is
-# permanent as of 2026-10-15.  The number is deliberately one the registry
-# cannot satisfy, so that dropping the patch entry fails the build instead of
-# silently resolving the published 0.0.1, which would pull real btleplug and
-# open a second CBCentralManager (the shim that used to catch that is retired).
-# It must stay in step with the version in `patches/openbci-0.0.2/Cargo.toml`:
-# bump one without the other and the patch stops being used.
-openbci = { version = "0.0.2", features = ["ble"] }
+# Muse EEG.  0.3 moved Athena optics from `MuseEvent::Ppg` to
+# `MuseEvent::Optics` (see `session::muse`).
+muse-rs = { workspace = true }
+
+# OpenBCI board drivers (Ganglion BLE, Cyton serial, …).  The Ganglion driver
+# talks to `webbluetooth` rather than btleplug, so it joins the one
+# `Bluetooth::shared()` session the way the other BLE crates do.
+openbci = { workspace = true }
 
 # Neurable MW75 Neuro EEG headphones (BLE activation + RFCOMM data streaming).
 #
 # 0.0.8 dropped btleplug and talks to `webbluetooth` directly, so this is no
 # longer one of the crates the btleplug shim stands in for — it reaches
 # `Bluetooth::shared()` natively.
-mw75 = { version = "0.0.9", default-features = false }
+mw75 = { workspace = true }
 
 # Emotiv EPOC / Insight / Flex (Cortex WebSocket API)
 #
@@ -60,7 +50,7 @@ mw75 = { version = "0.0.9", default-features = false }
 # Emotiv headsets a direct BLE path (no Cortex service) and make this the
 # eleventh member of the `webbluetooth` lockstep set documented in the
 # workspace root; it asks for 0.0.4, the version everything else is on.
-emotiv = { version = "0.0.14", default-features = false }
+emotiv = { workspace = true }
 
 # IDUN Guardian in-ear EEG earbud (BLE).
 #
@@ -68,7 +58,7 @@ emotiv = { version = "0.0.14", default-features = false }
 # `Bluetooth::shared()` natively.  Purely additive: the three new items are the
 # service/characteristic UUIDs its grant needs (`GUARDIAN_SERVICE`,
 # `BATTERY_SERVICE`, `DEVICE_ID_CHARACTERISTIC`) and the prelude is unchanged.
-idun = { version = "0.0.5", default-features = false }
+idun = { workspace = true }
 
 # Mendi fNIRS headband (BLE).
 #
@@ -77,10 +67,10 @@ idun = { version = "0.0.5", default-features = false }
 # shim stands in for — it reaches `Bluetooth::shared()` natively.  Its
 # `webbluetooth-wasm` dep is `cfg(target_arch = "wasm32")`-gated and never
 # enters a native build.
-mendi = { version = "0.0.4", default-features = false }
+mendi = { workspace = true }
 
 # Cognionics / CGX EEG headsets (USB/FTDI serial)
-cognionics = { version = "0.0.1", default-features = false }
+cognionics = { workspace = true }
 
 # ANT Neuro eego amplifiers (USB, native pure-Rust backend)
 antneuro = { version = "0.0.1", default-features = false, features = ["native"] }
@@ -103,14 +93,11 @@ rusb = { version = "0.9", features = ["vendored"] }
 # firmware version) — but nothing was REMOVED: 45 public items became 84, and
 # the prelude only gained `BoardType`, `FirmwareVersion`, `ReadyInfo`.  That is
 # why this was a one-line change here.
-awear = { version = "0.3.1", default-features = false }
+awear = { workspace = true }
 
 # Vital Neuro EEG headphones (BLE: 3 ch @ 250 Hz, accelerometer, battery).
 #
-# Same `webbluetooth 0.0.4` requirement as muse-rs and skill-daemon, which is
-# what keeps `Bluetooth::shared()` a single session — see the lockstep note in
-# the workspace Cargo.toml.
-vital = { version = "0.0.3" }
+vital = { workspace = true }
 
 # Oura Ring 3/4/5 (BLE, reverse-engineered protocol via open_oura).
 #
@@ -129,20 +116,17 @@ oura-protocol = { git = "https://github.com/Th0rgal/open_oura", rev = "e57c43ce5
 # `default-features = false` drops its `tui` default, which would otherwise pull
 # ratatui + crossterm into the daemon for a terminal UI nothing here renders.
 #
-# Already on `webbluetooth 0.0.4` + `uuid`, the same requirement as muse-rs /
-# vital / skill-daemon, so it unifies onto the one `Bluetooth::shared()` session
-# rather than opening a second CBCentralManager.  Its `webbluetooth-wasm` dep is
-# `cfg(target_arch = "wasm32")`-gated and never enters a native build.
-poop = { version = "0.0.3", default-features = false }
+poop = { workspace = true }
 
 # EmotiBit (EDA / PPG / IMU / temperature wristband board).  Only the `ble`
 # feature: the defaults add a ratatui TUI, an espflash flasher, LSL/OSC outputs
 # and a WebSocket bridge, none of which this app renders.  It also speaks WiFi
-# (stock firmware) with no extra feature.  `ble` is the same `webbluetooth 0.0.4`
-# + `uuid` as the crates above, so it joins the one `Bluetooth::shared()` session.
-emotibit = { version = "0.1.2", default-features = false, features = ["ble"] }
+# (stock firmware) with no extra feature.  The workspace entry adds `wb-006`, so
+# it joins the one `Bluetooth::shared()` session.
+emotibit = { workspace = true }
 
-# Same `webbluetooth 0.0.4` lockstep requirement as muse-rs / vital / skill-daemon.
+# The same webbluetooth version the device crates' `wb-006` selects, for the
+# Oura ring transport.
 webbluetooth = { version = "0.0.6", features = ["uuid"] }
 
 # Needed by the Oura ring adapter: `futures` for webbluetooth's notification and

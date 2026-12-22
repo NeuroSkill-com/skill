@@ -140,11 +140,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "BrainBit 헤드밴드의 전원을 켜세요. 플랫폼에 맞는 NeuroSDK2 라이브러리(libneurosdk2)가 설치되어 있는지 확인하세요.",
   "settings.supportedDevices.instruction.brainbit2":
-    "스캐너가 BLE를 통해 BrainBit 기기를 자동 감지합니다. 기기를 탭하여 페어링하고 연결하세요.",
+    "스캐너가 BLE를 통해 BrainBit, BrainBit 2, BrainBit Pro, BrainBit Flex를 찾습니다. 기기를 탭하여 페어링하고 연결하세요.",
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4 (4채널)",
   "settings.supportedDevices.device.brainmasterDiscovery": "Discovery (24채널)",
@@ -174,9 +175,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "환경 변수 SKILL_NEUROSITY_EMAIL, SKILL_NEUROSITY_PASSWORD, SKILL_NEUROSITY_DEVICE_ID를 설정하세요.",
+    "설정 → 기기 → 기기 API에서 Neurosity 이메일, 비밀번호, 기기 ID를 입력하세요(또는 SKILL_NEUROSITY_EMAIL과 SKILL_NEUROSITY_PASSWORD를 설정).",
   "settings.supportedDevices.instruction.neurosity2":
-    "타겟 'neurosity:<기기-id>'를 사용하여 Neurosity Cloud API를 통해 연결하세요.",
+    "대상 'neurosity:<device-id>'로 연결하세요. 헤드셋이 온라인인 동안 원시 EEG가 Neurosity 클라우드에서 실시간으로 스트리밍됩니다.",
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",
   "settings.supportedDevices.instruction.brainvision1":

@@ -1,6 +1,7 @@
 //! Ganglion board — 4-channel EEG via native Bluetooth LE.
 //!
-//! Uses the [`webbluetooth`] crate to communicate directly with the Ganglion's
+//! Uses the `webbluetooth` crate, through `crate::ble` (the one module that
+//! names a `webbluetooth` version), to communicate directly with the Ganglion's
 //! BLE radio.  No USB dongle or proprietary BGLIB library required.
 //!
 //! ## BLE characteristics
@@ -37,12 +38,7 @@ mod impl_ {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use webbluetooth::chooser::Candidate;
-    use webbluetooth::stream::StreamExt;
-    use webbluetooth::uuid::BluetoothUuid;
-    use webbluetooth::{
-        Bluetooth, BluetoothDevice, Grant, LeScanOptions, RemoteGattCharacteristic,
-    };
+    use crate::ble::{self, Char, Sighting};
 
     use crate::board::Board;
     use crate::electrode::ElectrodeLayout;
@@ -89,13 +85,10 @@ mod impl_ {
     ///
     /// Comparison is on the parsed 128-bit value rather than on strings: a
     /// 16-bit UUID has two spellings (`0xfe84` and `0000fe84-0000-1000-8000-…`)
-    /// and `BluetoothUuid` normalises both to the same bytes.
-    fn find_char(
-        chars: &[RemoteGattCharacteristic],
-        uuid_str: &str,
-    ) -> Option<RemoteGattCharacteristic> {
-        let want = BluetoothUuid::parse(uuid_str).ok()?;
-        chars.iter().find(|c| *c.uuid() == want).cloned()
+    /// and [`ble::parse_uuid`] normalises both to the same bytes.
+    fn find_char(chars: &[Char], uuid_str: &str) -> Option<Char> {
+        let want = ble::parse_uuid(uuid_str).ok()?;
+        chars.iter().find(|c| c.uuid() == want).cloned()
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -106,7 +99,7 @@ mod impl_ {
         /// If set, only connect to this exact device identifier.
         ///
         /// Formerly the hardware address.  Web Bluetooth reports a per-host
-        /// identifier instead — [`webbluetooth::BluetoothDevice::id`] — because
+        /// identifier instead — the platform's device id — because
         /// Apple never exposes a peripheral's address to an application.  On
         /// Linux and Windows that identifier *is* the address, so a MAC string
         /// still matches there; on macOS it is a stable per-machine UUID, and a
@@ -141,8 +134,8 @@ mod impl_ {
         /// a correct connection from finding its characteristics.  The default
         /// is the Simblee service plus Device Information, which is what the
         /// write/notify characteristics and the firmware probe need.  Anything
-        /// [`webbluetooth::uuid::IntoUuid`] accepts is valid: a 128-bit string,
-        /// a 16-bit `"fe84"`, or an assigned-numbers name.
+        /// the Web Bluetooth UUID parser accepts is valid: a 128-bit string, a
+        /// 16-bit `"fe84"`, or an assigned-numbers name.
         pub services:     Vec<String>,
     }
 
@@ -184,8 +177,8 @@ mod impl_ {
         config:           GanglionConfig,
         electrode_layout: ElectrodeLayout,
         runtime:          tokio::runtime::Runtime,
-        device:           Option<BluetoothDevice>,
-        write_char:       Option<RemoteGattCharacteristic>,
+        device:           Option<ble::Device>,
+        write_char:       Option<Char>,
         /// The notify characteristic, resolved by [`Board::prepare`].
         ///
         /// btleplug separated `subscribe()` from `notifications()`, so the old
@@ -198,8 +191,13 @@ mod impl_ {
         /// consumed stream cannot be restarted, and holding one subscription
         /// for the board's lifetime would make the second `start_stream` fail
         /// with `BoardNotPrepared`.
-        notify_char:      Option<RemoteGattCharacteristic>,
+        notify_char:      Option<Char>,
         firmware:         u8,
+        /// The start and stop commands: `b` / `s`, or `z` / `Z` in
+        /// impedance mode.
+        start_command:    &'static str,
+        stop_command:     &'static str,
+        sampling_rate:    u32,
         streaming:        bool,
         keep_alive:       Arc<AtomicBool>,
     }
@@ -228,6 +226,9 @@ mod impl_ {
                 write_char:  None,
                 notify_char: None,
                 firmware:    3,
+                start_command: "b",
+                stop_command:  "s",
+                sampling_rate: 200,
                 streaming:   false,
                 keep_alive:  Arc::new(AtomicBool::new(false)),
             }
@@ -242,13 +243,13 @@ mod impl_ {
         /// Does this sighting match `filter`?
         ///
         /// Unchanged from the btleplug version apart from where the fields come
-        /// from: a scan reports a [`Candidate`], whose `id` replaces the
-        /// hardware address and whose `label()` is the advertised local name.
-        fn candidate_matches(candidate: &Candidate, filter: &GanglionFilter) -> bool {
+        /// from: a scan reports a [`Sighting`], whose `id` replaces the
+        /// hardware address and whose `name` is the advertised local name.
+        fn sighting_matches(sighting: &Sighting, filter: &GanglionFilter) -> bool {
             if let Some(ref wanted_id) = filter.mac_address {
-                return candidate.id.eq_ignore_ascii_case(wanted_id);
+                return sighting.id.eq_ignore_ascii_case(wanted_id);
             }
-            let Some(ref name) = candidate.name else {
+            let Some(ref name) = sighting.name else {
                 return false;
             };
             let lc = name.to_lowercase();
@@ -269,53 +270,35 @@ mod impl_ {
         /// connection will need; `grant` is built from
         /// [`GanglionConfig::services`].
         async fn scan_for_ganglion(
-            bluetooth: &Bluetooth,
-            filter:    &GanglionFilter,
-            grant:     Grant,
-            timeout:   Duration,
-        ) -> Option<BluetoothDevice> {
+            filter:   &GanglionFilter,
+            services: &[uuid::Uuid],
+            timeout:  Duration,
+        ) -> Option<ble::Device> {
             // No filter on the scan itself: `GanglionFilter` matches a name
-            // *substring* and an id, neither of which `DeviceFilter` expresses
+            // *substring* and an id, neither of which a scan filter expresses
             // (it offers an exact name or a prefix), so the match stays here
             // where the old code did it.
             //
-            // `keep_repeated_devices` is load-bearing, not tuning.  Without it
-            // each device is reported exactly once, and a peripheral whose
-            // first advertisement carries no local name — the name arrives in
-            // the scan response — would be judged on that one sighting and
-            // never offered again.  The name is what the default filter
-            // matches on, so dropping repeats means never finding a Ganglion
-            // that advertises its name late.
-            let mut scan = bluetooth
-                .request_le_scan(
-                    LeScanOptions::accept_all_advertisements().keep_repeated_devices(true),
-                )
-                .await
-                .ok()?;
-
-            let found = tokio::time::timeout(timeout, async {
-                while let Some(candidate) = scan.next().await {
-                    if Self::candidate_matches(&candidate, filter) {
-                        log::info!(
-                            "Found Ganglion: {} (id={})",
-                            candidate.label(),
-                            candidate.id
-                        );
-                        return Some(candidate);
-                    }
-                }
-                None
+            // Repeated advertisements are kept and merged, and that is
+            // load-bearing, not tuning: a peripheral whose first advertisement
+            // carries no local name — the name arrives in the scan response —
+            // would otherwise be judged on that one sighting and never offered
+            // again.  The name is what the default filter matches on.
+            let found = ble::first_sighting(&[], timeout, |sighting, _| {
+                Self::sighting_matches(sighting, filter)
             })
             .await
-            .unwrap_or(None);
+            .ok()??;
+            log::info!(
+                "Found Ganglion: {} (id={})",
+                found.name.as_deref().unwrap_or(&found.id),
+                found.id
+            );
 
-            scan.stop(); // stop the radio before connecting to anything
-
-            let candidate = found?;
-            match bluetooth.adopt_candidate(&candidate, grant).await {
+            match ble::adopt(&found.id, services).await {
                 Ok(device) => Some(device),
                 Err(e) => {
-                    log::error!("could not adopt {}: {e}", candidate.id);
+                    log::error!("could not adopt {}: {e}", found.id);
                     None
                 }
             }
@@ -328,7 +311,7 @@ mod impl_ {
             let data = data.to_vec();
             let ch_clone = ch.clone();
             self.runtime.block_on(async move {
-                ch_clone.write_value_without_response(&data).await
+                ch_clone.write_without_response(&data).await
             })?;
             Ok(())
         }
@@ -348,7 +331,7 @@ mod impl_ {
             // had been switched off and on again would otherwise leave this
             // board permanently unusable.
             if let Some(ref device) = self.device {
-                if device.gatt().connected() {
+                if device.connected() {
                     return Ok(());
                 }
                 log::info!("Ganglion link is down — discarding stale handles and rescanning");
@@ -364,17 +347,18 @@ mod impl_ {
             let services = self.config.services.clone();
 
             let device = self.runtime.block_on(async move {
-                let bluetooth = Bluetooth::shared();
-
                 // Waits for the adapter's first state report — what a btleplug
                 // caller did by polling `adapter_state()` for `PoweredOn`.
-                bluetooth.availability().await.map_err(|e| {
-                    OpenBciError::BoardNotReady(format!("Bluetooth is not usable: {e}"))
+                ble::ready().await.map_err(|e| {
+                    OpenBciError::BoardNotReady(format!("{e:#}"))
                 })?;
 
-                let grant = Grant::new().services(&services)?;
+                let services = services
+                    .iter()
+                    .map(|s| ble::parse_uuid(s))
+                    .collect::<anyhow::Result<Vec<_>>>()?;
                 let device =
-                    Self::scan_for_ganglion(&bluetooth, &filter, grant, timeout)
+                    Self::scan_for_ganglion(&filter, &services, timeout)
                         .await
                         .ok_or_else(|| {
                             OpenBciError::BoardNotReady("Ganglion not found".into())
@@ -382,7 +366,7 @@ mod impl_ {
                 Ok::<_, OpenBciError>(device)
             })?;
 
-            let gatt = device.gatt();
+            let gatt = device.link();
 
             // Connect with retries.  `connect()` has no deadline of its own —
             // it waits for the peripheral to come into range for as long as
@@ -390,7 +374,7 @@ mod impl_ {
             let mut ok = false;
             for attempt in 1..=3 {
                 let connected = self.runtime.block_on(async {
-                    tokio::time::timeout(Duration::from_secs(10), gatt.connect()).await
+                    tokio::time::timeout(Duration::from_secs(10), device.connect()).await
                 });
                 match connected {
                     Ok(Ok(())) => { ok = true; break; }
@@ -406,7 +390,7 @@ mod impl_ {
             // One flat set across every granted service, which is the shape
             // btleplug's `characteristics()` had.  Service discovery is
             // implicit in the call.
-            let chars = self.runtime.block_on(gatt.get_characteristics())?;
+            let chars = self.runtime.block_on(gatt.characteristics())?;
 
             let write_char = find_char(&chars, WRITE_CHAR_UUID)
                 .ok_or_else(|| OpenBciError::BoardNotReady("Write char not found".into()))?;
@@ -420,7 +404,7 @@ mod impl_ {
                 GanglionFirmware::Auto => {
                     if let Some(sw_char) = find_char(&chars, SW_REVISION_UUID) {
                         let data = self.runtime
-                            .block_on(sw_char.read_value())
+                            .block_on(sw_char.read())
                             .unwrap_or_default();
                         if data.first().copied() == Some(b'3') { 3 } else { 2 }
                     } else {
@@ -446,9 +430,9 @@ mod impl_ {
             let notify_char = self.notify_char.clone()
                 .ok_or(OpenBciError::BoardNotPrepared)?;
             let mut notifications =
-                self.runtime.block_on(notify_char.start_notifications())?;
+                self.runtime.block_on(notify_char.notifications())?;
 
-            self.write_ble(b"b")?;
+            self.write_ble(self.start_command.as_bytes())?;
 
             let firmware = self.firmware;
 
@@ -469,7 +453,7 @@ mod impl_ {
                         Duration::from_millis(50),
                         notifications.next(),
                     ).await {
-                        Ok(Some(value)) => {
+                        Ok(Some((_, value))) => {
                             for s in decode_ganglion(&value, &mut state, firmware) {
                                 if tx.send(s).is_err() { return; }
                             }
@@ -487,7 +471,7 @@ mod impl_ {
         fn stop_stream(&mut self) -> Result<()> {
             if !self.streaming { return Err(OpenBciError::NotStreaming); }
             self.keep_alive.store(false, Ordering::Release);
-            let _ = self.write_ble(b"s");
+            let _ = self.write_ble(self.stop_command.as_bytes());
             self.streaming = false;
             // The subscription is deliberately left enabled, as it was under
             // btleplug, which had no `unsubscribe` call here either: `s` stops
@@ -500,7 +484,7 @@ mod impl_ {
         fn release(&mut self) -> Result<()> {
             if self.streaming { let _ = self.stop_stream(); }
             if let Some(ref device) = self.device {
-                let gatt = device.gatt();
+                let gatt = device.link();
                 // `disconnect_and_wait` rather than `disconnect`, which only
                 // asks: this is the teardown path, and the next `prepare` on a
                 // half-disconnected peripheral fails.
@@ -512,15 +496,47 @@ mod impl_ {
             Ok(())
         }
 
+        /// `get_firmware_version` answers 2 or 3;
+        /// `z` / `Z` switch impedance mode on / off — stopping the stream,
+        /// swapping the start and stop commands (`z` / `Z` or `b` / `s`) and
+        /// starting it again if it was running; anything else goes to the
+        /// board, and a `~N` changes the tracked sampling rate.
         fn send_command(&mut self, cmd: &str) -> Result<String> {
-            self.write_ble(cmd.as_bytes())?;
+            if cmd == "get_firmware_version" {
+                return Ok(self.firmware.to_string());
+            }
+            if self.device.is_none() {
+                return Err(OpenBciError::BoardNotPrepared);
+            }
+            if cmd.is_empty() {
+                return Err(OpenBciError::InvalidConfig("empty command".into()));
+            }
+            if cmd.starts_with(['z', 'Z']) {
+                let was_streaming = self.streaming;
+                let mut res = Ok(());
+                if was_streaming {
+                    log::info!("disabling streaming to turn on or off impedance, stop command is: {}", self.stop_command);
+                    res = self.write_ble(self.stop_command.as_bytes());
+                }
+                (self.start_command, self.stop_command) = if cmd.starts_with('z') { ("z", "Z") } else { ("b", "s") };
+                if was_streaming && res.is_ok() {
+                    log::info!("enabling streaming to turn on or off impedance, start command is: {}", self.start_command);
+                    res = self.write_ble(self.start_command.as_bytes());
+                }
+                res?;
+            } else {
+                self.write_ble(cmd.as_bytes())?;
+            }
+            if let Some(r) = crate::channel_config::track_sampling_rate(true, cmd) {
+                self.sampling_rate = r;
+            }
             Ok(String::new())
         }
 
         fn electrode_layout(&self) -> &ElectrodeLayout        { &self.electrode_layout }
         fn set_electrode_layout(&mut self, l: ElectrodeLayout) { self.electrode_layout = l; }
         fn channel_count(&self) -> usize                       { 4 }
-        fn sampling_rate(&self) -> u32                         { 200 }
+        fn sampling_rate(&self) -> u32                         { self.sampling_rate }
     }
 }
 

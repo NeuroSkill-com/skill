@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::json;
 use threers::ui::components::ButtonKind;
 use threers::ui::environment::Token;
-use threers::ui::view::{El as ViewEl, HorizontalAlignment, VerticalAlignment, button, hstack, image, text, vstack};
+use threers::ui::view::{El as ViewEl, HorizontalAlignment, VerticalAlignment, button, hstack, text, vstack};
 use threers::ui::{Role, Semantics};
 
 use skill_daemon_common::StatusResponse;
@@ -279,17 +279,7 @@ pub fn view(n: &Now) -> El {
         words.push(muted_el(tf("app.now.switchOn", &[("name", name)])));
     }
     let mut top = vec![];
-    top.extend(
-        n.photo
-            .and_then(|f| crate::photos::image(f).map(|i| (f, i)))
-            .map(|(f, i)| {
-                image(f, i, "width: 64px; height: 64px; object-fit: contain")
-                    .padding(6.0)
-                    .corner_radius(14.0)
-                    .fixed_color("background", "#ffffff")
-                    .css("flex-shrink: 0")
-            }),
-    );
+    top.extend(n.photo.and_then(|f| widgets::photo_tile(f, 64.0)));
     top.push(
         vstack(widgets::Space::XXS, words)
             .alignment(HorizontalAlignment::Leading)
@@ -486,15 +476,7 @@ fn first_run() -> El {
         "mendi-headband.png",
         "emotibit.png",
     ];
-    let photos = SHOWN
-        .iter()
-        .filter_map(|f| crate::photos::image(f).map(|i| (*f, i)))
-        .map(|(f, i)| {
-            image(f, i, "width: 52px; height: 52px; object-fit: contain")
-                .padding(6.0)
-                .corner_radius(12.0)
-                .fixed_color("background", "#ffffff")
-        });
+    let photos = SHOWN.iter().filter_map(|f| widgets::photo_tile(f, 52.0));
     let parts = vec![
         text(t("app.now.firstTitle")).css("font-size: 22px; font-weight: 700"),
         text(t("app.now.firstBody")).wraps(),

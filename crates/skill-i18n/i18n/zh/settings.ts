@@ -135,11 +135,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "打开 BrainBit 头带。确保已安装适用于您平台的 NeuroSDK2 库 (libneurosdk2)。",
   "settings.supportedDevices.instruction.brainbit2":
-    "扫描器会通过 BLE 自动检测 BrainBit 设备。点击设备进行配对和连接。",
+    "扫描器通过 BLE 查找 BrainBit、BrainBit 2、BrainBit Pro 和 BrainBit Flex。点击设备进行配对和连接。",
   // ── BrainMaster ──
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4 (4通道)",
@@ -170,9 +171,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "设置环境变量 SKILL_NEUROSITY_EMAIL、SKILL_NEUROSITY_PASSWORD 和 SKILL_NEUROSITY_DEVICE_ID。",
+    "在 设置 → 设备 → 设备 API 中输入 Neurosity 邮箱、密码和设备 ID（或设置 SKILL_NEUROSITY_EMAIL 和 SKILL_NEUROSITY_PASSWORD）。",
   "settings.supportedDevices.instruction.neurosity2":
-    "使用目标 'neurosity:<device-id>' 通过 Neurosity Cloud API 连接。",
+    "使用目标 'neurosity:<device-id>' 连接。头戴设备在线时，原始 EEG 会从 Neurosity 云端实时传输。",
   // ── BrainVision ──
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",

@@ -48,7 +48,8 @@ const EEG_REF: f64 = 4.5 / 8_388_607.0 * 1_000_000.0;
 
 /// Ganglion ADS1299 reference:
 /// = 1.2 V / 8_388_607 / 1.5 / 51 × 1_000_000 µV
-pub const GANGLION_EEG_SCALE: f64 = 1.2 * 1_000_000.0 / (8_388_607.0 * 1.5 * 51.0);
+/// Computed in `f32`, as the reference implementation's `float` constants are.
+pub const GANGLION_EEG_SCALE: f64 = ((1.2f32 * 1_000_000.0f32) / (8_388_607.0f32 * 1.5f32 * 51.0f32)) as f64;
 
 /// Cyton on-board accelerometer: 0.002 / 2^4 g per LSB
 const ACCEL_SCALE: f64 = 0.002 / 16.0;
@@ -270,9 +271,12 @@ pub struct GanglionState {
     ///
     /// Updated one axis at a time from byte 19 of 18-bit EEG packets.
     pub accel: [f64; 3],
+    /// The last impedance per channel `[ch1, ch2, ch3, ch4, ref]`, kept
+    /// between impedance packets.
+    pub resistance: [f64; 5],
 }
 
-const GANGLION_ACCEL_SCALE: f64 = 0.016; // g per LSB (8-bit signed)
+const GANGLION_ACCEL_SCALE: f64 = 0.016f32 as f64; // g per LSB (8-bit signed), computed in `f32`
 
 /// Decode one 20-byte Ganglion BLE notification packet.
 ///
@@ -300,19 +304,19 @@ pub fn decode_ganglion(
         let mut s = Sample::zeroed(4);
         s.sample_num = id;
         s.timestamp = now();
-        // Parse ASCII value up to 'Z' terminator
-        let ascii_val: String = data[1..].iter()
-            .take_while(|&&b| b != b'Z')
-            .map(|&b| b as char)
-            .collect();
-        if let Ok(val) = ascii_val.trim().parse::<f64>() {
-            let mut resist = vec![0.0f64; 5]; // [ch1, ch2, ch3, ch4, ref]
-            let slot = (id % 10) as usize;
-            if slot > 0 && slot <= 5 {
-                resist[slot - 1] = val;
-            }
-            s.resistance = Some(resist);
-        }
+        // The ASCII value in bytes 1.. up to 'Z' (at most 5
+        // bytes), read as `std::stoi` reads it; a value that does not parse
+        // drops the packet.
+        let end = (1..6).find(|&i| data.get(i) == Some(&b'Z')).unwrap_or(6);
+        let text: String = data[1..end.min(data.len())].iter().map(|&b| b as char).collect();
+        let t = text.trim_start();
+        let digits = t.char_indices()
+            .take_while(|(k, c)| c.is_ascii_digit() || (*k == 0 && (*c == '-' || *c == '+')))
+            .count();
+        let Ok(val) = t[..digits].parse::<i32>() else { return vec![] };
+        let slot = (id % 10) as usize;
+        state.resistance[slot - 1] = f64::from(val);
+        s.resistance = Some(state.resistance.to_vec()); // [ch1, ch2, ch3, ch4, ref]
         return vec![s];
     }
 

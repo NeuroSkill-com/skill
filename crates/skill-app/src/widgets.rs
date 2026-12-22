@@ -780,6 +780,28 @@ pub fn loading_el() -> El {
     threers::ui::view::redacted(3, t("common.loading"))
 }
 
+/// The ground of a device photo's tile: the same light grey in every theme.
+/// The photos are cut out on transparency, and the many black headsets need a
+/// light ground to be seen in the dark theme.
+pub const PHOTO_TILE: &str = "#f2f2f5";
+
+/// A device photo (`crate::photos`) on its tile, `size` px square; `None`
+/// when the app has no such photo.
+pub fn photo_tile(file: &str, size: f32) -> Option<El> {
+    let picture = crate::photos::image(file)?;
+    Some(
+        threers::ui::view::image(
+            file,
+            picture,
+            &format!("width: {size}px; height: {size}px; object-fit: contain"),
+        )
+        .padding((size * 0.08).round())
+        .corner_radius((size * 0.22).round())
+        .fixed_color("background", PHOTO_TILE)
+        .css("flex-shrink: 0"),
+    )
+}
+
 /// What a list with nothing in it shows: `icon` (SVG markup), a title and
 /// how to fill it.
 pub fn empty_el(icon: &str, title: impl Into<String>, hint: impl Into<String>) -> El {

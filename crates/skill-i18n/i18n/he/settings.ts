@@ -517,11 +517,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "הדלק את רצועת BrainBit. ודא שספריית NeuroSDK2 מותקנת עבור הפלטפורמה שלך.",
   "settings.supportedDevices.instruction.brainbit2":
-    "הסורק מזהה אוטומטית מכשירי BrainBit דרך BLE. הקש על המכשיר לצימוד.",
+    "הסורק מוצא את BrainBit,‏ BrainBit 2,‏ BrainBit Pro ו-BrainBit Flex דרך BLE. הקש על המכשיר לצימוד ולחיבור.",
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4 (4 ערוצים)",
   "settings.supportedDevices.device.brainmasterDiscovery": "Discovery (24 ערוצים)",
@@ -546,9 +547,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "הגדר את SKILL_NEUROSITY_EMAIL, SKILL_NEUROSITY_PASSWORD ו-SKILL_NEUROSITY_DEVICE_ID.",
+    "הזן את הדוא״ל, הסיסמה ומזהה המכשיר של Neurosity בהגדרות ← מכשירים ← ממשק מכשירים (או הגדר את SKILL_NEUROSITY_EMAIL ו-SKILL_NEUROSITY_PASSWORD).",
   "settings.supportedDevices.instruction.neurosity2":
-    "השתמש ביעד 'neurosity:<device-id>' להתחברות דרך Neurosity Cloud API.",
+    "התחבר עם היעד 'neurosity:<device-id>'. ה-EEG הגולמי מוזרם בזמן אמת מענן Neurosity כל עוד הקסדה מחוברת.",
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",
   "settings.supportedDevices.instruction.brainvision1":

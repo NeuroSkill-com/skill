@@ -38,15 +38,16 @@ pub enum OpenBciError {
     #[error("WiFi / HTTP error: {0}")]
     Wifi(String),
 
-    /// A Bluetooth LE error from `webbluetooth` (only present with the `ble`
-    /// feature).
+    /// A Bluetooth LE error (only present with the `ble` feature).
     ///
     /// Covers the Web Bluetooth error names as well as transport failures —
     /// notably `SecurityError`, which is what a service missing from
-    /// [`crate::board::ganglion::GanglionConfig::services`] produces.
+    /// [`crate::board::ganglion::GanglionConfig::services`] produces.  Boxed
+    /// rather than `webbluetooth::Error`, so that no `webbluetooth` version
+    /// shows in this crate's API.
     #[cfg(feature = "ble")]
     #[error("BLE error: {0}")]
-    Ble(#[from] webbluetooth::Error),
+    Ble(#[source] Box<dyn std::error::Error + Send + Sync + 'static>),
 
     /// The supplied configuration is logically invalid (e.g. gain code out
     /// of range, missing required field).
@@ -74,3 +75,10 @@ pub enum OpenBciError {
 
 /// Convenience alias used throughout the crate.
 pub type Result<T> = std::result::Result<T, OpenBciError>;
+
+#[cfg(feature = "ble")]
+impl From<anyhow::Error> for OpenBciError {
+    fn from(e: anyhow::Error) -> Self {
+        OpenBciError::Ble(e.into())
+    }
+}

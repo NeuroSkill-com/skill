@@ -22,10 +22,16 @@
 #   (gitignored) may patch rlsl and rlsl-iroh to the sibling ../rlsl checkout,
 #   for changes there that are not published yet.
 
+# BLE device crates (muse-rs, awear, emotibit, idun, mendi, mw75, poop, vital):
+#   from their GitHub repos, pinned in Cargo.lock. Locally,
+#   `scripts/devices local` writes .cargo/devices-local.toml (gitignored), which
+#   patches each to its sibling checkout under ../.
+
 include = [
     { path = "rlx-local.toml", optional = true },
     { path = "threers-local.toml", optional = true },
     { path = "rlsl-local.toml", optional = true },
+    { path = "devices-local.toml", optional = true },
 ]
 
 # ── Default build target ──────────────────────────────────────────────────────

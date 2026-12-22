@@ -2,8 +2,9 @@
 //! Settings → Devices: the headsets paired (which one connects by default,
 //! forgetting one) and found nearby (pairing one), the scanner's transports,
 //! the OpenBCI board and how to reach it, the cloud devices' credentials,
-//! and the device log. A port of DevicesTab.svelte; its supported-devices
-//! guide, Oura ring sync and Emotiv Cortex status are still the Tauri app's.
+//! the supported-devices guide (from the daemon's catalog) and the device
+//! log. A port of DevicesTab.svelte; its Oura ring sync and Emotiv Cortex
+//! status are still to come.
 //!
 //! The device list and log are polled while the tab shows. Credentials are
 //! never shown back: each says whether it is set, and a new value replaces it.
@@ -36,6 +37,9 @@ const T_OPENBCI: &str = "dev.openbci";
 const T_PORTS: &str = "dev.ports";
 const T_DISCARD: &str = "dev.discard-unworn";
 const DISCARD_PATH: &str = "/v1/settings/discard-unworn";
+/// The supported-devices catalog: companies, their models, how to connect.
+pub const SUPPORTED_PATH: &str = "/v1/settings/supported-devices";
+const T_SUPPORTED: &str = "dev.supported";
 
 const BOARDS: [(&str, &str); 7] = [
     ("ganglion", "Ganglion (BLE)"),
@@ -112,6 +116,12 @@ pub struct State {
     pub openbci_address: String,
     /// Recordings in which the headset was never worn are deleted.
     pub discard_unworn: Option<bool>,
+    /// The supported-devices catalog, as the daemon serves it.
+    pub supported: Option<Value>,
+    /// What the supported-devices search has typed.
+    pub supported_query: String,
+    /// The company whose connection steps are shown.
+    pub supported_open: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,6 +148,8 @@ pub enum Msg {
     RefreshPorts,
     /// Delete recordings in which the headset was never worn, or keep them.
     DiscardUnworn(bool),
+    /// Show a supported company's connection steps, or hide them.
+    ToggleCompany(String),
 }
 
 /// Which paired devices are not connected to unasked (Live shows it too).
@@ -153,6 +165,7 @@ pub fn on_enter() -> Vec<Request> {
         (AUTO_PATH, T_AUTO),
         ("/v1/device/serial-ports", T_PORTS),
         (DISCARD_PATH, T_DISCARD),
+        (SUPPORTED_PATH, T_SUPPORTED),
     ]
     .into_iter()
     .map(|(p, tag)| Request::Fetch(Fetch::get(p, tag)))
@@ -244,6 +257,14 @@ impl State {
             }
             Msg::ClearCredential(key) => save(&mut self.api, API_PATH, key, json!("")),
             Msg::RefreshPorts => vec![Request::Fetch(Fetch::get("/v1/device/serial-ports", T_PORTS))],
+            Msg::ToggleCompany(id) => {
+                self.supported_open = if self.supported_open.as_deref() == Some(id.as_str()) {
+                    None
+                } else {
+                    Some(id)
+                };
+                vec![]
+            }
         }
     }
 
@@ -257,6 +278,7 @@ impl State {
             match *tag {
                 T_SCANNER => self.scanner = loaded(value),
                 T_DISCARD => self.discard_unworn = value["value"].as_bool(),
+                T_SUPPORTED => self.supported = Some(value.clone()),
                 T_API => self.api = loaded(value),
                 T_AUTO => {
                     self.auto_off = value
@@ -306,6 +328,9 @@ pub struct Model {
     /// Where the daemon says the session and what is beside it stand.
     pub status: Option<Box<StatusNow>>,
     pub discard_unworn: Option<bool>,
+    pub supported: Option<Value>,
+    pub supported_query: String,
+    pub supported_open: Option<String>,
 }
 
 /// What of the daemon's status says where each device stands.
@@ -457,6 +482,9 @@ pub fn model(s: &State, snap: &crate::daemon::Snapshot) -> Model {
         editing: s.editing.as_ref().map(|(k, _)| k.clone()),
         status: snap.status.as_ref().map(|s| Box::new(status_now(s))),
         discard_unworn: s.discard_unworn,
+        supported: s.supported.clone(),
+        supported_query: s.supported_query.clone(),
+        supported_open: s.supported_open.clone(),
     }
 }
 
@@ -488,8 +516,164 @@ pub fn view(m: &Model) -> Vec<El> {
     els.extend(m.scanner.as_ref().map(scanner_section));
     els.extend(m.openbci.as_ref().map(|ob| openbci_section(m, ob)));
     els.extend(m.api.as_ref().map(|api| api_section(m, api)));
+    els.push(supported_section(m));
     els.push(log_section(m));
     els
+}
+
+/// A company in the supported-devices guide, translated.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompanyRow {
+    pub id: String,
+    pub name: String,
+    /// Each model's name, whether it connects through the iOS app only, and
+    /// its photo.
+    pub models: Vec<(String, bool, Option<&'static str>)>,
+    /// How to connect, in order.
+    pub steps: Vec<String>,
+}
+
+/// The catalog's companies whose name or a model's name contains `query`
+/// (ignoring case), in alphabetical order of their names as shown (so in the
+/// language shown). A company that matches by name keeps all its models; one
+/// that matches by model keeps only those.
+pub fn supported_rows(catalog: &Value, query: &str) -> Vec<CompanyRow> {
+    let q = query.trim().to_lowercase();
+    let key = |v: &Value| t(v.as_str().unwrap_or(""));
+    let mut rows: Vec<CompanyRow> = catalog
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let name = key(&c["name_key"]);
+            let models: Vec<(String, bool, Option<&'static str>)> = c["devices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|d| {
+                    let photo = d["image"].as_str().and_then(crate::photos::for_catalog);
+                    (key(&d["name_key"]), d["ios_only"] == true, photo)
+                })
+                .collect();
+            let models = if q.is_empty() || name.to_lowercase().contains(&q) {
+                models
+            } else {
+                let hits: Vec<_> = models
+                    .into_iter()
+                    .filter(|(n, ..)| n.to_lowercase().contains(&q))
+                    .collect();
+                if hits.is_empty() {
+                    return None;
+                }
+                hits
+            };
+            Some(CompanyRow {
+                id: c["id"].as_str().unwrap_or("").to_string(),
+                name,
+                models,
+                steps: c["instruction_keys"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(key)
+                    .collect(),
+            })
+        })
+        .collect();
+    rows.sort_by_cached_key(|r| sort_key(&r.name));
+    rows
+}
+
+/// `name` without accents, lowercased: "Ōura" sorts as "oura".
+fn sort_key(name: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    name.nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// Every device skill can record from, searchable, with how to connect each.
+fn supported_section(m: &Model) -> El {
+    let query = Binding::new(
+        |s: &Shell| s.settings.devices.supported_query.clone(),
+        |s: &mut Shell, v| s.settings.devices.supported_query = v,
+    );
+    let mut c = vec![text_field(t("settings.supportedDevices.search"), query).fill_width()];
+    let Some(catalog) = &m.supported else {
+        c.push(widgets::loading_el());
+        return inset_group(t("settings.supportedDevices.title"), c);
+    };
+    let rows = supported_rows(catalog, &m.supported_query);
+    if rows.is_empty() {
+        c.push(muted_el(t("common.noResults")));
+    }
+    for r in rows {
+        let open = m.supported_open.as_deref() == Some(r.id.as_str());
+        let shown = |n: &str, ios: bool| {
+            if ios {
+                format!("{n} ({})", t("devices.iosOnly"))
+            } else {
+                n.to_string()
+            }
+        };
+        let models = r
+            .models
+            .iter()
+            .map(|(n, ios, _)| shown(n, *ios))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let toggle = t(if open {
+            "common.close"
+        } else {
+            "settings.supportedDevices.howToConnect"
+        });
+        // The company's face: its first model's photo.
+        let face = r
+            .models
+            .iter()
+            .find_map(|(.., p)| p.and_then(|f| widgets::photo_tile(f, 52.0)));
+        let words = vstack(
+            widgets::Space::XXS,
+            [text(r.name.as_str()).bold().wraps(), small_el(models)],
+        )
+        .alignment(HorizontalAlignment::Leading)
+        .fill_width()
+        .css("min-width: 0");
+        let mut col = vec![
+            hstack(
+                widgets::Space::M,
+                face.into_iter().chain([
+                    words,
+                    button(toggle, act(msg(Msg::ToggleCompany(r.id.clone())))).button_style(ButtonKind::Plain),
+                ]),
+            )
+            .vertical_alignment(VerticalAlignment::Center)
+            .fill_width(),
+        ];
+        if open {
+            // Every model, pictured and named, then how to connect.
+            let gallery = r.models.iter().map(|(n, ios, p)| {
+                let caption = small_el(shown(n, *ios))
+                    .wraps()
+                    .css("max-width: 96px; text-align: center");
+                vstack(
+                    widgets::Space::XS,
+                    p.and_then(|f| widgets::photo_tile(f, 88.0))
+                        .into_iter()
+                        .chain([caption]),
+                )
+                .alignment(HorizontalAlignment::Center)
+                .css("width: 96px")
+            });
+            col.push(widgets::flow_el(gallery).padding_edges(Edge::Top, widgets::Space::S));
+            for (i, step) in r.steps.iter().enumerate() {
+                col.push(text(format!("{}. {step}", i + 1)).wraps().css("font-size: 13px"));
+            }
+        }
+        c.push(vstack(widgets::Space::XXS, col).fill_width());
+    }
+    inset_group(t("settings.supportedDevices.title"), c)
 }
 
 /// The devices this computer knows.
@@ -524,17 +708,19 @@ fn paired_section(m: &Model, paired: &[&Value]) -> El {
             .fill_width(),
         ];
         words.extend((!st.detail.is_empty()).then(|| muted_el(st.detail.join(" · "))));
-        let mut row = vec![
-            vstack(widgets::Space::XXS, words)
-                .alignment(HorizontalAlignment::Leading)
-                .fill_width()
-                .css("flex-basis: 220px")
-                .semantics(
-                    Semantics::new(Role::Status)
-                        .label(format!("{name}: {}", st.said))
-                        .live(),
-                ),
-        ];
+        let mut row: Vec<El> = crate::photos::for_device(&name)
+            .and_then(|f| widgets::photo_tile(f, 44.0))
+            .into_iter()
+            .collect();
+        row.extend([vstack(widgets::Space::XXS, words)
+            .alignment(HorizontalAlignment::Leading)
+            .fill_width()
+            .css("flex-basis: 220px")
+            .semantics(
+                Semantics::new(Role::Status)
+                    .label(format!("{name}: {}", st.said))
+                    .live(),
+            )]);
         if st.running {
             row.push(button(t("app.devices.disconnect"), act(msg(Msg::Disconnect))));
         } else if st.alongside {
@@ -596,10 +782,12 @@ fn found_section(m: &Model, found: &[&Value]) -> El {
             },
             crate::format::ago(d["last_seen"].as_f64().unwrap_or(0.0))
         );
+        let photo =
+            crate::photos::for_device(d["name"].as_str().unwrap_or("")).and_then(|f| widgets::photo_tile(f, 36.0));
         c.push(
             hstack(
                 widgets::Space::M,
-                [
+                photo.into_iter().chain([
                     // The detail beside the name, or under it.
                     hstack(
                         widgets::Space::M,
@@ -608,7 +796,7 @@ fn found_section(m: &Model, found: &[&Value]) -> El {
                     .css("flex-wrap: wrap; row-gap: 2px")
                     .fill_width(),
                     button(t("settings.pair"), act(msg(Msg::Pair(id)))).button_style(ButtonKind::Primary),
-                ],
+                ]),
             )
             .fill_width()
             .as_row(),
@@ -885,6 +1073,50 @@ mod tests {
         assert_eq!(body["emotiv_client_secret"], "new");
         assert_eq!(body["brainmaster_model"], "atlantis4");
         assert!(s.editing.is_none());
+    }
+
+    #[test]
+    fn the_supported_devices_guide_lists_and_searches_the_catalog() {
+        crate::i18n::set_language("en");
+        let catalog = serde_json::to_value(skill_data::device::supported_companies()).unwrap();
+        let all = supported_rows(&catalog, "");
+        assert_eq!(all.len(), catalog.as_array().unwrap().len());
+        // Every name and step resolves: none is left as its key.
+        for r in &all {
+            assert!(!r.name.starts_with("settings."), "{}", r.name);
+            assert!(
+                r.models.iter().all(|(n, ..)| !n.starts_with("settings.")),
+                "{:?}",
+                r.models
+            );
+            assert!(
+                !r.steps.is_empty() && r.steps.iter().all(|s| !s.starts_with("settings.")),
+                "{:?}",
+                r.steps
+            );
+        }
+        // Sorted by the name shown, not the id ("InteraXon" is the `muse` row).
+        let names: Vec<String> = all.iter().map(|r| sort_key(&r.name)).collect();
+        assert!(names.windows(2).all(|w| w[0] <= w[1]), "sorted: {names:?}");
+        let at = |id: &str| all.iter().position(|r| r.id == id).unwrap();
+        assert_eq!(at("oura"), at("openbci") + 1, "Ōura sorts as Oura");
+        // A model's name finds its company, with just that model.
+        let pro = supported_rows(&catalog, "brainbit pro");
+        assert_eq!(pro.len(), 1);
+        assert_eq!(
+            pro[0].models,
+            vec![("BrainBit Pro".to_string(), false, Some("brainbit-pro.png"))]
+        );
+        // Every model shown has its photo.
+        assert!(all.iter().flat_map(|r| &r.models).all(|(.., p)| p.is_some()));
+        // A company's name keeps all its models.
+        assert!(supported_rows(&catalog, "muse")[0].models.len() >= 4);
+        assert!(supported_rows(&catalog, "no such device").is_empty());
+        let mut s = State::default();
+        s.update(Msg::ToggleCompany("muse".into()));
+        assert_eq!(s.supported_open.as_deref(), Some("muse"));
+        s.update(Msg::ToggleCompany("muse".into()));
+        assert!(s.supported_open.is_none());
     }
 
     #[test]

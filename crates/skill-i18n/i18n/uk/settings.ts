@@ -540,11 +540,12 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.brainbit": "BrainBit LLC",
   "settings.supportedDevices.device.brainbitOriginal": "BrainBit",
   "settings.supportedDevices.device.brainbit2": "BrainBit 2",
+  "settings.supportedDevices.device.brainbitPro": "BrainBit Pro",
   "settings.supportedDevices.device.brainbitFlex": "BrainBit Flex 4/8",
   "settings.supportedDevices.instruction.brainbit1":
     "Увімкніть BrainBit. Переконайтеся, що бібліотека NeuroSDK2 встановлена для вашої платформи.",
   "settings.supportedDevices.instruction.brainbit2":
-    "Сканер автоматично виявляє пристрої BrainBit через BLE. Торкніться пристрою для з'єднання.",
+    "Сканер знаходить BrainBit, BrainBit 2, BrainBit Pro і BrainBit Flex через BLE. Торкніться пристрою, щоб створити пару й підключитися.",
   "settings.supportedDevices.company.brainmaster": "BrainMaster Technologies",
   "settings.supportedDevices.device.brainmasterAtlantis4": "Atlantis 4×4 (4 канали)",
   "settings.supportedDevices.device.brainmasterDiscovery": "Discovery (24 канали)",
@@ -574,9 +575,9 @@ const settings: Record<string, string> = {
   "settings.supportedDevices.company.neurosity": "Neurosity",
   "settings.supportedDevices.device.neurosityCrownNotion": "Crown / Notion",
   "settings.supportedDevices.instruction.neurosity1":
-    "Встановіть SKILL_NEUROSITY_EMAIL, SKILL_NEUROSITY_PASSWORD і SKILL_NEUROSITY_DEVICE_ID.",
+    "Введіть електронну пошту, пароль та ID пристрою Neurosity у Налаштування → Пристрої → API пристроїв (або задайте SKILL_NEUROSITY_EMAIL і SKILL_NEUROSITY_PASSWORD).",
   "settings.supportedDevices.instruction.neurosity2":
-    "Використовуйте ціль 'neurosity:<device-id>' для підключення через Neurosity Cloud API.",
+    "Підключайтеся з ціллю 'neurosity:<device-id>'. Сирий ЕЕГ транслюється наживо з хмари Neurosity, поки гарнітура онлайн.",
   "settings.supportedDevices.company.brainvision": "Brain Products",
   "settings.supportedDevices.device.brainvisionRda": "BrainVision RDA",
   "settings.supportedDevices.instruction.brainvision1":

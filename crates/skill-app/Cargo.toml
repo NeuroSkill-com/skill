@@ -17,6 +17,8 @@ linux = ["skill-daemon/linux"]
 windows = ["skill-daemon/windows"]
 
 [dependencies]
+# Sorting names as people read them (Ōura beside Oura, not after Z).
+unicode-normalization = "0.1"
 skill-i18n = { path = "../skill-i18n" }
 # `render` is the wgpu backend that `UiPass` draws with, `ui` the retained UI
 # (threers-ui), `sketch` the winit dependency. Audio, captions-only, JPEG and
@@ -74,6 +76,8 @@ zip = { workspace = true }
 skill-permissions = { path = "../skill-permissions" }
 # ... and the virtual device presets it sends.
 skill-lsl = { path = "../skill-lsl" }
+# ... and that the supported-devices guide resolves every catalog key.
+skill-data = { path = "../skill-data" }
 
 [lints]
 workspace = true

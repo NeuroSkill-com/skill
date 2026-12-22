@@ -11,7 +11,6 @@ authors = ["Nataliya Kosmyna"]
 # `rust-version` at all; btleplug needed nothing this recent.)
 rust-version = "1.94"
 description   = "Native Rust driver for OpenBCI EEG/EMG boards (Cyton, Cyton+Daisy, Ganglion, Galea), with the Ganglion's BLE radio reached through webbluetooth"
-homepage      = "https://github.com/nataliyakosmyna/openbci"
 repository    = "https://github.com/nataliyakosmyna/openbci"
 documentation = "https://docs.rs/openbci"
 license       = "MIT"
@@ -100,10 +99,22 @@ path = "src/lib.rs"
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+# wb-006 (default) — the webbluetooth version `ble` is built against
+# (`webbluetooth` 0.0.6). One `wb-*` feature per supported version; each
+# selects its own file under `src/ble/`. `ble` needs exactly one — with none,
+# the build stops and says so — and with more than one, the newest wins, since
+# features have to add up rather than conflict. To support a new version: add
+# `wb-007` and its renamed dependencies, and `src/ble/wb007.rs` behind it.
+#
+# Consumers that opt out of defaults keep the BLE version:
+#
+#   openbci = { version = "...", default-features = false, features = ["ble", "wb-006"] }
+
 [features]
-default = ["ble"]
-# Enable Ganglion native BLE support (requires Bluetooth hardware and webbluetooth)
-ble = ["webbluetooth", "tokio"]
+default = ["ble", "wb-006"]
+# Enable Ganglion native BLE support (requires Bluetooth hardware and a `wb-*` version)
+ble = ["dep:tokio", "dep:uuid", "dep:anyhow"]
+wb-006 = ["dep:webbluetooth"]
 
 [dependencies]
 # Serial communication (Cyton / Ganglion dongle)
@@ -119,10 +130,16 @@ serialport = "4"
 # connecting:
 #   cargo tree -p skill-daemon -i webbluetooth   # must be exactly one node
 #
-# No `uuid` feature needed: `IntoUuid` is implemented for `&str`, and openbci's
-# characteristic UUIDs were already `&str` constants.  No `unrestricted`
-# either — the Ganglion's services are named in `GanglionConfig::services`.
-webbluetooth = { version = "0.0.6", optional = true }
+# The `uuid` feature, because `src/ble/` hands UUIDs across as `uuid::Uuid`.
+# No `unrestricted` — the Ganglion's services are named in
+# `GanglionConfig::services`.  Optional only so that a `wb-*` feature can
+# choose it; a later version is added alongside under its own name, e.g.
+#   webbluetooth_007 = { package = "webbluetooth", version = "0.0.7", features = ["uuid"], optional = true }
+webbluetooth = { version = "0.0.6", features = ["uuid"], optional = true }
+# What `src/ble/` speaks in: UUIDs as `uuid::Uuid`, errors as `anyhow::Error`,
+# so that nothing of a particular webbluetooth version crosses it.
+uuid   = { version = "1", optional = true }
+anyhow = { version = "1", optional = true }
 
 # Owns the runtime the blocking `Board` trait drives webbluetooth's futures on,
 # and the notification pump that outlives `start_stream`.  webbluetooth itself

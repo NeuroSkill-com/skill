@@ -1,7 +1,8 @@
 # Migrating BLE from btleplug to webbluetooth
 
-Status: **phases 0 and 1 landed, phase 2 outstanding.** Resolves entirely from
-crates.io — no `[patch]`, no sibling checkouts.
+Status: **complete.** The device crates come from their GitHub repos, each with
+its webbluetooth version behind a `wb-*` feature — see the end of "Moving to a
+new webbluetooth release".
 
 [webbluetooth](https://github.com/eugenehp/webbluetooth) is a Rust port of the
 Web Bluetooth API. It replaces btleplug as NeuroSkill's BLE backend. The reason
@@ -324,10 +325,10 @@ merged stream per peripheral; webbluetooth subscribes per characteristic) and
 scan **refcounting** (a shimmed `Adapter` is a handle onto a shared session, so
 dropping one must not tear down a scan another holder still wants).
 
-Both crates left on the shim have sibling checkouts — `../awear-rs` and
-`../idun-rs` — so neither migration needs a repo that is not already here.
-`mw75`, `mendi` and `openbci`, which also have checkouts (`../mw75`,
-`../mendi`, and `patches/openbci-0.0.2` in this tree), no longer go through the
+Both crates left on the shim have sibling checkouts — `../skill-devices/awear-rs` and
+`../skill-devices/idun-rs` — so neither migration needs a repo that is not already here.
+`mw75`, `mendi` and `openbci`, which also have checkouts (`../skill-devices/mw75`,
+`../skill-devices/mendi`, and `patches/openbci-0.0.2` in this tree), no longer go through the
 shim at all.
 
 ### Still to delete — needs hardware to confirm
@@ -384,6 +385,38 @@ update **only** those crates, never a blanket `cargo update`.
 `scripts/check-webbluetooth-lockstep.sh` (run in CI before clippy) fails if
 `Cargo.lock`, which is resolved for every target at once, holds two versions of
 any `webbluetooth*` crate.
+
+### Since 2026-12-21: GitHub repos and `wb-*` features
+
+The vendoring above is gone for the eight crates above: they come from their
+GitHub repos, declared once in the workspace's `[workspace.dependencies]` and
+pinned by `Cargo.lock` like rlx. openbci stays vendored in
+`patches/openbci-0.0.2` (a `git archive` of the `../skill-devices/openbci` checkout), as a
+path dependency with the same layout and features. Each keeps
+every `webbluetooth` call in one module — `src/ble/` (emotibit's
+`src/bluetooth/`) — with the same shape in every crate:
+
+- `ble/mod.rs` states the contract the client is built against (`ready`,
+  `scan`, `request_first`, `sightings`, `adopt`, and `Device` / `Link` /
+  `Char` / `Notifications` wrappers that speak `uuid::Uuid`, `Vec<u8>` and
+  `anyhow::Error`), and picks the implementation by feature.
+- `ble/wb006.rs` is that contract over webbluetooth (and webbluetooth-wasm)
+  0.0.6, behind the `wb-006` feature. Nothing else in the crate names a
+  webbluetooth type; `platform.rs` gets the page's executor and timer from it
+  too.
+- The crate re-exports the version it is built against as
+  `<crate>::webbluetooth` (and `webbluetooth_wasm` in a browser).
+
+So the next webbluetooth is, per crate, a `wb-007` feature with renamed
+dependencies and one new `ble/wb007.rs`, which the compiler checks against
+the client; the crates can take it one at a time, since `wb-006` keeps
+building. skill moves when every entry in `[workspace.dependencies]` switches
+its feature — still all at once, because two versions are two sessions, and
+the lockstep check still guards that.
+
+Locally, `scripts/devices local` patches the eight repos to their sibling
+checkouts under `../skill-devices` (`.cargo/devices-local.toml`, gitignored) and
+`scripts/devices deployed` goes back to the pins.
 
 ## Open questions for hardware validation
 

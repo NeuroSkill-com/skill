@@ -158,6 +158,12 @@ crate::settings_struct!(
     set_scanner_config => scanner
 );
 
+/// The supported-devices catalog (companies, their models, how to connect),
+/// for Settings → Devices.
+pub(crate) async fn get_supported_devices() -> Json<Vec<skill_data::device::SupportedCompany>> {
+    Json(skill_data::device::supported_companies())
+}
+
 pub(crate) async fn get_device_log(State(state): State<AppState>) -> Json<Vec<skill_daemon_common::DeviceLogEntry>> {
     let out = state
         .device_log

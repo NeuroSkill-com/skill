@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A pure-Rust driver for [OpenBCI](https://openbci.com) EEG/EMG boards.
-No C/C++ runtime, no BrainFlow dependency — communicates directly with the
+No C/C++ runtime, no native library — communicates directly with the
 hardware over USB serial, Bluetooth LE, WiFi Shield, or UDP.
 
 ---
@@ -19,6 +19,7 @@ hardware over USB serial, Bluetooth LE, WiFi Shield, or UDP.
 | **Cyton WiFi** [[2]](#ref-2) | 8 EEG | OpenBCI WiFi Shield → TCP | `board::cyton_wifi::CytonWifiBoard` |
 | **Cyton Daisy WiFi** [[2]](#ref-2) | 16 EEG | OpenBCI WiFi Shield → TCP | `board::cyton_daisy_wifi::CytonDaisyWifiBoard` |
 | **Ganglion** [[3]](#ref-3) | 4 EEG | Bluetooth LE (`ble` feature) | `board::ganglion::GanglionBoard` |
+| **Ganglion (BLED112)** [[3]](#ref-3) | 4 EEG | Silicon Labs BLED112 dongle (serial, BGAPI) | `board::ganglion_bled::GanglionBledBoard` |
 | **Ganglion WiFi** [[2]](#ref-2)[[3]](#ref-3) | 4 EEG | OpenBCI WiFi Shield → TCP | `board::ganglion_wifi::GanglionWifiBoard` |
 | **Galea** [[4]](#ref-4) | 24 EEG+EMG | UDP | `board::galea::GaleaBoard` |
 
@@ -306,18 +307,61 @@ board.release().unwrap();
 ## Galea board
 
 Galea [[4]](#ref-4) has 24 heterogeneous channels plus biometric sensors.
-`GaleaBoard` decodes:
+`GaleaBoard` reads 114-byte packages over UDP,
+device time mapped to host time with the mean of the last ten offsets less half
+the round trip (`send_command("calc_time")` measures it and returns
+`{"pc_timestamp", "rtt", "timestamp_device"}` JSON), `A` / `I` replies to configuration, and `get_gains`.
+An empty IP finds the board by SSDP (`with_serial_number` to pick one).
+
+The stream carries the EXG channels:
 
 | Field | Meaning |
 |---|---|
 | `eeg[0..8]`   | Upper-face EMG (µV, gain 4×) |
 | `eeg[8..18]`  | EEG 10-20 channels (µV, gain 12×) |
 | `eeg[18..22]` | Auxiliary EMG (µV, gain 4×) |
-| `GaleaSample::eda` | Skin conductance (volts) |
-| `GaleaSample::ppg_red / ppg_ir` | PPG raw counts |
-| `GaleaSample::temperature` | °C |
-| `GaleaSample::battery` | % |
-| `GaleaSample::accel / gyro / mag` | IMU (g / °/s / µT) when present |
+
+Every fifth package, `take_aux_receiver()` yields a `GaleaSample` (the
+auxiliary data):
+
+| Field | Meaning |
+|---|---|
+| `eda_volts` / `eda_conductance` | EDA in volts, and in µS |
+| `ppg_red` / `ppg_ir` | PPG raw counts |
+| `temperature_c` | °C |
+| `battery` | % |
+| `accel` / `gyro` / `magnetometer` | IMU (g / °/s / raw-scaled) |
+| `device_timestamp` / `pc_timestamp` | the device's and the host's clock (s) |
+
+---
+
+## Ganglion through a BLED112 dongle
+
+`GanglionBledBoard` (board id 1) speaks BGAPI over the
+dongle's serial port (`bgapi` module), with no system Bluetooth stack — for
+machines whose Bluetooth cannot reach a Ganglion. It needs no Cargo feature.
+
+```rust,no_run
+use openbci::board::Board;
+use openbci::board::ganglion_bled::{GanglionBledBoard, GanglionBledConfig};
+
+let mut board = GanglionBledBoard::new(GanglionBledConfig {
+    serial_port: "/dev/ttyACM0".into(), // COM3 on Windows
+    mac_address: String::new(),         // empty: the first Ganglion seen
+    ..Default::default()
+});
+board.prepare()?;
+let stream = board.start_stream()?;
+# Ok::<(), openbci::OpenBciError>(())
+```
+
+## Ganglion impedance and sampling rate
+
+On every Ganglion board `send_command("z")` switches to impedance mode and
+`"Z"` back (on WiFi only while stopped); impedance
+arrives in `Sample::resistance` as `[ch1, ch2, ch3, ch4, ref]`, each channel
+keeping its last value. `"get_firmware_version"` answers on the BLE boards, and
+`~N` commands update `sampling_rate()` on every board.
 
 ---
 
@@ -444,11 +488,6 @@ MNE software for processing MEG and EEG data.
 *NeuroImage*, 86, 446–460.
 <https://doi.org/10.1016/j.neuroimage.2013.10.027>
 
-<a id="ref-11"></a>
-**[11]** Komarov, A. *BrainFlow: a library for obtaining, parsing and
-analyzing data from biosensors.*
-GitHub, 2019–present.
-<https://github.com/brainflow-dev/brainflow>
 
 ---
 
@@ -481,3 +520,13 @@ Or in plain text:
 ## Licence
 
 MIT — see [LICENSE](LICENSE).
+
+## webbluetooth version
+
+The Ganglion's BLE support is the `ble` feature plus a `webbluetooth` version,
+`wb-006` (both default); with `default-features = false`, enable
+`features = ["ble", "wb-006"]`. Use `openbci::webbluetooth` rather than a
+dependency of your own: Cargo treats each `0.0.x` as incompatible with the
+next, and two copies are two BLE sessions. Every Bluetooth call goes through
+`src/ble/`, so a new `webbluetooth` is a new `wb-*` feature and one new file
+there.

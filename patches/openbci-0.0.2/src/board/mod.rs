@@ -194,6 +194,7 @@ pub mod cyton_daisy;
 pub mod cyton_wifi;
 pub mod cyton_daisy_wifi;
 pub mod ganglion;
+pub mod ganglion_bled;
 pub mod ganglion_wifi;
 pub mod galea;
 pub(crate) mod wifi_shield;

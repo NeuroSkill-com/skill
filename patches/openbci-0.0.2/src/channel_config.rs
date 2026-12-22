@@ -221,25 +221,84 @@ pub fn gain_from_code(code: u8) -> f64 {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Tracks the ADS1299 gain setting for each channel.
+/// Galea's channel letters: the Cyton and Daisy ones, then eight more.
+pub const GALEA_CHANNEL_LETTERS: [char; 24] = [
+    '1','2','3','4','5','6','7','8',
+    'Q','W','E','R','T','Y','U','I',
+    'A','S','D','G','H','J','K','L',
+];
+
+/// What a configuration string is, for the gain tracker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandType {
+    /// No `x…X` channel setting in it.
+    NotChannelCommand,
+    /// A well-formed channel setting, applied.
+    Valid,
+    /// A malformed channel setting (bad field, unknown channel).
+    Invalid,
+}
+
+/// Which board's defaults and single-letter commands the tracker follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrackerKind {
+    /// Cyton / Cyton+Daisy: `d` restores 24× everywhere.
+    Cyton,
+    /// Galea: `d`/`o` restore 4× EMG, 12× EEG; `f`/`g` set 1×.
+    Galea,
+    /// Gains fixed (Ganglion): single-letter commands change nothing.
+    Fixed,
+}
+
+/// Galea's default gains: channels 1–8 EMG 4×, 9–18 EEG 12×, 19–22 AUX EMG
+/// 4×, 23–24 reserved 12×.
+pub fn galea_default_gains() -> Vec<f64> {
+    (0..24)
+        .map(|i| match i {
+            0..=7 => 4.0,
+            8..=17 => 12.0,
+            18..=21 => 4.0,
+            _ => 12.0,
+        })
+        .collect()
+}
+
+/// Tracks the ADS1299 gain setting for each channel (Cyton, Cyton+Daisy and
+/// Galea variants).
 ///
 /// Because the gain affects the µV scale factor, the driver must know the
 /// current gain of every channel at decode time.  `GainTracker` parses
-/// `x...X` command strings as they are sent and updates its internal table.
+/// `x...X` command strings as they are sent and updates its internal table;
+/// a failed send can be rolled back with [`GainTracker::revert`].
 ///
 /// Boards initialise this with the factory-default gain (24× for Cyton).
 #[derive(Debug, Clone)]
 pub struct GainTracker {
     gains: Vec<f64>,
+    old_gains: Vec<f64>,
+    letters: Vec<char>,
+    kind: TrackerKind,
 }
 
 impl GainTracker {
-    /// Create a new `GainTracker` with an explicit per-channel gain table.
+    /// Create a new `GainTracker` with an explicit per-channel gain table,
+    /// Cyton's channel letters and Cyton's `d` (all 24×).
     ///
     /// `default_gains` should have one entry per channel, ordered by channel
     /// index.
     pub fn new(default_gains: Vec<f64>) -> Self {
-        Self { gains: default_gains }
+        Self { old_gains: default_gains.clone(), gains: default_gains, letters: CHANNEL_LETTERS.to_vec(), kind: TrackerKind::Cyton }
+    }
+
+    /// Galea's tracker: 24 channels, its letters and defaults.
+    pub fn galea() -> Self {
+        let g = galea_default_gains();
+        Self { old_gains: g.clone(), gains: g, letters: GALEA_CHANNEL_LETTERS.to_vec(), kind: TrackerKind::Galea }
+    }
+
+    /// A tracker whose gains no command changes (Ganglion).
+    pub fn fixed(gains: Vec<f64>) -> Self {
+        Self { old_gains: gains.clone(), gains, letters: Vec::new(), kind: TrackerKind::Fixed }
     }
 
     /// Return the current gain multiplier for channel `channel_idx` (0-based).
@@ -249,39 +308,99 @@ impl GainTracker {
         self.gains.get(channel_idx).copied().unwrap_or(1.0)
     }
 
-    /// Parse `cmd` for `x...X` channel-setting sequences and update the
-    /// internal gain table for any channels they reference.
-    ///
-    /// Also handles the `"d"` (defaults) command, which resets all gains to 24×.
-    ///
-    /// Always returns `true` (kept for forward-compatibility).
-    pub fn apply_command(&mut self, cmd: &str) -> bool {
-        let bytes = cmd.as_bytes();
-        let mut i = 0;
-        while i + 8 < bytes.len() {
-            if bytes[i] == b'x' && bytes[i + 8] == b'X' {
-                let letter    = bytes[i + 1] as char;
-                let gain_code = bytes[i + 3].wrapping_sub(b'0');
-                if let Some(ch_idx) = CHANNEL_LETTERS.iter().position(|&c| c == letter) {
-                    if (gain_code as usize) < GAIN_VALUES.len() {
-                        self.gains[ch_idx] = GAIN_VALUES[gain_code as usize];
-                    }
+    fn apply_single(&mut self, c: &[u8]) -> CommandType {
+        let bit = |b: u8| b == b'0' || b == b'1';
+        if !bit(c[5]) || !bit(c[6]) || !bit(c[7]) || !(b'0'..=b'7').contains(&c[4]) || !(b'0'..=b'6').contains(&c[3]) || !bit(c[2]) {
+            return CommandType::Invalid;
+        }
+        let Some(idx) = self.letters.iter().position(|&l| l == c[1] as char) else {
+            return CommandType::Invalid;
+        };
+        if idx >= self.gains.len() {
+            return CommandType::Invalid;
+        }
+        self.old_gains[idx] = self.gains[idx];
+        self.gains[idx] = GAIN_VALUES[usize::from(c[3] - b'0')];
+        CommandType::Valid
+    }
+
+    /// Applies a configuration string: the board's single-letter defaults, then
+    /// every `x…X` setting in `cmd`; the type of the last one.
+    pub fn apply_config(&mut self, cmd: &str) -> CommandType {
+        let b = cmd.as_bytes();
+        if b.len() == 1 {
+            match (self.kind, b[0]) {
+                (TrackerKind::Cyton, b'd') => {
+                    self.old_gains.clone_from(&self.gains);
+                    self.gains.iter_mut().for_each(|g| *g = 24.0);
                 }
+                (TrackerKind::Galea, b'f' | b'g') => {
+                    self.old_gains.clone_from(&self.gains);
+                    self.gains.iter_mut().for_each(|g| *g = 1.0);
+                }
+                (TrackerKind::Galea, b'o' | b'd') => {
+                    self.old_gains.clone_from(&self.gains);
+                    self.gains = galea_default_gains();
+                }
+                _ => {}
+            }
+        }
+        if self.kind == TrackerKind::Fixed {
+            return CommandType::NotChannelCommand;
+        }
+        let mut res = CommandType::NotChannelCommand;
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'x' && b.len() >= i + 9 && b[i + 8] == b'X' {
+                let c: [u8; 9] = b[i..i + 9].try_into().expect("9 bytes");
+                res = self.apply_single(&c);
                 i += 9;
             } else {
                 i += 1;
             }
         }
-        if cmd == "d" {
-            for g in &mut self.gains {
-                *g = 24.0;
-            }
-        }
+        res
+    }
+
+    /// Applies `cmd` ([`GainTracker::apply_config`]); kept for existing
+    /// callers.
+    ///
+    /// Always returns `true` (kept for forward-compatibility).
+    pub fn apply_command(&mut self, cmd: &str) -> bool {
+        self.apply_config(cmd);
         true
+    }
+
+    /// Undoes the last change (`revert_config`), after a failed send.
+    pub fn revert(&mut self) {
+        self.gains.clone_from(&self.old_gains);
+    }
+
+    /// `get_gains_string`: `24, 24, …`.
+    pub fn gains_string(&self) -> String {
+        self.gains.iter().map(|g| format!("{}", *g as i64)).collect::<Vec<_>>().join(", ")
     }
 
     /// Return a slice of all current gain multipliers, ordered by channel index.
     pub fn gains(&self) -> &[f64] {
         &self.gains
     }
+}
+
+/// The sampling rate a `~N` command selects: Cyton-family / Galea, or
+/// Ganglion.
+pub fn sampling_rate_for_command(ganglion: bool, command: char) -> Option<u32> {
+    let table: &[(char, u32)] = if ganglion {
+        &[('0', 25600), ('1', 12800), ('2', 6400), ('3', 3200), ('4', 1600), ('5', 800), ('6', 400), ('7', 200)]
+    } else {
+        &[('0', 16000), ('1', 8000), ('2', 4000), ('3', 2000), ('4', 1000), ('5', 500), ('6', 250)]
+    };
+    table.iter().find(|(c, _)| *c == command).map(|(_, r)| *r)
+}
+
+/// `track_openbci_sampling_rate`: the rate the first known `~N` in `config`
+/// selects.
+pub fn track_sampling_rate(ganglion: bool, config: &str) -> Option<u32> {
+    let b: Vec<char> = config.chars().collect();
+    b.windows(2).find_map(|w| if w[0] == '~' { sampling_rate_for_command(ganglion, w[1]) } else { None })
 }

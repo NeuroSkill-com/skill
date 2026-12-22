@@ -504,9 +504,18 @@ pub(crate) fn detect_cgx_serial_ports() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Every BrainBit family NeuroSDK2 can scan for: the original BrainBit and
+/// BrainBit 2 / Pro / Flex.
+pub(crate) const BRAINBIT_FAMILIES: [brainbit::types::SensorFamily; 4] = [
+    brainbit::types::SensorFamily::LEBrainBit,
+    brainbit::types::SensorFamily::LEBrainBit2,
+    brainbit::types::SensorFamily::LEBrainBitPro,
+    brainbit::types::SensorFamily::LEBrainBitFlex,
+];
+
 pub(crate) fn detect_brainbit_devices() -> Vec<DiscoveredDeviceResponse> {
     use brainbit::prelude::*;
-    let Ok(scanner) = Scanner::new(&[SensorFamily::LEBrainBit]) else {
+    let Ok(scanner) = Scanner::new(&BRAINBIT_FAMILIES) else {
         return Vec::new();
     };
     if scanner.start().is_err() {

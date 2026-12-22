@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# devices — switch skill's device crates between your LOCAL checkouts
+# under ../skill-devices and the DEPLOYED GitHub pins in Cargo.lock.
+#
+#   scripts/devices              show the active source        (same as `status`)
+#   scripts/devices local        build against the local checkouts     (alias: on)
+#   scripts/devices deployed     build against GitHub via Cargo.lock    (alias: off)
+#
+# The crates are declared once, as git dependencies, in the workspace root's
+# [workspace.dependencies]. `local` writes .cargo/devices-local.toml (gitignored,
+# included by .cargo/config.toml), which [patch]es each repo to its checkout, so
+# a change there builds here before it is pushed.
+#
+# While local, Cargo.lock resolves these crates to paths: do not commit it like
+# that. Push the device repos, run `scripts/devices deployed`, then move the pins
+# with `cargo update -p muse-rs -p awear -p emotibit -p idun -p mendi -p mw75
+# -p poop -p vital -p brainbit -p brainmaster -p brainvision -p cognionics
+# -p emotiv -p gtec -p neurofield -p neurosity -p neurosky` and commit the lock.
+# (openbci is vendored in patches/; antneuro stays on crates.io.)
+#
+# Checkouts live in ../skill-devices (DEVICES_DIR=/path to use another folder);
+# one somewhere else: DEVICES_<NAME>=/path (e.g. DEVICES_VITAL=~/src/vital-rs).
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PARENT="$(cd "${REPO_ROOT}/.." && pwd)"
+DEVICES_DIR="${DEVICES_DIR:-${PARENT}/skill-devices}"
+CONFIG="${REPO_ROOT}/.cargo/devices-local.toml"
+MARK="# managed by skill/scripts/devices — local device-crate override (do not commit)"
+
+# crate  repo URL (as in [workspace.dependencies])  checkout(s) in DEVICES_DIR, first found wins
+CRATES=(
+  "muse-rs  https://github.com/eugenehp/muse-rs        muse-rs"
+  "awear    https://github.com/eugenehp/awear-rs       awear-rs"
+  "emotibit https://github.com/eugenehp/emotibit-rs    emotibit-rs"
+  "idun     https://github.com/eugenehp/idun-rs        idun-rs"
+  "mendi    https://github.com/eugenehp/mendi          mendi"
+  "mw75     https://github.com/eugenehp/mw75           mw75"
+  "poop     https://github.com/eugenehp/whoop-rs       whoop-rs"
+  "vital    https://github.com/eugenehp/vital-rs       vital-rs:vital/vital-rs"
+  "brainbit    https://github.com/eugenehp/brainbit-rs    brainbit-rs"
+  "brainmaster https://github.com/eugenehp/brainmaster     brainmaster:brainmaster-rs"
+  "brainvision https://github.com/eugenehp/brainvision-rs  brainvision-rs"
+  "cognionics  https://github.com/eugenehp/cognionics      cognionics:cognionics-rs"
+  "emotiv      https://github.com/eugenehp/emotiv-rs       emotiv-rs"
+  "gtec        https://github.com/eugenehp/gtec-rs         gtec-rs"
+  "neurofield  https://github.com/eugenehp/neurofield-rs   neurofield-rs"
+  "neurosity   https://github.com/eugenehp/neurosity-rs    neurosity-rs"
+  "neurosky    https://github.com/eugenehp/neurosky-rs     neurosky-rs"
+)
+
+if [[ -t 1 ]]; then G=$'\033[1;32m'; B=$'\033[1;34m'; Y=$'\033[1;33m'; DIM=$'\033[2m'; R=$'\033[0m'; else G=""; B=""; Y=""; DIM=""; R=""; fi
+
+# cargo on Windows wants C:/… rather than the /c/… git-bash produces.
+to_cargo_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
+checkout() { # $1 = crate, $2 = candidates "a:b"
+  local env="DEVICES_$(tr 'a-z-' 'A-Z_' <<<"$1")"
+  if [[ -n "${!env:-}" ]]; then printf '%s' "${!env}"; return; fi
+  local c
+  IFS=: read -ra cands <<<"$2"
+  for c in "${cands[@]}"; do
+    [[ -f "${DEVICES_DIR}/${c}/Cargo.toml" ]] && { printf '%s' "${DEVICES_DIR}/${c}"; return; }
+  done
+  return 0 # none found: an empty answer, not a failure (set -e)
+}
+
+is_local() { [[ -f "${CONFIG}" ]] && grep -qF "${MARK}" "${CONFIG}"; }
+
+go_local() {
+  local missing=0 line name url cands dir
+  {
+    echo "${MARK}"
+    echo "# Regenerate with scripts/devices local; remove with scripts/devices deployed."
+    for line in "${CRATES[@]}"; do
+      read -r name url cands <<<"${line}"
+      dir="$(checkout "${name}" "${cands}")"
+      if [[ -z "${dir}" ]]; then
+        echo "devices: no checkout for ${name} (looked for ${DEVICES_DIR}/${cands//:/ or ${DEVICES_DIR}/}) — left on GitHub" >&2
+        missing=1
+        continue
+      fi
+      printf '\n[patch."%s"]\n%s = { path = "%s" }\n' "${url}" "${name}" "$(to_cargo_path "${dir}")"
+    done
+  } >"${CONFIG}"
+  [[ ${missing} -eq 0 ]] || printf '%sdevices: some crates stay on GitHub (see above)%s\n' "${Y}" "${R}" >&2
+}
+
+go_deployed() { if is_local; then rm -f "${CONFIG}"; fi; }
+
+status() {
+  if is_local; then
+    printf '%sdevices: LOCAL%s  → %s crate(s) patched via %s\n' "${G}" "${R}" "$(grep -c ' = { path = ' "${CONFIG}")" "${CONFIG}"
+    grep ' = { path = ' "${CONFIG}" | sed -E 's/^([a-z0-9-]+) = \{ path = "(.*)" \}$/     \1 → \2/' | sed "s/^/${DIM}/;s/$/${R}/"
+    printf '%s     Cargo.lock resolves them to paths: do not commit it in this state%s\n' "${DIM}" "${R}"
+  else
+    printf '%sdevices: DEPLOYED%s  → GitHub, at the revisions in Cargo.lock\n' "${B}" "${R}"
+  fi
+}
+
+case "${1:-status}" in
+  local | on) go_local; status ;;
+  deployed | off) go_deployed; status ;;
+  status) status ;;
+  -h | --help | help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+  *) echo "usage: scripts/devices [local|deployed|status]" >&2; exit 2 ;;
+esac

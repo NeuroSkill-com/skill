@@ -12,6 +12,11 @@
 //! cargo run -p skill-app -- --external-daemon   # use a daemon already running
 //! ```
 
+// The debug binary is large enough (~340 MB) that macOS ld notes its unwind
+// table cannot use the compact encoding. That is about size, not a fault, and
+// release builds never reach it; the note would otherwise end every build.
+#![allow(linker_messages)]
+
 mod crash;
 mod daemon;
 mod desktop;
