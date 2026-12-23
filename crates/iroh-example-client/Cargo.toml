@@ -14,7 +14,7 @@ totp-rs = "6.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = { workspace = true }
-base32 = "0.5"
+base32 = "1.0"
 url = "2"
 tempfile = "3"
 

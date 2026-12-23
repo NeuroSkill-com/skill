@@ -245,7 +245,7 @@ rlx-assets        = { git = "https://github.com/MIT-RLX/rlx-models.git", branch 
 anyhow = "1"
 # zstd in pure Rust (terminal logs, iroh payloads, and Parquet via the
 # patched `parquet`). No `cli`: its `libc`; no `legacy`: pre-1.0 frames.
-structured-zstd = { version = "0.4.4", default-features = false, features = [
+structured-zstd = { version = "0.5.0", default-features = false, features = [
     "std", "hash", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon",
 ] }
 thiserror = "2"
