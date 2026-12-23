@@ -172,7 +172,7 @@ function cmdResolveVersion() {
     const tagVer = tag.replace(/^v/, "");
     if (tagVer !== version) {
       error(`Tag version (${tagVer}) does not match VERSION (${version}).`);
-      error("Run npm run bump (writes VERSION + derived files), then re-tag.");
+      error("Run scripts/cli.sh bump (writes VERSION + derived files), then re-tag.");
       process.exit(1);
     }
   }

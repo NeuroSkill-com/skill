@@ -1,7 +1,7 @@
 name: Release setup
 description: >-
   Shared release-job bootstrap: Rust toolchain + Swatinem/rust-cache (registry
-  only; no compiler cache in release jobs, see the step comment), Node 22 + npm ci, optional
+  only; no compiler cache in release jobs, see the step comment), Node 22, optional
   and platform hooks (mac tools, Windows protoc, Linux
   apt/bootstrap).
 
@@ -156,15 +156,6 @@ runs:
       uses: actions/setup-node@v6
       with:
         node-version-file: .nvmrc
-        cache: npm
-
-    - name: Update npm to latest
-      shell: bash
-      run: npm install -g npm@latest
-
-    - name: Install JS dependencies
-      shell: bash
-      run: npm ci
 
     - name: Install protoc (macOS)
       if: inputs.macos-tools == 'true'

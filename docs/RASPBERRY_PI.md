@@ -121,8 +121,8 @@ Follow [`LINUX.md`](LINUX.md) sections 1–5 for the system packages, then:
 
 ```bash
 npm install
-npm run build -- --target aarch64-unknown-linux-gnu --bundles appimage                 # AppImage
-npm run dist:linux:system -- --target aarch64-unknown-linux-gnu --skip-build   # .deb + .rpm
+scripts/cli.sh build --target aarch64-unknown-linux-gnu --bundles appimage                 # AppImage
+scripts/cli.sh dist linux-system --target aarch64-unknown-linux-gnu --skip-build   # .deb + .rpm
 ```
 
 The workspace is large. On an 8 GB Pi 5, add swap and limit parallel jobs or

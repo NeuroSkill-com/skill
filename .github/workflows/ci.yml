@@ -103,7 +103,7 @@ jobs:
           fetch-depth: 1
 
       # Pinned image rather than the runner's apt shellcheck (older, so its
-      # findings drift from what `npm test -- shellcheck` reports locally).
+      # findings drift from what `scripts/cli.sh test shellcheck` reports locally).
       - name: shellcheck (warnings and errors)
         env:
           SHELLCHECK: docker run --rm -v ${{ github.workspace }}:/mnt -w /mnt koalaman/shellcheck:v0.11.0
@@ -470,7 +470,7 @@ jobs:
 
   # ── Frontend ─────────────────────────────────────────────────────────────────
   frontend-check:
-    name: Scripts — i18n + catalogs + biome
+    name: Scripts — i18n + catalogs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -482,25 +482,9 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-          cache: 'npm'
 
-      - name: Update npm to latest
-        run: npm install -g npm@latest
-
-      - name: Cache node_modules
-        id: cache-node-modules
-        uses: actions/cache@v5
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      # Retry handles transient ETXTBSY from esbuild postinstall on Linux.
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci || npm ci
-
-      # The frontend tier of scripts/check.mjs — the same list `npm test -- frontend`
-      # runs locally: translations, biome, catalog/README/HF-cache sync.
+      # The frontend tier of scripts/check.mjs — the same list `scripts/cli.sh test frontend`
+      # runs locally: translations, catalog/README/HF-cache sync.
       - name: Frontend checks (scripts/check.mjs frontend)
         id: frontend_checks
         shell: bash
@@ -632,14 +616,6 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-          cache: 'npm'
-
-      - name: Update npm to latest
-        run: npm install -g npm@latest
-
-      # Retry handles transient ETXTBSY from esbuild postinstall on Linux.
-      - name: Install JS dependencies
-        run: npm ci || npm ci
 
       # Catch PowerShell encoding bugs (e.g. UTF-8 multi-byte sequences that
       # Windows-1252-reading PS5.1 misinterprets as string delimiters) before
@@ -1065,19 +1041,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          cache: 'npm'
-
-      - name: Update npm to latest
-        run: npm install -g npm@latest
-
-      - name: npm audit
-        run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

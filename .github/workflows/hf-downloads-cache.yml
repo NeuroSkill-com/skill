@@ -5,8 +5,8 @@ name: HF downloads cache
 # when the cache drifted. Keeps offline catalog sorting current without
 # requiring network at app runtime.
 #
-# Local:  npm run sync:hf:downloads
-# Check:  npm test -- catalogs
+# Local:  scripts/cli.sh sync hf-downloads
+# Check:  scripts/cli.sh test catalogs
 
 on:
   schedule:
@@ -81,7 +81,7 @@ jobs:
           - Used by the LLM picker to sort families by popularity (desc)
 
           ## Test plan
-          - [ ] \`npm test -- catalogs\`
+          - [ ] \`scripts/cli.sh test catalogs\`
           - [ ] Settings → LLM family dropdown shows popular models first
           EOF
           )"

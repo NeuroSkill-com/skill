@@ -3,9 +3,9 @@
 //
 // release.js — cut a release candidate or a stable release.
 //
-//   npm run release rc        next RC:     0.1.3 → 0.1.4-rc.1,  0.1.4-rc.1 → 0.1.4-rc.2
-//   npm run release stable    stable:      0.1.4-rc.2 → 0.1.4   (no RC yet: 0.1.3 → 0.1.4)
-//   npm run release status    what VERSION says, and where its tag's release stands
+//   scripts/cli.sh release rc        next RC:     0.1.3 → 0.1.4-rc.1,  0.1.4-rc.1 → 0.1.4-rc.2
+//   scripts/cli.sh release stable    stable:      0.1.4-rc.2 → 0.1.4   (no RC yet: 0.1.3 → 0.1.4)
+//   scripts/cli.sh release status    what VERSION says, and where its tag's release stands
 //
 // Both cuts run from main (or a release/* branch, for a hotfix on an older line):
 // bump (version + changelog + commit "<version>"), push the branch, push the tag.
@@ -105,7 +105,7 @@ async function cut(kind, { dryRun, check, crossCheck, force, yes }) {
   // untagged; bump refuses to go past that, so finish the tag first.
   if (!tagExists(`v${current}`) && git("log", "-1", "--format=%s") === current) {
     log(`v${current} was bumped but never tagged; tagging it first`);
-    if (!dryRun) sh("npm", ["run", "-s", "tag"]);
+    if (!dryRun) sh("node", ["scripts/tag.js"]);
   }
 
   // A stable release after RCs ships the RCs' combined notes as its own.
@@ -128,8 +128,8 @@ async function cut(kind, { dryRun, check, crossCheck, force, yes }) {
   if (kind === "stable" && !yes && !(await confirm(next))) fail("Not confirmed. Nothing changed.");
 
   if (crossCheck) {
-    log("npm run check:cross (Windows type-check, so a platform-only break fails before tagging)");
-    sh("npm", ["run", "check:cross"]);
+    log("scripts/cli.sh check cross (Windows type-check, so a platform-only break fails before tagging)");
+    sh("node", ["scripts/check-cross.js"]);
   }
 
   if (fragment) {
@@ -138,10 +138,10 @@ async function cut(kind, { dryRun, check, crossCheck, force, yes }) {
     log(`wrote ${fragmentPath} (${(fragment.match(/^- /gm) ?? []).length} entries from the RC notes)`);
   }
 
-  const bumpArgs = ["run", "bump", "--", next, ...(check ? ["--check"] : []), ...(force ? ["--force"] : [])];
-  log(`npm ${bumpArgs.join(" ")}`);
+  const bumpArgs = ["scripts/bump.js", next, ...(check ? ["--check"] : []), ...(force ? ["--force"] : [])];
+  log(`node ${bumpArgs.join(" ")}`);
   try {
-    sh("npm", bumpArgs);
+    sh("node", bumpArgs);
   } catch (e) {
     // bump reverts its own changes; the notes fragment is ours to remove.
     if (fragmentPath) rmSync(fragmentPath, { force: true });
@@ -150,11 +150,11 @@ async function cut(kind, { dryRun, check, crossCheck, force, yes }) {
 
   log(upstream ? "git push" : `git push -u origin ${branch}`);
   sh("git", upstream ? ["push"] : ["push", "-u", "origin", branch]);
-  sh("npm", ["run", "-s", "tag"]);
+  sh("node", ["scripts/tag.js"]);
 
   console.log("");
   ok(`${tag} pushed — release.yml is building every platform`);
-  dim(`  watch:  npm run release status`);
+  dim(`  watch:  scripts/cli.sh release status`);
   dim(`  ${isRc(next) ? "RC channel users" : "Every user"} gets it once all platforms are built and published.`);
   if (kind === "stable" && branch !== "main") {
     dim(`  ${branch} is a side branch: merge it back into main so main's VERSION moves on.`);
@@ -170,7 +170,7 @@ function status() {
   console.log(`branch   ${git("rev-parse", "--abbrev-ref", "HEAD")}`);
 
   if (!git("ls-remote", "--tags", "origin", `refs/tags/${tag}`)) {
-    console.log(`tag      ${tag} is not on origin yet — npm run release rc|stable cuts the next one`);
+    console.log(`tag      ${tag} is not on origin yet — scripts/cli.sh release rc|stable cuts the next one`);
     return;
   }
   console.log(`tag      ${tag} on origin`);
@@ -211,9 +211,9 @@ function status() {
 // ── Main ────────────────────────────────────────────────────────────────────
 
 const HELP = `
-Usage: npm run release rc     [-- --dry-run] [--check] [--cross-check] [--force]
-       npm run release stable [-- --dry-run] [--check] [--cross-check] [--force] [--yes]
-       npm run release status
+Usage: scripts/cli.sh release rc     [--dry-run] [--check] [--cross-check] [--force]
+       scripts/cli.sh release stable [--dry-run] [--check] [--cross-check] [--force] [--yes]
+       scripts/cli.sh release status
 
   rc        Cut the next release candidate (pre-release, rc update channel).
   stable    Cut the stable version: the current RC's base version, or the next
@@ -226,8 +226,8 @@ pushes the branch and the tag. CI builds all platforms from the tag and publishe
 the release only once every platform succeeded.
 
   --dry-run      Show what would happen; change nothing.
-  --check        Run the full check list (npm test -- full) before bumping.
-  --cross-check  Type-check the Windows build first (npm run check:cross).
+  --check        Run the full check list (scripts/cli.sh test full) before bumping.
+  --cross-check  Type-check the Windows build first (scripts/cli.sh check cross).
   --force        Passed to bump: skip its "previous version is tagged" check.
   --yes, -y      stable: skip the confirmation prompt.
 `;

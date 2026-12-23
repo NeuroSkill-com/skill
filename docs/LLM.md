@@ -27,7 +27,7 @@ persist chat history. Product builds enable one OS umbrella
 | `crates/skill-daemon/src/routes/settings_llm*.rs` | Daemon HTTP surface for LLM config / runtime / chat |
 | `crates/skill-tools/` | Tool defs, parsing, execution + safety hooks |
 | `catalogs/llm_catalog.json` | **Canonical model list** — add models here; no Rust changes needed |
-| `catalogs/hf_downloads_cache.json` | Hub download counts (offline sort) — refresh with `npm run sync:hf:downloads` |
+| `catalogs/hf_downloads_cache.json` | Hub download counts (offline sort) — refresh with `scripts/cli.sh sync hf-downloads` |
 | `crates/skill-app/src/pages/settings/llm.rs` | Settings → LLM (the UI over those routes) |
 
 ## Feature Flags
@@ -170,8 +170,8 @@ The Settings → LLM family picker sorts families by **HuggingFace Hub downloads
 Refresh locally or on CI:
 
 ```bash
-npm run sync:hf:downloads          # crawl Hub + write cache
-npm test -- catalogs    # verify cache covers catalog repos
+scripts/cli.sh sync hf-downloads          # crawl Hub + write cache
+scripts/cli.sh test catalogs    # verify cache covers catalog repos
 ```
 
 The weekly `.github/workflows/hf-downloads-cache.yml` job crawls catalog repos

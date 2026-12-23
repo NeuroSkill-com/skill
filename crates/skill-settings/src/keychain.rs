@@ -24,7 +24,7 @@ const SERVICE: &str = "com.neuroskill.skill";
 
 // ── Debug-build in-memory store ──────────────────────────────────────────────
 //
-// Debug builds (`cargo run`, `npm run dev`, `cargo test`) deliberately avoid the
+// Debug builds (`cargo run`, `scripts/cli.sh dev`, `cargo test`) deliberately avoid the
 // OS keychain — every rebuild produces a binary with a different code
 // signature, which on macOS triggers a fresh authorization prompt. The dev
 // loop becomes unbearable.

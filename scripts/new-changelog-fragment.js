@@ -30,7 +30,7 @@ function parseArgs() {
     if (a === "--category" || a === "-c") {
       category = args[++i] || category;
     } else if (a === "--help" || a === "-h") {
-      console.log("Usage: npm run changes:new -- <name> [--category <Category>]");
+      console.log("Usage: scripts/cli.sh changes new <name> [--category <Category>]");
       console.log(`Categories: ${CATEGORY_ORDER.join(", ")}`);
       process.exit(0);
     } else if (!a.startsWith("-")) {
@@ -41,7 +41,7 @@ function parseArgs() {
   }
 
   if (!name) {
-    throw new Error("Missing fragment name. Example: npm run changes:new -- fix-login-bug --category Bugfixes");
+    throw new Error("Missing fragment name. Example: scripts/cli.sh changes new fix-login-bug --category Bugfixes");
   }
 
   const canonical = CATEGORY_ORDER.find((c) => c.toLowerCase() === category.toLowerCase());

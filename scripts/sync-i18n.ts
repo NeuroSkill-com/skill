@@ -9,9 +9,9 @@
  * sync-i18n.ts — i18n key synchronisation utility
  *
  * Usage:
- *   npx tsx scripts/sync-i18n.ts            # show report
- *   npx tsx scripts/sync-i18n.ts --fix      # write English fallbacks for missing keys
- *   npx tsx scripts/sync-i18n.ts --check    # exit 1 if any keys are missing (for CI)
+ *   node scripts/sync-i18n.ts            # show report
+ *   node scripts/sync-i18n.ts --fix      # write English fallbacks for missing keys
+ *   node scripts/sync-i18n.ts --check    # exit 1 if any keys are missing (for CI)
  *
  * The script diffs every locale directory against en/ (the source of truth).
  * Missing keys are reported per namespace file; with --fix they are appended
@@ -22,7 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discoverLocales, extractKeys, extractKeysFromDir, NS_FILES } from "./lib/i18n-utils";
+import { discoverLocales, extractKeys, extractKeysFromDir, NS_FILES } from "./lib/i18n-utils.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

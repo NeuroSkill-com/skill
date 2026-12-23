@@ -4,7 +4,7 @@
 //
 // Shrink target without losing anything that matters.
 //
-//   npm run clean:rust:debug [-- --dry-run] [-- --rebuild]
+//   scripts/cli.sh clean rust-debug [--dry-run] [--rebuild]
 //
 // target/debug grows with every profile or feature variant that is built, and a
 // clippy run next to a test build roughly doubles it (about 7 GB -> 17 GB). Cargo
@@ -50,7 +50,7 @@ const dryRun = args.includes("--dry-run");
 const rebuild = args.includes("--rebuild");
 for (const a of args) {
   if (!["--dry-run", "--rebuild"].includes(a)) {
-    console.error(`Unknown flag: ${a}\nUsage: npm run clean:rust:debug [-- --dry-run] [-- --rebuild]`);
+    console.error(`Unknown flag: ${a}\nUsage: scripts/cli.sh clean rust-debug [--dry-run] [--rebuild]`);
     process.exit(1);
   }
 }

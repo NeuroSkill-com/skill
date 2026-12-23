@@ -3,7 +3,7 @@
 # Copyright (C) 2026 NeuroSkill.com
 #
 # Pre-commit: the `commit` tier of scripts/check.mjs — staged files only, a few
-# seconds. Run it by hand with `npm test -- commit`; list it with `npm test -- --list`.
+# seconds. Run it by hand with `scripts/cli.sh test commit`; list it with `scripts/cli.sh test --list`.
 
 set -euo pipefail
 

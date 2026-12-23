@@ -57,7 +57,7 @@ members = [
 ]
 
 # The product version, inherited by the shipped crates (skill-app, skill-daemon,
-# skill-tty) via `version.workspace = true`. `npm run bump` writes VERSION and
+# skill-tty) via `version.workspace = true`. `scripts/cli.sh bump` writes VERSION and
 # this line; nothing else carries the version.
 [workspace.package]
 version = "0.1.4"
@@ -164,7 +164,7 @@ libduckdb-sys    = { path = "patches/libduckdb-sys-1.20001.0" }
 # standard, so files either one wrote read with the other. Only
 # `src/compression.rs` (`mod zstd_codec`) and the dependency differ. Named for
 # the version like the DuckDB patch: when parquet moves, re-vendor it, or
-# `npm test`'s lock check fails.
+# `scripts/cli.sh test`'s lock check fails.
 parquet          = { path = "patches/parquet-60.2.0" }
 # Minimal [patch] set that keeps crates.io out of the lock (verified): rlx-models
 # still declares `version = "^0.2.x"` registry deps on the runtime stack, and

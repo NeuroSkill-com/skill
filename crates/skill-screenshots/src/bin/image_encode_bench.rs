@@ -2,7 +2,7 @@
 // Copyright (C) 2026 NeuroSkill.com
 #![allow(clippy::unwrap_used)]
 //! Quick benchmark comparing image encoding strategies used in the screenshot
-//! pipeline.  Run via `npm run bench:screenshot` or directly with
+//! pipeline.  Run via `scripts/cli.sh bench screenshot` or directly with
 //! `cargo run --release -p skill-screenshots --bin image_encode_bench`.
 //!
 //! Tests:

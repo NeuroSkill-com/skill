@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 NeuroSkill.com
+#
+# cli.sh — the project's commands in one place (run, test, release, package,
+# sync, clean). Runs from any working directory.
+#
+#   scripts/cli.sh                 list the commands
+#   scripts/cli.sh help release    only the lines matching "release"
+#   scripts/cli.sh release stable  run one
+#
+# Words may also be joined with ':' (`sync:i18n` = `sync i18n`).
+{
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+usage() {
+  local filter="${1:-}"
+  local b="" d="" r=""
+  if [ -t 1 ]; then b=$'\033[1m' d=$'\033[2m' r=$'\033[0m'; fi
+  local section="" printed=0
+  while IFS= read -r line; do
+    if [ -z "$line" ]; then continue; fi
+    if [ "${line:0:1}" = "#" ]; then
+      section="${line:2}"
+      continue
+    fi
+    if [ -n "$filter" ] && ! grep -qi -- "$filter" <<<"$section $line"; then continue; fi
+    if [ -n "$section" ]; then
+      printf '\n%s%s%s\n' "$b" "$section" "$r"
+      section=""
+    fi
+    printf '  %-26s %s%s%s\n' "${line%%|*}" "$d" "${line#*|}" "$r"
+    printed=1
+  done <<'EOF'
+# Getting started
+setup [--yes]|Install the platform build dependencies and the git hooks
+setup build-cache|Install kache (or sccache) and mold to speed up Rust builds
+pull|git pull and update submodules
+# Run the app
+dev|Run the app (debug build, the daemon inside)
+dev app|Run the dev app with an isolated HOME (scripts/dev-app.sh)
+stop|Stop every running skill-daemon
+neuroloop|Build and run the NeuroLoop coding agent (needs npm in neuroloop/)
+health|Inspect ~/.skill: sessions, history, search indices, data integrity
+# Tests and checks
+test [tier|steps…]|The fast check tier; `test full`, `test push`, `test --list`
+test llm|LLM end-to-end through a real daemon (the real rlx canary)
+test device-health|Device health notice scenarios
+check cross|Type-check the Windows daemon and app via cargo-xwin (~4.5 min)
+verify rpm|Build and verify the RPM in Docker
+# Release
+release status|VERSION, its tag, the release.yml build and the GitHub release
+release rc|Cut the next RC: bump, commit, push branch + tag
+release stable|Cut the stable version: bump, commit, push branch + tag
+release --help|Release flags: --dry-run --check --cross-check --force --yes
+changes new <name>|Add a changelog fragment [--category <Category>]
+changes fix|Validate and fix changelog fragments in changes/unreleased
+bump|Lower level: write VERSION + Cargo version, compile changelog, commit
+tag|Lower level: tag HEAD as v<VERSION> and push the tag
+ci dry-run|Dry-run the CI release steps locally
+# Build and package
+build|Build the app + skill-tty, release (compile-product)
+dist mac|Build, assemble the .app and create the DMG
+dist win|Build and create the Windows NSIS installer
+dist linux|Package the Linux distribution
+dist linux-system|Package the Linux system bundles
+brew cask|Generate the Homebrew cask
+# rlx source
+rlx [local|deployed|bump]|Show or switch where rlx builds from (scripts/rlx)
+# Sync generated files
+sync i18n [--fix]|Report (or fill in) missing translation keys
+sync llm-catalog|Rewrite the LLM catalog
+sync hf-downloads|Refresh the cached Hugging Face download counts
+sync readme|Sync the supported-devices list in the README
+# Misc
+bench screenshot|Screenshot image-encode benchmark
+copy neutts-samples|Copy the NeuTTS voice samples
+clean|clean deps + clean rust
+clean deps|Remove node_modules and gitignored JS / Xcode build artifacts
+clean rust|Remove the Rust target directories
+clean rust-debug|Shrink target/debug to the current build only [--dry-run|--rebuild]
+EOF
+  if [ "$printed" = 0 ]; then
+    echo "No commands match \"$filter\". Run scripts/cli.sh help for the full list." >&2
+    return 1
+  fi
+  if [ -z "$filter" ]; then printf '\n%sUsage:%s scripts/cli.sh <command> [args]\n' "$b" "$r"; fi
+}
+
+unknown() {
+  echo "cli.sh: unknown command: $*" >&2
+  echo "Run scripts/cli.sh help for the list." >&2
+  exit 2
+}
+
+hooks() { git config core.hooksPath .githooks 2>/dev/null || true; }
+
+# `sync:i18n` → `sync i18n`; `clean:rust:debug` → `clean rust-debug`.
+if [ $# -gt 0 ] && [[ "$1" == *:* ]]; then
+  first="${1%%:*}" rest="${1#*:}"
+  shift
+  set -- "$first" "${rest//:/-}" "$@"
+fi
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+sub="${1:-}"
+
+case "$cmd" in
+  help | -h | --help) usage "$@" ;;
+
+  setup)
+    case "$sub" in
+      build-cache) shift; exec bash scripts/setup-build-cache.sh "$@" ;;
+      *) hooks; exec bash scripts/setup-dev.sh "$@" ;;
+    esac ;;
+  hooks) hooks ;;
+  pull) git pull && git submodule update --init --recursive ;;
+
+  dev)
+    case "$sub" in
+      app) shift; exec bash scripts/dev-app.sh "$@" ;;
+      *) node scripts/check-rust-version.mjs; exec cargo run -p skill-app "$@" ;;
+    esac ;;
+  stop) exec node scripts/stop-daemon.mjs "$@" ;;
+  neuroloop) cd neuroloop && npm run build && exec node dist/neuroloop.js "$@" ;;
+  health) exec node scripts/health.mjs "$@" ;;
+
+  test)
+    case "$sub" in
+      llm | llm-daemon-e2e) shift; exec python3 scripts/llm-daemon-e2e/run_one.py "$@" ;;
+      device-health) shift; exec python3 scripts/device-health-scenarios.py "$@" ;;
+      *) exec node scripts/check.mjs "$@" ;;
+    esac ;;
+  check)
+    case "$sub" in
+      cross) shift; exec node scripts/check-cross.js "$@" ;;
+      *) unknown check "$@" ;;
+    esac ;;
+  verify)
+    case "$sub" in
+      rpm) shift; exec bash scripts/verify-rpm-docker.sh "$@" ;;
+      *) unknown verify "$@" ;;
+    esac ;;
+
+  release) exec node scripts/release.js "$@" ;;
+  bump) exec node scripts/bump.js "$@" ;;
+  tag) exec node scripts/tag.js "$@" ;;
+  changes)
+    case "$sub" in
+      new) shift; exec node scripts/new-changelog-fragment.js "$@" ;;
+      fix) shift; exec node scripts/check-changelog-fragments.js --fix "$@" ;;
+      *) unknown changes "$@" ;;
+    esac ;;
+  ci)
+    case "$sub" in
+      dry-run) shift; exec node scripts/ci.mjs dry-run-release "$@" ;;
+      *) unknown ci "$@" ;;
+    esac ;;
+
+  build) exec node scripts/compile-product.mjs "$@" ;;
+  dist)
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+      mac)
+        node scripts/compile-product.mjs "$@"
+        bash scripts/assemble-macos-app.sh
+        exec bash scripts/create-macos-dmg.sh ;;
+      win)
+        node scripts/compile-product.mjs --target x86_64-pc-windows-msvc "$@"
+        node scripts/assemble-native.mjs --target x86_64-pc-windows-msvc --version "$(head -n1 VERSION)"
+        exec powershell -ExecutionPolicy Bypass -File scripts/create-windows-nsis.ps1 ;;
+      linux) exec bash scripts/package-linux-dist.sh "$@" ;;
+      linux-system) exec bash scripts/package-linux-system-bundles.sh "$@" ;;
+      *) unknown dist "$sub" ;;
+    esac ;;
+  brew)
+    case "$sub" in
+      cask | cask-generate) shift; exec bash scripts/generate-homebrew-cask.sh "$@" ;;
+      *) unknown brew "$@" ;;
+    esac ;;
+
+  rlx) exec bash scripts/rlx "$@" ;;
+
+  sync)
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+      i18n) exec node scripts/sync-i18n.ts "$@" ;;
+      i18n-fix) exec node scripts/sync-i18n.ts --fix "$@" ;;
+      llm-catalog | llm) exec node scripts/sync-llm-catalog.js --write "$@" ;;
+      hf-downloads | hf) exec node scripts/update-hf-downloads-cache.mjs --write "$@" ;;
+      readme | readme-supported) exec node scripts/sync-readme-supported.js "$@" ;;
+      *) unknown sync "$sub" ;;
+    esac ;;
+
+  bench)
+    case "$sub" in
+      screenshot) shift; exec cargo run --release -p skill-screenshots --bin image_encode_bench "$@" ;;
+      *) unknown bench "$@" ;;
+    esac ;;
+  copy)
+    case "$sub" in
+      neutts-samples) shift; exec bash scripts/copy-neutts-samples.sh "$@" ;;
+      *) unknown copy "$@" ;;
+    esac ;;
+  clean)
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+      "") node scripts/clean.js && exec node scripts/clean-rust.js ;;
+      deps) exec node scripts/clean.js "$@" ;;
+      rust) exec node scripts/clean-rust.js "$@" ;;
+      rust-debug) exec node scripts/slim-target.js "$@" ;;
+      *) unknown clean "$sub" ;;
+    esac ;;
+
+  *) unknown "$cmd" "$@" ;;
+esac
+exit
+}

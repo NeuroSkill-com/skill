@@ -44,7 +44,7 @@ include = [
 # targeting is handled at two levels:
 #
 #   1. npm builds (recommended):
-#        npm run build                ← scripts/compile-product.mjs picks the target
+#        scripts/cli.sh build                ← scripts/compile-product.mjs picks the target
 #        macOS  → --target aarch64-apple-darwin
 #        Windows/Linux → host triple
 #

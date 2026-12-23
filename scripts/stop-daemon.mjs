@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// Stop every running skill-daemon (`npm run stop`).
+// Stop every running skill-daemon (`scripts/cli.sh stop`).
 //
 // Matches the exact process name. `pkill -f skill-daemon` matched whole command
 // lines, so on Linux it also killed the `sh -c` npm ran it in, and anywhere it

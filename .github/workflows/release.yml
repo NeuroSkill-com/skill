@@ -1,6 +1,6 @@
 name: Release
 
-# One version tag → one release. `npm run release rc|stable` pushes the tag.
+# One version tag → one release. `scripts/cli.sh release rc|stable` pushes the tag.
 #
 #   build-mac / build-windows / build-linux   build + sign each platform in
 #                                             parallel; each stages its assets

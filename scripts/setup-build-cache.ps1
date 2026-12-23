@@ -148,13 +148,13 @@ Write-Host "================================================================" -F
 Write-Host ""
 
 if (Test-CommandExists "kache") {
-  Write-Host "[OK] kache: enabled (auto-detected by npm run dev / npm run build)" -ForegroundColor Green
+  Write-Host "[OK] kache: enabled (auto-detected by the dev and build commands)" -ForegroundColor Green
   Write-Host "     Run 'kache init' to use it for plain cargo commands too." -ForegroundColor Cyan
   if (Test-CommandExists "sccache") {
     Write-Host "     sccache is installed too; kache takes precedence." -ForegroundColor Cyan
   }
 } elseif (Test-CommandExists "sccache") {
-  Write-Host "[OK] sccache: enabled (auto-detected by npm run dev / npm run build)" -ForegroundColor Green
+  Write-Host "[OK] sccache: enabled (auto-detected by the dev and build commands)" -ForegroundColor Green
   try {
     $stats = & sccache --show-stats 2>&1
     $loc = ($stats | Select-String "Cache location" | ForEach-Object { $_ -replace '.*:\s*', '' })
@@ -166,9 +166,9 @@ if (Test-CommandExists "kache") {
 
 Write-Host ""
 Write-Host "No config files were modified. The build wrapper auto-detects" -ForegroundColor Cyan
-Write-Host "kache or sccache at build time. Just run: npm run dev" -ForegroundColor Cyan
+Write-Host "kache or sccache at build time. Just run: cargo run -p skill-app" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "To disable at build time:" -ForegroundColor Cyan
-Write-Host '  $env:SKILL_NO_KACHE="1"; npm run build     # use sccache instead' -ForegroundColor White
-Write-Host '  $env:SKILL_NO_SCCACHE="1"; npm run build   # skip sccache' -ForegroundColor White
+Write-Host '  $env:SKILL_NO_KACHE="1"; node scripts/compile-product.mjs     # use sccache instead' -ForegroundColor White
+Write-Host '  $env:SKILL_NO_SCCACHE="1"; node scripts/compile-product.mjs   # skip sccache' -ForegroundColor White
 Write-Host ""

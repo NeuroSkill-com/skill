@@ -4,14 +4,14 @@
 //
 // Tag HEAD as v<VERSION> and push the tag to every remote.
 //
-//   npm run tag [-- --no-verify]
+//   scripts/cli.sh tag [--no-verify]
 //
 // Idempotent, so a run that died after creating the tag can simply be repeated:
 // a tag already on HEAD is pushed (or skipped where the remote already has it).
 // A tag that exists but points somewhere else is never moved or overwritten: that
 // is a published release (or a collision with one), and the script says so.
 //
-// `--no-verify` skips the pre-push hook (`npm test -- push`) for the tag push.
+// `--no-verify` skips the pre-push hook (`scripts/cli.sh test push`) for the tag push.
 
 import { execFileSync } from "node:child_process";
 import { readVersionFile } from "./version-utils.mjs";

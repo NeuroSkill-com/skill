@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # ── Development environment setup ──────────────────────────────────────────────
 #
-# Installs all platform-specific build dependencies so that `npm run dev`
-# and `npm run build` work out of the box.
+# Installs all platform-specific build dependencies so that `scripts/cli.sh dev`
+# and `scripts/cli.sh build` work out of the box.
 #
 # Usage:
-#   npm run setup              # interactive — prompts before installing
-#   npm run setup -- --yes     # non-interactive — installs everything
+#   scripts/cli.sh setup          # interactive — prompts before installing
+#   scripts/cli.sh setup --yes    # non-interactive — installs everything
 #
 # What it installs:
 #
@@ -29,7 +29,7 @@
 #       ~/.local (checksum-verified, no sudo), linked into ~/.local/bin
 #
 # After running this script, optionally run:
-#   npm run setup:build-cache    # kache (preferred) or sccache, plus mold
+#   scripts/cli.sh setup build-cache    # kache (preferred) or sccache, plus mold
 
 set -euo pipefail
 
@@ -78,9 +78,9 @@ else
   exit 1
 fi
 
-# Keep in sync with "engines" in package.json.
+# The scripts are plain Node: 22.18 runs the .ts ones without a build step.
 NODE_MIN_MAJOR=22
-NODE_MIN_MINOR=17
+NODE_MIN_MINOR=18
 # Release line installed when Node is missing or too old (CI uses 22 too).
 NODE_INSTALL_LINE=22
 NODE_HOME_BIN="$HOME/.local/bin"
@@ -164,7 +164,7 @@ if node_is_new_enough; then
   ok "Node.js: $(node --version)"
 else
   if command_exists node; then
-    warn "Node.js $(node --version) is too old: SvelteKit 3 and Vitest 5 need ${NODE_MIN_MAJOR}.${NODE_MIN_MINOR} or newer"
+    warn "Node.js $(node --version) is too old: the scripts need ${NODE_MIN_MAJOR}.${NODE_MIN_MINOR} or newer"
   else
     warn "Node.js not found (need ${NODE_MIN_MAJOR}.${NODE_MIN_MINOR} or newer)"
   fi
@@ -175,13 +175,6 @@ else
     err "Install Node.js ${NODE_MIN_MAJOR}.${NODE_MIN_MINOR} or newer from https://nodejs.org/, then rerun"
     exit 1
   fi
-fi
-
-if command_exists npm; then
-  ok "npm: $(npm --version)"
-else
-  err "npm not found"
-  exit 1
 fi
 
 echo ""
@@ -303,7 +296,7 @@ elif [[ "$OS" == "Linux" ]]; then
   fi
 
   # Build acceleration (sccache, mold, clang). kache, the preferred compiler
-  # cache, is not in distro repos; `npm run setup:build-cache` installs it.
+  # cache, is not in distro repos; `scripts/cli.sh setup build-cache` installs it.
   echo ""
   info "Build acceleration tools:"
   ACCEL_MISSING=()
@@ -341,25 +334,10 @@ else
   exit 0
 fi
 
-# ── npm install ────────────────────────────────────────────────────────────────
+# ── Git hooks ─────────────────────────────────────────────────────────────────
 
 echo ""
-if [[ -d "node_modules" ]]; then
-  ok "node_modules exists"
-else
-  # `npm ci` installs exactly what package-lock.json records, as CI does.
-  # A fresh `npm install` re-resolves and can fail on peer ranges the lockfile
-  # already settled (#81).
-  if [[ -f "package-lock.json" ]]; then
-    NPM_INSTALL=(npm ci)
-  else
-    NPM_INSTALL=(npm install)
-  fi
-  if confirm "Run ${NPM_INSTALL[*]}?"; then
-    "${NPM_INSTALL[@]}"
-    INSTALLED+=("node_modules")
-  fi
-fi
+git config core.hooksPath .githooks 2>/dev/null && ok "git hooks: .githooks"
 
 # ── Summary ────────────────────────────────────────────────────────────────────
 
@@ -381,8 +359,8 @@ fi
 
 echo ""
 info "Optional next steps:"
-echo "  npm run setup:build-cache      # kache (preferred) or sccache, plus mold"
+echo "  scripts/cli.sh setup build-cache   # kache (preferred) or sccache, plus mold"
 echo ""
 info "Start developing:"
-echo "  npm run dev"
+echo "  scripts/cli.sh dev"
 echo ""

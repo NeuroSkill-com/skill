@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Run PSScriptAnalyzer on every tracked PowerShell script (`npm test -- pwsh`, CI).
+  Run PSScriptAnalyzer on every tracked PowerShell script (`scripts/cli.sh test pwsh`, CI).
 
 .DESCRIPTION
   Uses the rules in PSScriptAnalyzerSettings.psd1 at the repo root. Installs the

@@ -165,9 +165,9 @@ function main() {
   const i18nMap = parseI18nMap(en);
   const companies = parseSupportedCompanies(deviceRs, i18nMap);
 
-  const devicesBlock = ["<!-- Run: npm run sync:readme:supported -->", buildDeviceSection(companies)].join("\n");
+  const devicesBlock = ["<!-- Run: scripts/cli.sh sync readme -->", buildDeviceSection(companies)].join("\n");
 
-  const modelsBlock = ["<!-- Run: npm run sync:readme:supported -->", buildModelsSection(exgCatalog)].join("\n");
+  const modelsBlock = ["<!-- Run: scripts/cli.sh sync readme -->", buildModelsSection(exgCatalog)].join("\n");
 
   let next = replaceBetween(
     readme,
@@ -185,7 +185,7 @@ function main() {
 
   if (MODE === "check") {
     if (next !== readme) {
-      console.error("README supported sections are out of date. Run: npm run sync:readme:supported");
+      console.error("README supported sections are out of date. Run: scripts/cli.sh sync readme");
       process.exit(1);
     }
     console.log("README supported sections are up to date.");

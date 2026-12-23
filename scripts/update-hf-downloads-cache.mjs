@@ -223,7 +223,7 @@ async function checkCache() {
   const existing = await loadExistingCache();
   if (!existing) {
     console.error(`hf-downloads-cache: missing ${path.relative(ROOT, CACHE_PATH)}`);
-    console.error("  run: npm run sync:hf:downloads");
+    console.error("  run: scripts/cli.sh sync hf-downloads");
     process.exitCode = 1;
     return;
   }
@@ -245,13 +245,13 @@ async function checkCache() {
       `hf-downloads-cache: ${missing.length} catalog repo(s) missing from cache:\n` +
         missing.map((r) => `  - ${r}`).join("\n"),
     );
-    console.error("  run: npm run sync:hf:downloads");
+    console.error("  run: scripts/cli.sh sync hf-downloads");
     process.exitCode = 1;
   }
 
   if (ageDays > STALE_DAYS) {
     console.warn(
-      `hf-downloads-cache: stale (>${STALE_DAYS}d). Consider refreshing with npm run sync:hf:downloads`,
+      `hf-downloads-cache: stale (>${STALE_DAYS}d). Consider refreshing with scripts/cli.sh sync hf-downloads`,
     );
   }
 

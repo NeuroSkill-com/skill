@@ -5,7 +5,7 @@
 //
 // Every RC's notes land in `changes/releases/<base>-rc.<n>.md`, holding only the
 // fragments that went into *that* candidate (rc.2's file may be a single bullet).
-// A stable release is the sum of all of them, so `npm run release -- --stable`
+// A stable release is the sum of all of them, so `scripts/cli.sh release stable`
 // builds its fragment from every RC file, grouped by category, with repeats removed.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";

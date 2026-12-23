@@ -19,7 +19,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/status", get(api_status))
         .route("/api/sessions", get(api_sessions))
         .route("/api/label", post(api_create_label))
-        // REST shortcuts used by test.ts and external integrations
+        // REST shortcuts used by external integrations
         .route("/say", post(api_say))
         .route("/dnd", get(api_dnd_get).post(api_dnd_set))
         .route("/batch", post(api_batch))

@@ -4,7 +4,7 @@
 //
 // Type-check the builds a macOS `cargo check` cannot see.
 //
-//   npm run check:cross [-- --only daemon|app]
+//   scripts/cli.sh check cross [--only daemon|app]
 //
 // Code behind `cfg(not(target_os = "macos"))` or `cfg(windows)` is invisible to a
 // local check, so a dependency bump can break it and nothing complains until the
@@ -32,7 +32,7 @@ let only = null;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--only" && CHECKS[args[i + 1]]) only = args[++i];
   else {
-    console.error("Usage: npm run check:cross [-- --only daemon|app]");
+    console.error("Usage: scripts/cli.sh check cross [--only daemon|app]");
     process.exit(1);
   }
 }

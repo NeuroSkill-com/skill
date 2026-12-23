@@ -57,7 +57,7 @@ Install from https://nodejs.org (LTS recommended).
 
 ### 4a. NSIS (for installer packaging)
 
-Required for `npm run dist:win`:
+Required for `scripts/cli.sh dist win`:
 
 ```powershell
 winget install NSIS.NSIS
@@ -127,13 +127,13 @@ winget install Git.Git
 npm install
 
 # The app (the daemon inside), release, for x86_64-pc-windows-msvc
-npm run build
+scripts/cli.sh build
 ```
 
 ### Build the installer
 
 ```powershell
-npm run dist:win
+scripts/cli.sh dist win
 ```
 
 What this does:
@@ -153,7 +153,7 @@ runs it.
 
 ### Installer walkthrough (Windows)
 
-After running `npm run dist:win`, open the generated installer and follow this flow:
+After running `scripts/cli.sh dist win`, open the generated installer and follow this flow:
 
 1. Open installer executable
 

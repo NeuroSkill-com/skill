@@ -13,7 +13,7 @@ changes/unreleased/fix-copy-paste-macos.md
 changes/unreleased/refactor-extract-skill-eeg.md
 
 # or use the scaffold command
-npm run changes:new -- fix-copy-paste-macos --category Bugfixes
+scripts/cli.sh changes new fix-copy-paste-macos --category Bugfixes
 ```
 
 ### Fragment format
@@ -40,12 +40,12 @@ Validation rules (enforced by hooks/CI/bump):
 - each category section must contain at least one `- ` bullet
 
 Helper commands:
-- `npm run check:changelog` — validate unreleased fragments
-- `npm run check:changelog:fix` — auto-normalize category heading casing (e.g. `### bugfixes` → `### Bugfixes`)
+- `node scripts/check-changelog-fragments.js` — validate unreleased fragments
+- `scripts/cli.sh changes fix` — auto-normalize category heading casing (e.g. `### bugfixes` → `### Bugfixes`)
 
 ## Compiling a release
 
-Happens automatically during `npm run bump`:
+Happens automatically during `scripts/cli.sh bump`:
 
 1. Reads all `.md` files from `changes/unreleased/`
 2. Groups entries by category in canonical order
@@ -56,7 +56,7 @@ Happens automatically during `npm run bump`:
 Can also be run standalone:
 
 ```bash
-npm run compile:changelog -- 0.0.38            # compile + rebuild
+node scripts/compile-changelog.js 0.0.38       # compile + rebuild
 node scripts/compile-changelog.js 0.0.38 2026-03-15  # explicit date
 node scripts/compile-changelog.js --rebuild    # rebuild from archives only
 ```

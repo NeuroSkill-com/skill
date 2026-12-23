@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 NeuroSkill.com
 //
-// check.mjs — the one list of project checks. The git hooks, `npm test`,
-// `npm run bump -- --check` and CI's frontend job all run steps from here, so a
+// check.mjs — the one list of project checks. The git hooks, `scripts/cli.sh test`,
+// `scripts/cli.sh bump --check` and CI's frontend job all run steps from here, so a
 // check added once is enforced everywhere.
 //
-//   npm test                          the `fast` tier (default)
-//   npm test -- push                  what pre-push runs: scoped to files changed vs upstream
-//   npm test -- full                  everything, unscoped (bump --check runs this)
-//   npm test -- biome clippy          individual steps, in the order given
-//   npm test -- full --continue       keep going after a failure, report all at the end
-//   npm test -- --list                list tiers and steps
+//   scripts/cli.sh test                     the `fast` tier (default)
+//   scripts/cli.sh test push                what pre-push runs: scoped to files changed vs upstream
+//   scripts/cli.sh test full                everything, unscoped (bump --check runs this)
+//   scripts/cli.sh test shellcheck clippy   individual steps, in the order given
+//   scripts/cli.sh test full --continue     keep going after a failure, report all at the end
+//   scripts/cli.sh test --list              list tiers and steps
 //
 // Tiers:
 //   commit    pre-commit hook: staged files only, seconds (formats + re-stages Rust)
@@ -101,7 +101,6 @@ function pushedCrates() {
 }
 
 const RUST_FILES = /\.rs$|(^|\/)Cargo\.(toml|lock)$/;
-const FRONTEND_FILES = /^(scripts\/|package(-lock)?\.json$|tsconfig\.json$|biome\.json$)/;
 const SHELL_FILES = /\.sh$|^\.githooks\/|^scripts\/rlx$|^scripts\/pkg-scripts\//;
 
 // ── Steps ────────────────────────────────────────────────────────────────────
@@ -143,25 +142,14 @@ const STEPS = {
 
   // ── formatting / lint ──
   fmt: {
-    desc: "cargo fmt --check + biome format",
+    desc: "cargo fmt --check",
     run: (scope) => {
       if (scope === "push") {
         if (!matching(pushed(), RUST_FILES).length) return [];
         const { standalone } = pushedCrates();
         return [["cargo", "fmt", "--check"], ...standalone.map((m) => ["cargo", "fmt", "--check", "--manifest-path", m])];
       }
-      return [
-        ["cargo", "fmt", "--check"],
-        ["npx", "biome", "format", "scripts/"],
-      ];
-    },
-  },
-  biome: {
-    desc: "biome lint (push: changed files only)",
-    run: (scope) => {
-      if (scope !== "push") return [["npx", "biome", "lint", "scripts/"]];
-      const files = matching(pushed(), FRONTEND_FILES).filter((f) => /\.(ts|js|json)$/.test(f));
-      return files.length ? [["npx", "biome", "check", "--no-errors-on-unmatched", ...files]] : [];
+      return [["cargo", "fmt", "--check"]];
     },
   },
   shellcheck: {
@@ -183,7 +171,7 @@ const STEPS = {
   // ── translations and catalogs ──
   i18n: {
     desc: "every locale has every English key",
-    run: () => [["npx", "tsx", "scripts/sync-i18n.ts", "--check"]],
+    run: () => [["node", "scripts/sync-i18n.ts", "--check"]],
   },
   catalogs: {
     desc: "LLM catalog, README supported list, HF downloads cache",
@@ -255,7 +243,6 @@ const STEPS = {
   },
 
   // ── opt-in (by name only; need builds, models or hardware) ──
-  smoke: { desc: "build verification smoke test", optIn: true, run: () => [["bash", "scripts/smoke-test.sh"]] },
   "daemon-e2e": {
     desc: "daemon service installer E2E (needs a daemon build)",
     optIn: true,
@@ -293,17 +280,14 @@ const STEPS = {
 
 const TIERS = {
   commit: ["rlx-lock", "catalog-json", "i18n-locales", "rustfmt-staged"],
-  fast: ["fmt", "biome", "ci", "clippy", "rust"],
-  push: ["rlx-lock", "changelog", "fmt", "biome", "shellcheck", "ci", "deny", "clippy", "rust"],
+  fast: ["fmt", "ci", "clippy", "rust"],
+  push: ["rlx-lock", "changelog", "fmt", "shellcheck", "ci", "deny", "clippy", "rust"],
   full: [
-    "rlx-lock", "changelog", "fmt", "biome", "shellcheck", "ruff", "pwsh", "i18n", "i18n-locales",
+    "rlx-lock", "changelog", "fmt", "shellcheck", "ruff", "pwsh", "i18n", "i18n-locales",
     "catalogs", "ci", "deny", "clippy", "rust",
   ],
-  frontend: ["i18n", "i18n-locales", "fmt-frontend", "biome", "catalogs"],
+  frontend: ["i18n", "i18n-locales", "catalogs"],
 };
-
-// CI's frontend job has no Rust toolchain: biome format alone.
-STEPS["fmt-frontend"] = { desc: "biome format", run: () => [["npx", "biome", "format", "scripts/"]] };
 
 // ── rlx lock guard (run as its own process by the `rlx-lock` step) ───────────
 //

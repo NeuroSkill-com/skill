@@ -3,9 +3,9 @@
 ## Prerequisites
 
 - **Rust** (latest stable) via [rustup](https://rustup.rs/)
-- **Node.js** ≥ 22.17 with npm, for the build and check scripts (CI uses 22). `npm run setup` offers to install Node 22 into `~/.local` if it is missing or older
+- **Node.js** ≥ 22.18, for the build and check scripts (CI uses 22); no `npm install` needed. `scripts/cli.sh setup` offers to install Node 22 into `~/.local` if it is missing or older
 - **Platform SDKs**: Xcode (macOS), Visual Studio Build Tools + LLVM (Windows), build-essential (Linux)
-- **CMake** and **protoc** (`brew install cmake protobuf` on macOS); `npm run setup` checks for both
+- **CMake** and **protoc** (`brew install cmake protobuf` on macOS); `scripts/cli.sh setup` checks for both
 - **Vulkan SDK** (optional Linux tooling; LLM GPU backends use OS umbrellas `apple` / `linux` / `windows`)
 
 ## Quick Start
@@ -16,7 +16,7 @@ git clone https://github.com/NeuroSkill-com/skill.git
 cd skill
 
 # Install all platform dependencies + JS deps (interactive)
-npm run setup
+scripts/cli.sh setup
 
 # Ensure Rust is up to date (CI uses latest stable; clippy needs >= 1.95)
 rustup update stable
@@ -25,15 +25,15 @@ rustup update stable
 hf download Zyphra/ZUNA
 
 # Run the app (debug build; the daemon runs inside it)
-npm run dev
+scripts/cli.sh dev
 
 # Or build a release bundle
-npm run dist:mac    # dist:linux, dist:win
+scripts/cli.sh dist mac    # dist:linux, dist:win
 ```
 
-`npm run setup` auto-detects your platform and installs everything needed
+`scripts/cli.sh setup` auto-detects your platform and installs everything needed
 (protobuf, OpenMP, GNU ar, sccache, etc.).  Pass `--yes` to skip prompts.
-`npm run setup:build-cache` adds optional build acceleration (see
+`scripts/cli.sh setup build-cache` adds optional build acceleration (see
 [Build acceleration](#build-acceleration)). A local [RLX](https://github.com/MIT-RLX/rlx)
 checkout is **not** needed; see [RLX](#rlx) if you work on rlx itself.
 
@@ -85,8 +85,8 @@ checkout is **not** needed; see [RLX](#rlx) if you work on rlx itself.
 │   └── widgets/             # macOS WidgetKit extension
 ├── skills/                  # Pluggable skill definitions (markdown + manifests)
 ├── scripts/                 # Build, CI & test scripts (Node.js + bash, no Python)
-│   ├── check.mjs            # The one list of checks (npm test, git hooks, CI)
-│   ├── release.js           # npm run release rc|stable|status
+│   ├── check.mjs            # The one list of checks (scripts/cli.sh test, git hooks, CI)
+│   ├── release.js           # scripts/cli.sh release rc|stable|status
 │   ├── ci.mjs               # Cross-platform CI helpers
 │   └── shell-hooks/         # zsh/bash/fish/PowerShell preexec hooks
 ├── docs/                    # Architecture + coverage docs
@@ -100,21 +100,21 @@ See `AGENTS.md` for the authoritative crate inventory and architecture rules.
 
 ### Checks and tests
 
-Every check lives in one list, `scripts/check.mjs`. `npm test`, both git
-hooks, `npm run bump -- --check` and CI's frontend job all run steps from it,
+Every check lives in one list, `scripts/check.mjs`. `scripts/cli.sh test`, both git
+hooks, `scripts/cli.sh bump --check` and CI's frontend job all run steps from it,
 so a check added there is enforced everywhere.
 
 ```bash
-npm test                        # fast tier: fmt, biome, ci, clippy, tier-1 Rust tests
-npm test -- push                # what pre-push runs: everything, scoped to what your push changes
-npm test -- full                # every check, unscoped (deny, shellcheck, ruff, catalogs, all Rust tests, …)
-npm test -- biome clippy        # individual steps, in the order given
-npm test -- full --continue     # don't stop at the first failure
-npm test -- --list              # every tier and step
+scripts/cli.sh test                     # fast tier: fmt, ci, clippy, tier-1 Rust tests
+scripts/cli.sh test push                # what pre-push runs: everything, scoped to what your push changes
+scripts/cli.sh test full                # every check, unscoped (deny, shellcheck, ruff, catalogs, all Rust tests, …)
+scripts/cli.sh test shellcheck clippy   # individual steps, in the order given
+scripts/cli.sh test full --continue     # don't stop at the first failure
+scripts/cli.sh test --list              # every tier and step
 
-npm test -- llm-e2e             # opt-in steps need models, builds or hardware:
-npm test -- mlx-e2e             #   llm-e2e, mlx-e2e, smoke, daemon-e2e,
-npm test -- widgets             #   widgets
+scripts/cli.sh test llm-e2e             # opt-in steps need models, builds or hardware:
+scripts/cli.sh test mlx-e2e             #   llm-e2e, mlx-e2e, daemon-e2e,
+scripts/cli.sh test widgets             #   widgets
 ```
 
 Steps whose tool is not installed (shellcheck, ruff, pwsh, cargo-deny) are
@@ -122,17 +122,17 @@ skipped with a note; CI runs them.
 
 > **Tip:** Install [kache](https://github.com/kunobi-ninja/kache)
 > (`brew install kunobi-ninja/kunobi/kache && kache init`) for faster clean rebuilds and
-> cache reuse across worktrees. `npm test` and the build scripts prefer kache, then sccache.
+> cache reuse across worktrees. `scripts/cli.sh test` and the build scripts prefer kache, then sccache.
 
 See [docs/TEST-COVERAGE.md](docs/TEST-COVERAGE.md) for a detailed coverage analysis and gaps.
 
 ### Git hooks
 
-`npm ci` points git at `.githooks/`:
+`scripts/cli.sh setup` points git at `.githooks/` (or run `scripts/cli.sh hooks`):
 
-- **pre-commit** — `npm test -- commit`: rlx pin guard, `llm_catalog.json`
+- **pre-commit** — `scripts/cli.sh test commit`: rlx pin guard, `llm_catalog.json`
   parses, i18n locales (when staged), `cargo fmt` (formats and re-stages staged `.rs`). Seconds.
-- **pre-push** — `npm test -- push`: changelog fragments, plus fmt / biome /
+- **pre-push** — `scripts/cli.sh test push`: changelog fragments, plus fmt /
   shellcheck / ci self-test / deny / clippy / cargo test for what the
   push changes. `PREPUSH_FULL=1 git push` runs the unscoped `full` tier;
   `git push --no-verify` skips it.
@@ -140,18 +140,15 @@ See [docs/TEST-COVERAGE.md](docs/TEST-COVERAGE.md) for a detailed coverage analy
 ### Fixing and formatting
 
 ```bash
-npm run lint:fix              # biome lint + fixes
-npm run format                # biome format
 cargo fmt
-npm run sync:i18n:fix         # add missing translation keys
-npm run audit:i18n            # unused / undefined keys
-npm run sync:llm:catalog      # refresh GGUF file lists from the Hub
-npm run sync:hf:downloads     # crawl Hub download counts (also refreshed weekly by CI)
-npm run sync:readme:supported
-npm run check:changelog:fix
+scripts/cli.sh sync i18n --fix         # add missing translation keys
+scripts/cli.sh sync llm-catalog      # refresh GGUF file lists from the Hub
+scripts/cli.sh sync hf-downloads     # crawl Hub download counts (also refreshed weekly by CI)
+scripts/cli.sh sync readme
+scripts/cli.sh changes fix
 ```
 
-The matching `--check` modes are all steps of `npm test -- full`.
+The matching `--check` modes are all steps of `scripts/cli.sh test full`.
 
 ### Faster local `cargo check`
 
@@ -163,7 +160,7 @@ cargo check -p skill --lib                                   # just the app's li
 ### Build acceleration
 
 ```bash
-npm run setup:build-cache
+scripts/cli.sh setup build-cache
 ```
 
 This offers [kache](https://github.com/kunobi-ninja/kache), the preferred compiler
@@ -179,10 +176,10 @@ cache, and falls back to sccache; on Linux it also offers mold. Toggles:
 committed `Cargo.lock`. Local builds, CI and release builds all use those pins.
 
 ```bash
-npm run rlx                   # which source is active
-npm run rlx -- local          # build against ../rlx + ../rlx-models (sibling checkouts)
-npm run rlx -- deployed       # back to the Cargo.lock pins
-npm run rlx -- bump           # move the pins to the tip of rlx / rlx-models main
+scripts/cli.sh rlx                   # which source is active
+scripts/cli.sh rlx local          # build against ../rlx + ../rlx-models (sibling checkouts)
+scripts/cli.sh rlx deployed       # back to the Cargo.lock pins
+scripts/cli.sh rlx bump           # move the pins to the tip of rlx / rlx-models main
 ```
 
 `local` path-patches every rlx crate through the gitignored
@@ -193,15 +190,15 @@ switches to `local` automatically when the siblings exist, unless you chose
 `deployed`. Other checkout locations: `rlx.path` / `rlx-models.path` (one line,
 absolute path; see `rlx.path.example`) or `RLX_ROOT` / `RLX_MODELS_ROOT`.
 
-**Picking up new rlx in skill** is a deliberate commit: `npm run rlx -- bump`,
-build and test, commit `Cargo.lock`, then `npm run rlx -- local` to resume.
+**Picking up new rlx in skill** is a deliberate commit: `scripts/cli.sh rlx bump`,
+build and test, commit `Cargo.lock`, then `scripts/cli.sh rlx local` to resume.
 Until then CI and releases keep building the previous pins.
 
 ### Changelog fragments
 
 Every feature or bugfix **must** include a changelog fragment:
 
-1. `npm run changes:new -- <slug> --category <Category>`, or create a `.md` file
+1. `scripts/cli.sh changes new <slug> --category <Category>`, or create a `.md` file
    in `changes/unreleased/` (e.g., `feat-my-change.md`)
 2. Use the format:
    ```markdown
@@ -217,9 +214,9 @@ A release compiles every fragment in `changes/unreleased/` into
 ## Releases
 
 ```bash
-npm run release rc            # next RC:  0.1.3 → 0.1.4-rc.1,  0.1.4-rc.1 → 0.1.4-rc.2
-npm run release stable        # stable:   0.1.4-rc.2 → 0.1.4   (no open RC: 0.1.3 → 0.1.4)
-npm run release status        # VERSION, its tag, the release build and the GitHub release
+scripts/cli.sh release rc            # next RC:  0.1.3 → 0.1.4-rc.1,  0.1.4-rc.1 → 0.1.4-rc.2
+scripts/cli.sh release stable        # stable:   0.1.4-rc.2 → 0.1.4   (no open RC: 0.1.3 → 0.1.4)
+scripts/cli.sh release status        # VERSION, its tag, the release build and the GitHub release
 ```
 
 Run it from `main` (or from a `release/*` branch to patch an older line). A cut:
@@ -240,19 +237,19 @@ reports its bare version.
 | Flag            | Meaning                                                     |
 |-----------------|-------------------------------------------------------------|
 | `--dry-run`     | Show what would happen; change nothing.                     |
-| `--check`       | Run `npm test -- full` before bumping (off by default: CI runs the checks before anything publishes). |
-| `--cross-check` | Type-check the Windows build first (`npm run check:cross`). |
+| `--check`       | Run `scripts/cli.sh test full` before bumping (off by default: CI runs the checks before anything publishes). |
+| `--cross-check` | Type-check the Windows build first (`scripts/cli.sh check cross`). |
 | `--yes`         | `stable`: skip typing the version to confirm.               |
 | `--force`       | Skip bump's "previous version is tagged and pushed" check.  |
 
-`bump` and `tag` still work on their own (`npm run bump -- 1.2.0-rc.1`,
-`npm run tag`) for recovery; `release` re-tags a bump commit whose tag push died.
+`bump` and `tag` still work on their own (`scripts/cli.sh bump 1.2.0-rc.1`,
+`scripts/cli.sh tag`) for recovery; `release` re-tags a bump commit whose tag push died.
 
 ### Versions and channels
 
 `VERSION` is the source of truth. The only other copy is
 `[workspace.package] version` in the root `Cargo.toml`, which `skill-app`,
-`skill-daemon` and `skill-tty` inherit (`app/app.json` has none). `npm run
+`skill-daemon` and `skill-tty` inherit (`app/app.json` has none). `scripts/cli.sh
 bump` writes both and CI fails if they drift.
 
 | Version      | Published as | Update channel | Manifest URL                                          |
@@ -292,7 +289,7 @@ GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and
 ### Builds without a release
 
 ```bash
-npm run ci:dry-run [-- --skip-compile]   # local: frontend + Rust + .app + changelog
+scripts/cli.sh ci dry-run [-- --skip-compile]   # local: frontend + Rust + .app + changelog
 gh workflow run "Build - Mac"            # CI: signed build, artifacts kept 14 days
 gh workflow run "Build - Linux"
 gh workflow run "Build - Windows"        # dry_run (unsigned) by default
@@ -306,14 +303,14 @@ In **release builds**, API tokens and device credentials are stored in the
 system keychain (macOS Keychain, Windows Credential Manager, Linux Secret
 Service) and stripped from `settings.json`.
 
-In **debug builds** (`npm run dev` / `cargo run`), the keychain is **skipped
+In **debug builds** (`scripts/cli.sh dev` / `cargo run`), the keychain is **skipped
 entirely**.  Secrets stay in `settings.json` so they persist across rebuilds.
 This avoids macOS prompting for keychain access on every launch — the dev
 binary has a different code signature on every build, which triggers a new
 authorization dialog each time.
 
 > **No password prompts during development.** If you're seeing keychain
-> dialogs, make sure you're running a debug build (`npm run dev`),
+> dialogs, make sure you're running a debug build (`scripts/cli.sh dev`),
 > not a release build.
 
 ## Architecture Notes
@@ -337,16 +334,13 @@ authorization dialog each time.
 
 ```bash
 # Run the daemon manually (dev)
-npm run daemon                 # tsx scripts/daemon.ts
+scripts/cli.sh dev                    # the app, with the daemon inside
 
 # Stop any running daemon
-npm run stop                   # pkill -f skill-daemon
-
-# Audit daemon HTTP routes vs frontend invokes (the invoke guard is part of `npm run check`)
-npm run audit:daemon-routes
+scripts/cli.sh stop                   # pkill -f skill-daemon
 
 # Data health check
-npm run health                 # or: SKILL_DIR=/path/to/.skill npm run health
+scripts/cli.sh health                 # or: SKILL_DIR=/path/to/.skill scripts/cli.sh health
 ```
 
 On a fresh install (any OS), the installer kills any old daemon, installs the new
@@ -354,7 +348,7 @@ binary, and starts it — never leave two daemons running side by side.
 
 ## CLI Tools
 
-Two TypeScript CLIs ship alongside the desktop app:
+Two TypeScript CLIs ship alongside the desktop app, as submodules with their own npm setup:
 
 - **`neuroskill`** — query the daemon for activity, brain state, dev loops, terminal
   impact, and install shell hooks / VS Code extensions. Top-level subcommands include
@@ -362,9 +356,8 @@ Two TypeScript CLIs ship alongside the desktop app:
 - **`neuroloop`** — focus loop / pomodoro CLI driven by EEG state.
 
 ```bash
-npm run skill                  # Run neuroskill from source (tsx)
-npm run neuroskill             # Build + run neuroskill
-npm run neuroloop              # Build + run neuroloop
+npx neuroskill                 # the published neuroskill CLI
+scripts/cli.sh neuroloop              # Build + run neuroloop
 ```
 
 ## Extensions
@@ -374,7 +367,7 @@ Located under `extensions/`:
 - **`extensions/vscode/`** — VS Code / VSCodium / Cursor extension (separate
   repo, included as a git submodule). Tracks 50+ event types and renders the brain
   dashboard in the activity bar. Use `git submodule update --init --recursive` after
-  cloning, or run `npm run pull`.
+  cloning, or run `scripts/cli.sh pull`.
 - **`extensions/browser/`** — browser extension.
 - **`extensions/widgets/`** — macOS WidgetKit extension (built/tested via the
   `widgets` test suite on macOS).
@@ -384,12 +377,12 @@ Located under `extensions/`:
 Local release builds compile with `scripts/compile-product.mjs`, then package:
 
 ```bash
-npm run build                          # the app + skill-tty, release, host target
-npm run dist:mac                       # .app + .dmg
-npm run dist:win                       # NSIS installer (.exe)
-npm run dist:linux                     # portable tarball   (-- --target <triple>)
-npm run dist:linux:system              # .deb + .rpm         (-- --target <triple>)
-npm run brew:cask:generate             # Homebrew cask (CI does this after a stable release)
+scripts/cli.sh build                          # the app + skill-tty, release, host target
+scripts/cli.sh dist mac                       # .app + .dmg
+scripts/cli.sh dist win                       # NSIS installer (.exe)
+scripts/cli.sh dist linux                     # portable tarball   (-- --target <triple>)
+scripts/cli.sh dist linux-system              # .deb + .rpm         (-- --target <triple>)
+scripts/cli.sh brew cask             # Homebrew cask (CI does this after a stable release)
 ```
 
 See [docs/LINUX.md](docs/LINUX.md), [docs/WINDOWS.md](docs/WINDOWS.md) and

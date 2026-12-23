@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 NeuroSkill.com
 //
-// npm run health — deep inspection of ~/.skill for debugging session listing,
+// scripts/cli.sh health — deep inspection of ~/.skill for debugging session listing,
 // history views, search indices, and data integrity.
 
 import { readdirSync, statSync, existsSync, readFileSync } from "fs";

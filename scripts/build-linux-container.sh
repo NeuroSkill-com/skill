@@ -119,10 +119,7 @@ if [[ "$scope" == "app" ]]; then
   curl -fsSL -o "/tmp/$file" "$base/$file"
   (cd /tmp && grep " $file\$" <<<"$sums" | sha256sum -c - >/dev/null)
   mkdir -p /opt/node && tar -xJf "/tmp/$file" -C /opt/node --strip-components=1
-  # Same as release-setup: the lock is written by current npm, and Node 22's
-  # bundled npm 10 resolves peer dependencies differently and rejects it.
-  npm install -g npm@latest --no-audit --no-fund >/dev/null
-  echo "node $(node --version), npm $(npm --version)"
+  echo "node $(node --version)"
 
 fi
 

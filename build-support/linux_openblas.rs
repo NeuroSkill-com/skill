@@ -6,7 +6,7 @@
 // We emit link-search + rpath so `cargo test` and release binaries resolve it
 // without `LD_LIBRARY_PATH`.
 //
-// Lives under `build-support/` (not `build/`) so SvelteKit's `npm run build`
+// Lives under `build-support/` (not `build/`) so SvelteKit's `scripts/cli.sh build`
 // output to `build/` cannot clobber this file before release CI compiles Rust.
 
 // Emit `cargo:rustc-link-*` directives when `enabled` and target OS is Linux.

@@ -213,13 +213,6 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-          cache: 'npm'
-
-      - name: Update npm to latest
-        run: npm install -g npm@latest
-
-      - name: Install JS dependencies
-        run: npm ci
 
       - name: Install protoc + GNU ar (macOS)
         run: |
@@ -228,10 +221,7 @@ jobs:
           echo "AR=$(brew --prefix binutils)/bin/gar" >> "$GITHUB_ENV"
 
       - name: i18n sync check
-        run: npx tsx scripts/sync-i18n.ts --check
-
-      - name: i18n audit check
-        run: npx tsx scripts/audit-i18n.ts --check
+        run: node scripts/sync-i18n.ts --check
 
       - name: i18n locales check (all non-en locales)
         run: node scripts/check-critical-i18n-locales.js

@@ -47,7 +47,7 @@ function checkVersionTagged(version) {
   } catch {
     throw new Error(
       `Bump aborted: Current version ${version} is not tagged locally.` +
-        `\nRun 'npm run tag' to create and push the tag before bumping to a new version.`,
+        `\nRun 'scripts/cli.sh tag' to create and push the tag before bumping to a new version.`,
     );
   }
 
@@ -74,7 +74,7 @@ function checkVersionTagged(version) {
     if (!foundOnRemote) {
       throw new Error(
         `Bump aborted: Tag ${tagName} exists locally but not on any remote.` +
-          `\nRun 'git push --tags' or 'npm run tag' to push the tag before bumping to a new version.`,
+          `\nRun 'git push --tags' or 'scripts/cli.sh tag' to push the tag before bumping to a new version.`,
       );
     }
   } catch (err) {
@@ -122,10 +122,10 @@ function parseArgs() {
     else if (a === "--check") check = true;
     else if (a === "--help" || a === "-h") {
       console.log(`
-Usage: npm run bump [version] [--rc] [--check] [--dry-run] [--clean] [--force]
+Usage: scripts/cli.sh bump [version] [--rc] [--check] [--dry-run] [--clean] [--force]
 
 Writes the new version, compiles the changelog fragments and commits "<version>".
-Normally run for you by \`npm run release\`.
+Normally run for you by \`scripts/cli.sh release\`.
 
 Arguments:
   version       Optional specific version (e.g., 1.2.3 or 1.2.3-rc.1).
@@ -136,7 +136,7 @@ Flags:
                   Stable → next-patch-rc.1   (e.g., 0.5.0 → 0.5.1-rc.1)
                   RC     → next RC iteration (e.g., 0.5.1-rc.1 → 0.5.1-rc.2)
                 Without --rc, RC versions advance to the next stable patch.
-  --check       Run the full check list first (npm test -- full). Off by default:
+  --check       Run the full check list first (scripts/cli.sh test full). Off by default:
                 CI runs it on the tag before anything is published.
   --dry-run     Run the checks without changing anything
   --clean       Clean Rust build artifacts after a successful bump
@@ -304,7 +304,7 @@ async function main() {
     console.warn("  ⚠  No changelog fragment was written for this release.");
     console.warn("     Falling back to raw commit subjects, which become user-visible");
     console.warn("     release notes verbatim — typos, WIP markers and all.");
-    console.warn("     Prefer: npm run changes:new -- <slug> --category <Category>");
+    console.warn("     Prefer: scripts/cli.sh changes new <slug> --category <Category>");
     console.warn("");
     if (!dryRun) generateFragmentFromGitLog(currentVersion);
   } else {
@@ -341,7 +341,7 @@ async function main() {
   // Track whether we've started mutating files
   let mutationStarted = false;
 
-  // Ctrl-C reaches this process and the child it is waiting on (cargo, npm). With
+  // Ctrl-C reaches this process and the child it is waiting on (cargo). With
   // no handler node dies on the spot, before the revert below can run, and a
   // half-applied bump is left in the tree. Catching the signal lets the child's
   // death surface as an error, which the handler below turns into a revert.
@@ -406,7 +406,7 @@ async function main() {
     // ── optionally clean Rust build artifacts to free disk space ──────────────
 
     if (clean) {
-      execSync("npm run clean:rust", { stdio: "inherit" });
+      execSync("node scripts/clean-rust.js", { stdio: "inherit" });
     }
 
     // ── create bump commit ────────────────────────────────────────────────────

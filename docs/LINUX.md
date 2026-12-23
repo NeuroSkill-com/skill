@@ -130,13 +130,13 @@ From the repo root:
 npm install
 
 # The app (the daemon inside) + skill-tty, release
-npm run build
+scripts/cli.sh build
 
 # Portable tarball: NeuroSkill/ with neuroskill, resources/, skill-tty
-npm run dist:linux -- --target x86_64-unknown-linux-gnu --skip-build
+scripts/cli.sh dist linux --target x86_64-unknown-linux-gnu --skip-build
 
 # .deb + .rpm with system tools (dpkg-deb + rpmbuild), reusing the build
-npm run dist:linux:system -- --target x86_64-unknown-linux-gnu --skip-build
+scripts/cli.sh dist linux-system --target x86_64-unknown-linux-gnu --skip-build
 ```
 
 Notes:
@@ -166,7 +166,7 @@ If the app otherwise works, this warning is typically non-fatal.
 To force a software-rendering fallback in dev:
 
 ```bash
-LIBGL_ALWAYS_SOFTWARE=1 npm run dev
+LIBGL_ALWAYS_SOFTWARE=1 scripts/cli.sh dev
 ```
 
 ### `Failed to load ayatana-appindicator3 or appindicator3 dynamic library`
@@ -177,7 +177,7 @@ Install the tray runtime dependency and retry:
 sudo apt install -y libayatana-appindicator3-1
 # fallback package on some Ubuntu images:
 # sudo apt install -y libappindicator3-1
-npm run dev
+scripts/cli.sh dev
 ```
 
 ### `[input-monitor] xprintidle not found`
