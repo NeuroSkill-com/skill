@@ -131,6 +131,8 @@ const ui: Record<string, string> = {
   "whatsNew.older": "更早",
   "whatsNew.newer": "更新",
   "whatsNew.unreleased": "未发布",
+  "whatsNew.searchPlaceholder": "搜索所有版本",
+  "whatsNew.searchNoResults": "没有版本提到“{query}”",
 
   "svg.layerQuery": "查询",
   "svg.layerTextMatches": "文本匹配",

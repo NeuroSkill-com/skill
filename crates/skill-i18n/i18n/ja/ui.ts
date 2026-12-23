@@ -137,6 +137,8 @@ const ui: Record<string, string> = {
   "whatsNew.older": "古い",
   "whatsNew.newer": "新しい",
   "whatsNew.unreleased": "未リリース",
+  "whatsNew.searchPlaceholder": "すべてのバージョンを検索",
+  "whatsNew.searchNoResults": "「{query}」に触れているバージョンはありません",
 
   "svg.layerQuery": "クエリ",
   "svg.layerTextMatches": "テキストマッチ",

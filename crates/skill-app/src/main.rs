@@ -810,6 +810,7 @@ impl App {
             let (width, height) = match route {
                 Route::FocusTimer => (520.0, 680.0),
                 Route::Signal => (900.0, 760.0),
+                Route::WhatsNew => (620.0, 700.0),
                 _ => (560.0, 520.0),
             };
             // Where it was last, if that is still on a screen.

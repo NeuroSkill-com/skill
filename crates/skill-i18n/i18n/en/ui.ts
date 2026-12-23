@@ -145,6 +145,8 @@ const ui: Record<string, string> = {
   "whatsNew.older": "Older",
   "whatsNew.newer": "Newer",
   "whatsNew.unreleased": "Unreleased",
+  "whatsNew.searchPlaceholder": "Search all versions",
+  "whatsNew.searchNoResults": 'No version mentions "{query}"',
 
   "svg.layerQuery": "Query",
   "svg.layerTextMatches": "Text Matches",

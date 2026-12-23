@@ -278,10 +278,7 @@ pub fn model(route: Route, shell: &Shell) -> Model {
     let snap = shell.snapshot();
     match route {
         Route::Labels => Model::Labels(Box::new(labels::model(&shell.labels, snap.action_error.as_deref()))),
-        Route::WhatsNew => Model::WhatsNew(whats_new::Model {
-            index: shell.whats_new,
-            count: whats_new::all().len(),
-        }),
+        Route::WhatsNew => Model::WhatsNew(whats_new::model(&shell.whats_new)),
         Route::Help => Model::Help(help::model(&shell.help, snap.status.as_ref())),
         Route::Settings => Model::Settings(Box::new(settings::model(&shell.settings, snap, &shell.app_info))),
         Route::Dashboard => Model::Dashboard(Box::new(dashboard::Model {
@@ -347,6 +344,7 @@ pub fn frame(route: Route, ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell,
         Route::Montage => montage::frame(ui, input, shell, parent),
         Route::Labels => labels::frame(ui, input, shell, parent),
         Route::Help => help::frame(ui, input, shell, parent),
+        Route::WhatsNew => whats_new::frame(ui, input, shell, parent),
         Route::Settings => settings::frame(ui, shell, parent),
         _ => parent,
     }

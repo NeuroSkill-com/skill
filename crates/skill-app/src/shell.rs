@@ -100,8 +100,8 @@ pub struct Shell {
     pub dashboard: crate::pages::dashboard::State,
     /// The Help page's tab and search.
     pub help: help::State,
-    /// The changelog section What's new shows.
-    pub whats_new: usize,
+    /// The changelog section What's new shows, and its search.
+    pub whats_new: whats_new::State,
     /// The Settings page's tab and the configs it read.
     pub settings: settings::State,
     /// First-run setup's step.
@@ -354,7 +354,7 @@ impl Shell {
             labels: labels::State::default(),
             dashboard: crate::pages::dashboard::State::default(),
             help: help::State::default(),
-            whats_new: whats_new::first_released(),
+            whats_new: whats_new::State::new(),
             onboarding: onboarding::State::default(),
             chat: chat::State::default(),
             history: history::State::default(),
@@ -1045,7 +1045,12 @@ impl Shell {
                     self.send(r);
                 }
                 if m == whats_new::Msg::GotIt {
-                    self.navigate(Route::Dashboard);
+                    // In its own window: that window closes; else back home.
+                    if self.compact {
+                        self.app_requests.push(AppRequest::CloseWindow(self.route));
+                    } else {
+                        self.navigate(Route::Dashboard);
+                    }
                 }
             }
             None => {}
@@ -1160,7 +1165,7 @@ fn expanded(ui: &Ui, at: NodeId) -> Option<NodeId> {
     ui.children(at).iter().find_map(|&c| expanded(ui, c))
 }
 
-pub const SATELLITES: [Route; 3] = [Route::Label, Route::FocusTimer, Route::Signal];
+pub const SATELLITES: [Route; 4] = [Route::Label, Route::FocusTimer, Route::Signal, Route::WhatsNew];
 
 /// Each scrolled box's place (its child indices from the root) and how far
 /// it is scrolled: to scroll back to in a window built anew.
@@ -1224,11 +1229,24 @@ mod tests {
 
     impl Harness {
         fn new(route: Route) -> Self {
+            Self::build(route, false)
+        }
+
+        /// A window of one screen (see [`SATELLITES`]).
+        fn satellite(route: Route) -> Self {
+            Self::build(route, true)
+        }
+
+        fn build(route: Route, satellite: bool) -> Self {
             crate::i18n::set_language("en");
             let (tx, rx) = mpsc::channel();
             let mut ui = Ui::new();
             let mut input = Input::new();
-            let shell = Shell::build(&mut ui, &mut input, route, Some(tx));
+            let shell = if satellite {
+                Shell::build_satellite(&mut ui, &mut input, route, Some(tx))
+            } else {
+                Shell::build(&mut ui, &mut input, route, Some(tx))
+            };
             let mut h = Harness {
                 ui,
                 input,
@@ -1527,6 +1545,13 @@ mod tests {
         h.apply(seen("0.0.1"));
         assert_eq!(h.shell.route, Route::WhatsNew);
 
+        // As the app runs it, in a window of its own: the main one stays put.
+        let mut h = Harness::new(Route::Dashboard);
+        h.shell.own_windows = true;
+        h.apply(seen("0.0.1"));
+        assert_eq!(h.shell.route, Route::Dashboard);
+        assert_eq!(h.shell.take_app_requests(), [AppRequest::OpenWindow(Route::WhatsNew)]);
+
         let mut h = Harness::new(Route::Labels);
         h.apply(seen(""));
         assert_eq!(h.shell.route, Route::Labels, "not from another screen");
@@ -1540,6 +1565,16 @@ mod tests {
             whats_new::SEEN_PATH,
             serde_json::json!({ "value": whats_new::APP_VERSION })
         )));
+
+        // In a window of its own, Got it records the version and closes it.
+        let mut h = Harness::satellite(Route::WhatsNew);
+        h.sent();
+        h.click(h.find(Role::Button, &t("whatsNew.gotIt")).id);
+        assert!(h.sent().contains(&Request::post(
+            whats_new::SEEN_PATH,
+            serde_json::json!({ "value": whats_new::APP_VERSION })
+        )));
+        assert_eq!(h.shell.take_app_requests(), [AppRequest::CloseWindow(Route::WhatsNew)]);
     }
 
     /// Settings → Updates is drawn with threers' SwiftUI-style views: its

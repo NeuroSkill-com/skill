@@ -193,6 +193,7 @@ checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -332,7 +333,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -343,7 +344,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -410,7 +411,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "x11rb",
 ]
 
@@ -1788,7 +1789,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.1.14",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -2630,7 +2631,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2668,7 +2669,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.7.4",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -3028,7 +3029,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6799,7 +6800,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6928,7 +6929,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -8788,7 +8789,7 @@ dependencies = [
  "once_cell",
  "socket2 0.5.10",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -12734,7 +12735,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -12802,7 +12803,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -14874,10 +14875,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -14958,8 +14959,8 @@ dependencies = [
 
 [[package]]
 name = "threers"
-version = "0.1.6"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#7106c767a3c645326440e1e28df9180dbd87e108"
+version = "0.1.8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#deecd11459e16c705447a863572253ec6f6b1665"
 dependencies = [
  "bytemuck",
  "console_error_panic_hook",
@@ -14984,13 +14985,13 @@ dependencies = [
 
 [[package]]
 name = "threers-captions"
-version = "0.1.6"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#7106c767a3c645326440e1e28df9180dbd87e108"
+version = "0.1.8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#deecd11459e16c705447a863572253ec6f6b1665"
 
 [[package]]
 name = "threers-codec"
-version = "0.1.6"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#7106c767a3c645326440e1e28df9180dbd87e108"
+version = "0.1.8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#deecd11459e16c705447a863572253ec6f6b1665"
 dependencies = [
  "rayon",
  "threers-captions",
@@ -14998,18 +14999,18 @@ dependencies = [
 
 [[package]]
 name = "threers-math"
-version = "0.1.6"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#7106c767a3c645326440e1e28df9180dbd87e108"
+version = "0.1.8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#deecd11459e16c705447a863572253ec6f6b1665"
 
 [[package]]
 name = "threers-spell"
-version = "0.1.6"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#7106c767a3c645326440e1e28df9180dbd87e108"
+version = "0.1.8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#deecd11459e16c705447a863572253ec6f6b1665"
 
 [[package]]
 name = "threers-ui"
-version = "0.1.6"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#7106c767a3c645326440e1e28df9180dbd87e108"
+version = "0.1.8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#deecd11459e16c705447a863572253ec6f6b1665"
 dependencies = [
  "accesskit",
  "js-sys",
@@ -16859,7 +16860,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

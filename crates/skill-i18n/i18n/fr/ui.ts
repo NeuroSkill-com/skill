@@ -242,6 +242,8 @@ const ui: Record<string, string> = {
   "whatsNew.older": "Plus ancien",
   "whatsNew.newer": "Plus récent",
   "whatsNew.unreleased": "Non publié",
+  "whatsNew.searchPlaceholder": "Rechercher dans toutes les versions",
+  "whatsNew.searchNoResults": "Aucune version ne mentionne « {query} »",
 
   "quitDialog.title": "Quitter NeuroSkillTM",
   "quitDialog.description": "Voulez-vous vraiment quitter NeuroSkillTM ?",

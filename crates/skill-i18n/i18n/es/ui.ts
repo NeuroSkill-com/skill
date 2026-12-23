@@ -160,6 +160,8 @@ const ui: Record<string, string> = {
   "whatsNew.older": "Anterior",
   "whatsNew.newer": "Más nuevo",
   "whatsNew.unreleased": "Inédito",
+  "whatsNew.searchPlaceholder": "Buscar en todas las versiones",
+  "whatsNew.searchNoResults": 'Ninguna versión menciona "{query}"',
 
   "svg.layerQuery": "Consulta",
   "svg.layerTextMatches": "Coincidencias de texto",

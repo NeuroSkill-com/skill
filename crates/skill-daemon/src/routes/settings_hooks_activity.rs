@@ -659,7 +659,8 @@ pub(crate) async fn activity_vscode_events_impl(
             // ── Data storage (activity tables) ───────────────────────────
             match event_type {
                 "file_focus" if !path.is_empty() => {
-                    store.insert_file_interaction(path, "Visual Studio Code", "", language, "", "", now, None, None);
+                    let (focus, mood) = (eeg_focus.map(|f| f as f32), eeg_mood.map(|m| m as f32));
+                    store.insert_file_interaction(path, "Visual Studio Code", "", language, "", "", now, focus, mood);
                 }
                 "edit" => {
                     let added = event.get("lines_added").and_then(|v| v.as_u64()).unwrap_or(0);

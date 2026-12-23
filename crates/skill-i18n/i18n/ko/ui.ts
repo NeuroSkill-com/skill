@@ -133,6 +133,8 @@ const ui: Record<string, string> = {
   "whatsNew.older": "이전",
   "whatsNew.newer": "최신",
   "whatsNew.unreleased": "미출시",
+  "whatsNew.searchPlaceholder": "모든 버전 검색",
+  "whatsNew.searchNoResults": '"{query}"을(를) 언급한 버전이 없습니다',
 
   "svg.layerQuery": "쿼리",
   "svg.layerTextMatches": "텍스트 일치",
