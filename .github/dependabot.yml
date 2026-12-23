@@ -47,6 +47,11 @@ updates:
       # together, or skill ships two HF clients and two HTTP stacks.
       - dependency-name: "hf-hub"
         update-types: ["version-update:semver-major"]
+      # ureq 3.6 switched its `rustls` feature to aws-lc-rs (the C library
+      # aws-lc-sys); skill-daemon caps it below 3.6 to stay on ring (see its
+      # Cargo.toml), so a grouped bump past the cap cannot resolve.
+      - dependency-name: "ureq"
+        versions: [">=3.6"]
       # Git-pinned crates move only via `scripts/rlx bump`. Dependabot rewrites
       # the rev on most of a repo's packages but not all (PR #111 left rlx-pkg
       # on the old rev's dependency list → `unresolved import sha2`/`lz4_flex`).

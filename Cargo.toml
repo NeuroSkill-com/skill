@@ -250,7 +250,7 @@ structured-zstd = { version = "0.4.4", default-features = false, features = [
 ] }
 thiserror = "2"
 base64 = "0.23"
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # DuckDB — one version for the whole graph: libduckdb-sys declares
 # `links = "duckdb"`, so every crate that links it must agree on it.  (bids-rs
 # no longer does: bids-layout dropped its DuckDB index in 0.0.5.)
