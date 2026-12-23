@@ -71,7 +71,7 @@ brew cask|Generate the Homebrew cask
 # Git, across every submodule
 git [-n] <git args...>|Run in each submodule (deepest first), then here; -n prints only
 git add -A|Stage everything, everywhere
-git commit -am "..."|Commit each repo that has changes (detached HEADs move to their branch)
+git commit -am "..."|Commit each repo with changes; copies (neuroloop/skills) follow skills first
 git push|Push each repo, submodules before the repos that point at them
 # rlx source
 rlx [local|deployed|bump]|Show or switch where rlx builds from (scripts/rlx)
@@ -103,12 +103,59 @@ unknown() {
 
 hooks() { git config core.hooksPath .githooks 2>/dev/null || true; }
 
+submodules() { git submodule status --recursive 2>/dev/null | awk '{print $2}'; }
+
+repo_url() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#/$##'; }
+
+# The shallowest other checkout of the same repository (neuroloop/skills → skills),
+# or nothing. That copy is where edits are made; the deeper one follows it.
+primary_of() {
+  local dir="$1" url other best="" best_depth depth
+  url="$(repo_url "$dir")"
+  [ -n "$url" ] || return 0
+  best_depth="$(awk -F/ '{print NF}' <<<"$dir")"
+  while IFS= read -r other; do
+    [ "$other" != "$dir" ] && [ "$(repo_url "$other")" = "$url" ] || continue
+    depth="$(awk -F/ '{print NF}' <<<"$other")"
+    if [ "$depth" -lt "$best_depth" ]; then best="$other" best_depth="$depth"; fi
+  done < <(submodules)
+  echo "$best"
+}
+
 # Submodule paths, deepest first, then "." — a submodule's commit (and push)
-# must exist before the repo that points at it records the new pointer.
+# must exist before the repo that points at it records the new pointer. A copy
+# of another checkout goes right after that checkout, so it can follow it.
 repos() {
-  git submodule status --recursive 2>/dev/null | awk '{print $2}' |
-    awk -F/ '{print NF"\t"$0}' | sort -rn -s -k1,1 | cut -f2-
+  local dir primary seen=" "
+  while IFS= read -r dir; do
+    primary="$(primary_of "$dir")"
+    if [ -n "$primary" ] && [[ "$seen" != *" $primary "* ]]; then
+      echo "$primary"
+      seen+="$primary "
+    fi
+    if [[ "$seen" != *" $dir "* ]]; then
+      echo "$dir"
+      seen+="$dir "
+    fi
+  done < <(submodules | awk -F/ '{print NF"\t"$0}' | sort -rn -s -k1,1 | cut -f2-)
   echo "."
+}
+
+# Fast-forward a copy (neuroloop/skills) to its primary checkout's HEAD, so the
+# repo above it records the commit just made there. Only ever a fast-forward.
+follow_primary() {
+  local dir="$1" primary="$2" want have
+  want="$(git -C "$primary" rev-parse HEAD)"
+  have="$(git -C "$dir" rev-parse HEAD)"
+  [ "$want" = "$have" ] && return 0
+  git -C "$dir" fetch -q "$ROOT/$primary" HEAD || return 1
+  if ! git -C "$dir" merge-base --is-ancestor "$have" FETCH_HEAD; then
+    echo "   has commits $primary does not; not following it" >&2
+    return 0
+  fi
+  attach_branch "$dir" || return 1
+  git -C "$dir" merge -q --ff-only FETCH_HEAD || return 1
+  echo "   (fast-forwarded to $primary, $(git -C "$dir" rev-parse --short HEAD))"
 }
 
 # A detached HEAD (how `git submodule update` leaves a checkout) cannot take a
@@ -156,15 +203,21 @@ git_all() {
   local dry=0
   if [ "${1:-}" = "-n" ]; then dry=1; shift; fi
   [ $# -gt 0 ] || { echo "usage: scripts/cli.sh git [-n] <git args…>" >&2; exit 2; }
-  local sub="$1" dir failed=() skipped=0
+  local sub="$1" dir primary failed=() skipped=0
   while IFS= read -r dir; do
     echo "== ${dir/#./(skill)}"
+    primary=""
+    [ "$dir" = "." ] || primary="$(primary_of "$dir")"
     if [ "$dry" = 1 ]; then
+      if [ "$sub" = commit ] && [ -n "$primary" ]; then echo "   (follow $primary)"; fi
       printf '   git'; printf ' %q' "$@"; echo
       continue
     fi
     case "$sub" in
       commit)
+        if [ -n "$primary" ]; then
+          follow_primary "$dir" "$primary" || { failed+=("$dir"); continue; }
+        fi
         if ! has_commit_work "$dir" "${@:2}"; then
           echo "   nothing to commit"; skipped=$((skipped + 1)); continue
         fi
