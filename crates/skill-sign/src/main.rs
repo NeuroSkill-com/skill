@@ -91,7 +91,9 @@ mod tests {
     /// with the verifier the app uses, against the public key in its form.
     #[test]
     fn signatures_check_out_as_the_app_checks_them() {
-        let kp = minisign::KeyPair::generate_encrypted_keypair(Some("pw".into())).unwrap();
+        // Ed25519, as the release key is (minisign 0.11 defaults to SLH-DSA).
+        let kp =
+            minisign::KeyPair::generate_encrypted_keypair(minisign::KeyAlgorithm::Ed25519, Some("pw".into())).unwrap();
         let sk_b64 = STANDARD.encode(kp.sk.to_box(None).unwrap().to_string());
         let pk_b64 = STANDARD.encode(kp.pk.to_box().unwrap().to_string());
 

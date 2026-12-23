@@ -85,7 +85,7 @@ jobs:
       )
 
     name: Preview — aarch64-apple-darwin
-    runs-on: macos-26
+    runs-on: macos-15
 
     # Pull signing secrets from the same environment as the official release.
     environment: Release

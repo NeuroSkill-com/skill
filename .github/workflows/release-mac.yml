@@ -19,7 +19,7 @@ env:
 jobs:
   release:
     name: Build — aarch64-apple-darwin
-    runs-on: macos-26
+    runs-on: macos-15
     environment: Release
 
     steps:

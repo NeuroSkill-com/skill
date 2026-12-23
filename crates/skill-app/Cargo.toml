@@ -45,8 +45,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 arboard = { version = "3", default-features = false }
 # The menu-bar icon (its menu is muda, re-exported) and global shortcuts:
 # the versions the Tauri shell already builds.
-tray-icon = "0.25"
-global-hotkey = "0.8"
+tray-icon = "0.26"
+global-hotkey = "0.11"
 # Launch at login: the Tauri shell's own implementation (LaunchAgent,
 # XDG autostart, HKCU Run).
 skill-autostart = { path = "../skill-autostart" }

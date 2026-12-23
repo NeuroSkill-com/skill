@@ -910,8 +910,8 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "awear"
-version = "0.3.1"
-source = "git+https://github.com/eugenehp/awear-rs?branch=main#7b6e48eb5df6bdbc21bbd08d08291f045fe6c6c2"
+version = "0.3.2"
+source = "git+https://github.com/eugenehp/awear-rs?branch=main#20f4fba637896f21858a698d7a559ad6a179adac"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -1004,6 +1004,12 @@ name = "base32"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "022dfe9eb35f19ebbcb51e0b40a5ab759f46ad60cadf7297e0bd085afb50e076"
+
+[[package]]
+name = "base32"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54ba7e3f7e6b28ab7c850f6f890ecc78e3eb61e8a637a3b9665b9ede37b293e6"
 
 [[package]]
 name = "base64"
@@ -1624,9 +1630,9 @@ dependencies = [
 
 [[package]]
 name = "chrono"
-version = "0.4.45"
+version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -2376,6 +2382,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "daachorse"
+version = "3.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5614204febbc33cc07a2806aa6440b904ac012b68eecc37f4493ea4a76455a3d"
+
+[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2881,8 +2893,8 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "emotibit"
-version = "0.1.2"
-source = "git+https://github.com/eugenehp/emotibit-rs?branch=main#1e764723e5fa3281c050956706865b9a7be03964"
+version = "0.1.3"
+source = "git+https://github.com/eugenehp/emotibit-rs?branch=main#4f400e29e9dc5e32d4a8a8424ff492a38448a076"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3196,9 +3208,9 @@ dependencies = [
 
 [[package]]
 name = "fancy-regex"
-version = "0.18.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1e1dacd0d2082dfcf1351c4bdd566bbe89a2b263235a2b50058f1e130a47277"
+checksum = "72cf461f865c862bb7dc573f643dd6a2b6842f7c30b07882b56bd148cc2761b8"
 dependencies = [
  "bit-set 0.8.0",
  "regex-automata",
@@ -3207,9 +3219,9 @@ dependencies = [
 
 [[package]]
 name = "fancy-regex"
-version = "0.20.2"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a2e16b9a584b602f1e0e5e22c30ca0906786088c27500653e432d086def8b53"
+checksum = "e1e1dacd0d2082dfcf1351c4bdd566bbe89a2b263235a2b50058f1e130a47277"
 dependencies = [
  "bit-set 0.8.0",
  "regex-automata",
@@ -3817,14 +3829,16 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "global-hotkey"
-version = "0.8.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c386b0a4a70cb2d39fffd74480f985b6f0bfbcb934b6a6b6b7e630e448f242e"
+checksum = "1ef08e1e37be25fe8a8b8b1c45ef91227786d735e909b3fb7e37080caeca69ef"
 dependencies = [
+ "block2 0.6.2",
  "crossbeam-channel",
- "keyboard-types 0.7.0",
+ "keyboard-types",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "once_cell",
  "thiserror 2.0.21",
  "windows-sys 0.59.0",
@@ -4513,8 +4527,8 @@ dependencies = [
 
 [[package]]
 name = "idun"
-version = "0.0.5"
-source = "git+https://github.com/eugenehp/idun-rs?branch=main#7556ae6a15fd817de96789dc08aaf4df6ed348fe"
+version = "0.0.6"
+source = "git+https://github.com/eugenehp/idun-rs?branch=main#0d4fa2b7299b8bdb6e1097eaf428dd405a06a7bd"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4804,7 +4818,7 @@ name = "iroh-example-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base32",
+ "base32 1.0.0",
  "iroh",
  "iroh-base",
  "serde",
@@ -4893,7 +4907,7 @@ name = "iroh_test_client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base32",
+ "base32 1.0.0",
  "clap",
  "env_logger",
  "iroh",
@@ -5119,16 +5133,15 @@ dependencies = [
 
 [[package]]
 name = "jsonschema"
-version = "0.65.0"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9bcaf4377b58ea1100d926fb8eb86426bd6ec2e2dba8fe6fd2ffcbebdbf4049"
+checksum = "061b5844292e0a0d04dd380535a212efb4bf30a8fc1bb08bbef2a91f2dd880fd"
 dependencies = [
  "ahash",
  "bytecount",
  "data-encoding",
  "email_address",
- "fancy-regex 0.20.2",
- "getrandom 0.3.4",
+ "fancy-regex 0.21.0",
  "itoa",
  "jsonschema-graph",
  "jsonschema-regex",
@@ -5148,9 +5161,9 @@ dependencies = [
 
 [[package]]
 name = "jsonschema-graph"
-version = "0.65.0"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b933a381d46fa64864c0f9ed8655bb9d57def0cd41345002e03364fca17f731"
+checksum = "562c65aecec1eaa9953d8e7bda8d1c45a62f99a25604bd40d7fb25013c9f185d"
 dependencies = [
  "ahash",
  "jsonschema-value",
@@ -5160,22 +5173,21 @@ dependencies = [
 
 [[package]]
 name = "jsonschema-regex"
-version = "0.65.0"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "723d58cb08051f479662f756ae2ed535afd0314bcc0381631f5a863c7d4268ed"
+checksum = "5b5be83ca0dc377cc2faa38cfe82265c72a27fb84f520c86f0c3840624320b45"
 dependencies = [
  "regex-syntax",
 ]
 
 [[package]]
 name = "jsonschema-value"
-version = "0.65.0"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bf0874ee12e88106e6ff7e09563af209e45a16deca387eac7cd54e30345cbe5"
+checksum = "19679c4dfd7c10a27432b8159b09c5ab068b16e3f4d345553923cf52b5faaec2"
 dependencies = [
  "ahash",
  "bytecount",
- "getrandom 0.3.4",
  "memchr",
  "num-traits",
  "serde_json",
@@ -5200,17 +5212,6 @@ checksum = "01737161ba802849cfd486b5bd209d38ba4943494c249a8126005170c7621edd"
 dependencies = [
  "crypto-common 0.2.2",
  "rand_core 0.10.1",
-]
-
-[[package]]
-name = "keyboard-types"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b750dcadc39a09dbadd74e118f6dd6598df77fa01df0cfcdc52c28dece74528a"
-dependencies = [
- "bitflags 2.13.2",
- "serde",
- "unicode-segmentation",
 ]
 
 [[package]]
@@ -5426,9 +5427,9 @@ checksum = "a5314d1d545fce0307c770d791adf20d997e0b63b64e1ffeed8a920e290eabe4"
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libdbus-sys"
@@ -5592,25 +5593,6 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
-]
-
-[[package]]
-name = "libxdo"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00333b8756a3d28e78def82067a377de7fa61b24909000aeaa2b446a948d14db"
-dependencies = [
- "libxdo-sys",
-]
-
-[[package]]
-name = "libxdo-sys"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db23b9e7e2b7831bbd8aac0bbeeeb7b68cbebc162b227e7052e8e55829a09212"
-dependencies = [
- "libc",
- "x11",
 ]
 
 [[package]]
@@ -5974,8 +5956,8 @@ dependencies = [
 
 [[package]]
 name = "mendi"
-version = "0.0.4"
-source = "git+https://github.com/eugenehp/mendi?branch=main#ee1f8a639c55cc2e3a5f70972a3bb3251cf4ad01"
+version = "0.0.5"
+source = "git+https://github.com/eugenehp/mendi?branch=main#d764db03d51b2f35c248852e00c5984337fe36ba"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -6050,21 +6032,22 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "minisign"
-version = "0.7.9"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26541387415a1e829df5d532aad019fb11bc723e2b5bc99edefa4cf5bfad0de7"
+checksum = "71ba2fcd5f16feb2204d1cc9c585d5fcff5adbd02101ce6dc94e27d2fa2a51d3"
 dependencies = [
  "ct-codecs",
- "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "rpassword",
  "scrypt",
+ "sha2 0.11.3",
 ]
 
 [[package]]
 name = "minisign-verify"
-version = "0.3.0"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "871285dc19d8d0ebe0eef3d0e99a205f2a71363b122632cbbfa4a6c370a960ce"
+checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
 
 [[package]]
 name = "miniz_oxide"
@@ -6159,20 +6142,19 @@ dependencies = [
 
 [[package]]
 name = "muda"
-version = "0.20.0"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cca139e57da4383727f189e43e66e84fa372347027fc996f9f1a007ec0a37996"
+checksum = "4340e89c178916e62879c5c36b7f699019369be413e496178a6983ce91b8bc03"
 dependencies = [
  "crossbeam-channel",
  "dpi",
  "gtk",
- "keyboard-types 0.8.3",
- "libxdo",
+ "keyboard-types",
+ "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "once_cell",
  "png",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -6214,8 +6196,8 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "muse-rs"
-version = "0.3.0"
-source = "git+https://github.com/eugenehp/muse-rs?branch=main#c20d384a5bf2c40b42abc9ee2361735cfc2c32f5"
+version = "0.3.1"
+source = "git+https://github.com/eugenehp/muse-rs?branch=main#3fe98ca9aa887bec6dc0c8b2d4623acc38df869a"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -6229,8 +6211,8 @@ dependencies = [
 
 [[package]]
 name = "mw75"
-version = "0.0.9"
-source = "git+https://github.com/eugenehp/mw75?branch=main#5d6273938161ea7e25cf5b5c4030323cb8feb7db"
+version = "0.0.10"
+source = "git+https://github.com/eugenehp/mw75?branch=main#b8f6b008da91318d48f6b9c40c3231949f68aa65"
 dependencies = [
  "anyhow",
  "bluer",
@@ -6749,9 +6731,9 @@ dependencies = [
 
 [[package]]
 name = "notify"
-version = "9.0.0"
+version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5482d5bd11b91a337521980e5d52fe115bdccfb4c217099daaf0abd69159dc4e"
+checksum = "e881f5cf1b314c98756a76a7e169f7108228ab74654c749b1c7bcf9127ce257f"
 dependencies = [
  "bitflags 2.13.2",
  "inotify",
@@ -6763,7 +6745,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-services",
  "walkdir",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "xxhash-rust",
 ]
 
@@ -7858,7 +7840,7 @@ dependencies = [
  "num-traits",
  "seq-macro",
  "snap",
- "structured-zstd",
+ "structured-zstd 0.4.4",
  "twox-hash",
 ]
 
@@ -7873,16 +7855,6 @@ name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
-
-[[package]]
-name = "pbkdf2"
-version = "0.12.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8ed6a7761f76e3b9f92dfb0a60a6a6477c61024b775147ff0973a02653abaf2"
-dependencies = [
- "digest 0.10.7",
- "hmac 0.12.1",
-]
 
 [[package]]
 name = "pbkdf2"
@@ -8254,8 +8226,8 @@ dependencies = [
 
 [[package]]
 name = "poop"
-version = "0.0.3"
-source = "git+https://github.com/eugenehp/whoop-rs?branch=main#28f5340d74a4d4af7b5d4ec4c5ca1cac8fe3f04d"
+version = "0.0.4"
+source = "git+https://github.com/eugenehp/whoop-rs?branch=main#5cd06bc28c572a77d2dee4780087b239eabd6ef0"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -9082,13 +9054,12 @@ dependencies = [
 
 [[package]]
 name = "referencing"
-version = "0.65.0"
+version = "0.67.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78ac21c72f1472ef75c8e9dda4102edc47b74103543e22244bacd186f1e117a2"
+checksum = "99d1575e5d3d1e095cf0ef4921d921074813f9599aa22ce3b2b9ed70a07d7c2d"
 dependencies = [
  "ahash",
  "fluent-uri",
- "getrandom 0.3.4",
  "hashbrown 0.17.2",
  "itoa",
  "micromap",
@@ -9272,7 +9243,7 @@ dependencies = [
  "once_cell",
  "parking_lot",
  "socket2 0.5.10",
- "structured-zstd",
+ "structured-zstd 0.4.4",
  "tokio",
  "uuid",
 ]
@@ -9295,7 +9266,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snap",
- "structured-zstd",
+ "structured-zstd 0.4.4",
  "tokio",
 ]
 
@@ -9394,7 +9365,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9424,7 +9395,7 @@ dependencies = [
  "rlx-models-core",
  "rlx-onnx-import",
  "rlx-runtime",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9485,7 +9456,7 @@ dependencies = [
  "rlx-spectral",
  "safetensors 0.7.0",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9643,7 +9614,7 @@ dependencies = [
  "rlx-runtime",
  "rlx-torch-ckpt",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9662,7 +9633,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9801,7 +9772,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9817,7 +9788,7 @@ dependencies = [
  "rlx-models-core",
  "rlx-runtime",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9869,7 +9840,7 @@ dependencies = [
  "rlx-runtime",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9915,7 +9886,7 @@ dependencies = [
  "rlx-whisper",
  "rustfft",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9937,7 +9908,7 @@ dependencies = [
  "rlx-torch-ckpt",
  "safetensors 0.7.0",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9959,7 +9930,7 @@ dependencies = [
  "rlx-runtime",
  "safetensors 0.7.0",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -9980,7 +9951,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10017,7 +9988,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10042,7 +10013,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10066,7 +10037,7 @@ dependencies = [
  "rlx-text",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10123,7 +10094,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10146,7 +10117,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
  "tokio",
 ]
 
@@ -10273,7 +10244,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10324,7 +10295,7 @@ dependencies = [
  "rlx-unlimited-ocr",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10340,7 +10311,7 @@ dependencies = [
  "rlx-models-core",
  "rlx-runtime",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10368,7 +10339,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10539,7 +10510,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10558,7 +10529,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10577,7 +10548,7 @@ dependencies = [
  "rlx-runtime",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10732,7 +10703,7 @@ dependencies = [
  "rlx-runtime",
  "safetensors 0.7.0",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
  "web-time",
 ]
 
@@ -10752,7 +10723,7 @@ dependencies = [
  "rlx-qwen35",
  "rlx-runtime",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
  "web-time",
 ]
 
@@ -10805,7 +10776,7 @@ dependencies = [
  "rlx-xcodec",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10821,7 +10792,7 @@ dependencies = [
  "rlx-tiny-tts",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10852,7 +10823,7 @@ dependencies = [
  "rlx-runtime",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -10890,7 +10861,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11102,7 +11073,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
- "tokenizers",
+ "tokenizers 0.22.2",
  "unicode-normalization",
 ]
 
@@ -11122,7 +11093,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11149,7 +11120,7 @@ dependencies = [
  "rlx-moonshine-core",
  "rlx-runtime",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11187,7 +11158,7 @@ dependencies = [
  "rlx-tiny-tts",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11280,7 +11251,7 @@ dependencies = [
  "rustfft",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11336,7 +11307,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11499,7 +11470,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11623,7 +11594,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11643,7 +11614,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11668,7 +11639,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11712,7 +11683,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
  "web-time",
 ]
 
@@ -11890,7 +11861,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -11912,7 +11883,7 @@ dependencies = [
  "rlx-tiny-tts",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -12005,7 +11976,7 @@ dependencies = [
  "rlx-runtime",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -12272,7 +12243,7 @@ dependencies = [
  "rlx-runtime",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -12288,7 +12259,7 @@ dependencies = [
  "rlx-unlimited-ocr",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -12317,7 +12288,7 @@ dependencies = [
  "rlx-runtime",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -12399,7 +12370,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -12535,7 +12506,7 @@ dependencies = [
  "safetensors 0.7.0",
  "serde",
  "serde_json",
- "tokenizers",
+ "tokenizers 0.22.2",
 ]
 
 [[package]]
@@ -12920,11 +12891,12 @@ dependencies = [
 
 [[package]]
 name = "salsa20"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97a22f5af31f73a954c10289c93e8a50cc23d971e80ee446f1f6f7137a088213"
+checksum = "2f874456e72520ff1375a06c588eaf074b0f01f9e9e1aada45bd9b7954a6e42c"
 dependencies = [
- "cipher 0.4.4",
+ "cfg-if",
+ "cipher 0.5.2",
 ]
 
 [[package]]
@@ -12959,13 +12931,14 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "scrypt"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0516a385866c09368f0b5bcd1caff3366aace790fcd46e2bb032697bb172fd1f"
+checksum = "d87af57419b594aa23fa95f09f0e06d80d84ba01c26148c43844cad6ff4485f0"
 dependencies = [
- "pbkdf2 0.12.2",
+ "cfg-if",
+ "pbkdf2",
  "salsa20",
- "sha2 0.10.9",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -13598,7 +13571,7 @@ dependencies = [
  "skill-time",
  "skill-tools",
  "skill-tts",
- "structured-zstd",
+ "structured-zstd 0.5.0",
  "sysinfo 0.40.5",
  "tempfile",
  "thiserror 2.0.21",
@@ -13668,7 +13641,7 @@ dependencies = [
  "skill-skills",
  "tempfile",
  "thiserror 2.0.21",
- "tokenizers",
+ "tokenizers 0.23.2",
  "tokio",
  "tracing",
 ]
@@ -13861,7 +13834,7 @@ dependencies = [
  "rand 0.10.5",
  "serde",
  "serde_json",
- "structured-zstd",
+ "structured-zstd 0.5.0",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -14424,6 +14397,15 @@ name = "structured-zstd"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5541de742174ab5d5309a27acc720e231c4194ebb4a83e3671aaeb8736caad06"
+dependencies = [
+ "twox-hash",
+]
+
+[[package]]
+name = "structured-zstd"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f781d7a4b17e058535872a45177501004415aa83dc28bcef77200ca3add993da"
 dependencies = [
  "twox-hash",
 ]
@@ -15177,6 +15159,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokenizers"
+version = "0.23.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7afbf6e88718afcc138bad01d6ccc3051dbbc3b2ce9793d8b8a3aeb610969cfc"
+dependencies = [
+ "ahash",
+ "compact_str",
+ "daachorse",
+ "dary_heap",
+ "derive_builder",
+ "esaxx-rs",
+ "fancy-regex 0.17.0",
+ "getrandom 0.3.4",
+ "itertools 0.14.0",
+ "log",
+ "macro_rules_attribute",
+ "monostate",
+ "paste",
+ "rand 0.9.5",
+ "rayon",
+ "rayon-cond",
+ "regex",
+ "regex-syntax",
+ "serde",
+ "serde_json",
+ "spm_precompiled",
+ "thiserror 2.0.21",
+ "unicode-normalization-alignments",
+ "unicode-segmentation",
+ "unicode_categories",
+]
+
+[[package]]
 name = "tokio"
 version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15422,7 +15437,7 @@ version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "49d0f9b7aa5def86d3a8d8ba926fe8c1990924dd715d2b5fc54a4aa3788c11c1"
 dependencies = [
- "base32",
+ "base32 0.5.1",
  "constant_time_eq 0.4.2",
  "hmac 0.13.0",
  "percent-encoding",
@@ -15580,9 +15595,9 @@ dependencies = [
 
 [[package]]
 name = "tray-icon"
-version = "0.25.1"
+version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2b9c52859a94554803ccd4a24b98f74148ebc73b90676d783f3490b1bff9d72"
+checksum = "4f5cc5858ecf9574ddd8f0032a2ff7ffd6f7724d2b81e48b9374984b3fd6ddc9"
 dependencies = [
  "crossbeam-channel",
  "dirs 7.0.0",
@@ -16129,8 +16144,8 @@ dependencies = [
 
 [[package]]
 name = "vital"
-version = "0.0.3"
-source = "git+https://github.com/eugenehp/vital-rs?branch=main#1cb1d92596aaefc29735d25b2608ad1286ec3c82"
+version = "0.0.4"
+source = "git+https://github.com/eugenehp/vital-rs?branch=main#dbbe4767a48627338b47460e770d9e987256a9b2"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -17847,7 +17862,7 @@ dependencies = [
  "lzma-rust2",
  "memchr",
  "nix 0.32.0",
- "pbkdf2 0.13.0",
+ "pbkdf2",
  "ppmd-rust",
  "sha1 0.11.0",
  "time",

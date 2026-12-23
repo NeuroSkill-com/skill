@@ -6,7 +6,7 @@ license = "GPL-3.0-only"
 description = "Signs release files for the app's updater (minisign, the format the Tauri signer wrote)"
 
 [dependencies]
-minisign = "0.7"
+minisign = "0.11"
 base64 = "0.22"
 
 [dev-dependencies]
