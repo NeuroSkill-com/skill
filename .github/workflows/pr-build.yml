@@ -85,7 +85,12 @@ jobs:
       )
 
     name: Preview — aarch64-apple-darwin
-    runs-on: macos-15
+    # Intel runner, cross-compiling the arm64 app: GitHub's hosted arm64 macOS
+    # pool (macos-14/15/26 alike) has been too short of machines to pick jobs
+    # up ("not acquired by Runner of type hosted"). The cmake crate passes
+    # CMake the arm64 target (CMAKE_SYSTEM_PROCESSOR/OSX_ARCHITECTURES), which
+    # is what MLX's build checks; same as release-mac.yml; back to an arm64 label once the pool recovers.
+    runs-on: macos-15-intel
 
     # Pull signing secrets from the same environment as the official release.
     environment: Release

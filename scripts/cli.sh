@@ -68,6 +68,11 @@ dist win|Build and create the Windows NSIS installer
 dist linux|Package the Linux distribution
 dist linux-system|Package the Linux system bundles
 brew cask|Generate the Homebrew cask
+# Git, across every submodule
+git [-n] <git args...>|Run in each submodule (deepest first), then here; -n prints only
+git add -A|Stage everything, everywhere
+git commit -am "..."|Commit each repo that has changes (detached HEADs move to their branch)
+git push|Push each repo, submodules before the repos that point at them
 # rlx source
 rlx [local|deployed|bump]|Show or switch where rlx builds from (scripts/rlx)
 # Sync generated files
@@ -97,6 +102,85 @@ unknown() {
 }
 
 hooks() { git config core.hooksPath .githooks 2>/dev/null || true; }
+
+# Submodule paths, deepest first, then "." — a submodule's commit (and push)
+# must exist before the repo that points at it records the new pointer.
+repos() {
+  git submodule status --recursive 2>/dev/null | awk '{print $2}' |
+    awk -F/ '{print NF"\t"$0}' | sort -rn -s -k1,1 | cut -f2-
+  echo "."
+}
+
+# A detached HEAD (how `git submodule update` leaves a checkout) cannot take a
+# commit that survives or be pushed. Move onto the default branch when that
+# branch is at the same commit, so nothing is lost; otherwise give up.
+attach_branch() {
+  local dir="$1" branch head
+  [ -n "$(git -C "$dir" branch --show-current)" ] && return 0
+  branch="$(git -C "$dir" rev-parse --abbrev-ref origin/HEAD 2>/dev/null)"
+  branch="${branch#origin/}"
+  [ -n "$branch" ] && [ "$branch" != "HEAD" ] || branch=main
+  head="$(git -C "$dir" rev-parse HEAD)"
+  if git -C "$dir" rev-parse -q --verify "refs/heads/$branch" >/dev/null; then
+    [ "$(git -C "$dir" rev-parse "refs/heads/$branch")" = "$head" ] || {
+      echo "   detached HEAD, and $branch is at a different commit: check it out by hand" >&2
+      return 1
+    }
+    git -C "$dir" switch -q "$branch"
+  elif [ "$(git -C "$dir" rev-parse -q --verify "origin/$branch" 2>/dev/null)" = "$head" ]; then
+    git -C "$dir" switch -q -c "$branch" --track "origin/$branch"
+  else
+    echo "   detached HEAD, not at origin/$branch: check out a branch by hand" >&2
+    return 1
+  fi
+  echo "   (detached HEAD → $branch)"
+}
+
+# Is there anything for `git commit <args>` to commit here?
+has_commit_work() {
+  local dir="$1" all=0 a
+  shift
+  for a in "$@"; do
+    case "$a" in
+      --all | --amend) all=1 ;;
+      --*) ;;
+      -*a*) all=1 ;;
+    esac
+  done
+  ! git -C "$dir" diff --cached --quiet && return 0
+  [ "$all" = 1 ] && ! git -C "$dir" diff --quiet && return 0
+  return 1
+}
+
+git_all() {
+  local dry=0
+  if [ "${1:-}" = "-n" ]; then dry=1; shift; fi
+  [ $# -gt 0 ] || { echo "usage: scripts/cli.sh git [-n] <git args…>" >&2; exit 2; }
+  local sub="$1" dir failed=() skipped=0
+  while IFS= read -r dir; do
+    echo "== ${dir/#./(skill)}"
+    if [ "$dry" = 1 ]; then
+      printf '   git'; printf ' %q' "$@"; echo
+      continue
+    fi
+    case "$sub" in
+      commit)
+        if ! has_commit_work "$dir" "${@:2}"; then
+          echo "   nothing to commit"; skipped=$((skipped + 1)); continue
+        fi
+        attach_branch "$dir" || { failed+=("$dir"); continue; } ;;
+      push)
+        attach_branch "$dir" || { failed+=("$dir"); continue; } ;;
+    esac
+    (cd "$dir" && git "$@") || failed+=("$dir")
+  done < <(repos)
+  if [ ${#failed[@]} -gt 0 ]; then
+    echo "failed in: ${failed[*]}" >&2
+    exit 1
+  fi
+  [ "$skipped" -gt 0 ] && echo "($skipped with nothing to commit)"
+  return 0
+}
 
 # `sync:i18n` → `sync i18n`; `clean:rust:debug` → `clean rust-debug`.
 if [ $# -gt 0 ] && [[ "$1" == *:* ]]; then
@@ -183,6 +267,7 @@ case "$cmd" in
       *) unknown brew "$@" ;;
     esac ;;
 
+  git) git_all "$@" ;;
   rlx) exec bash scripts/rlx "$@" ;;
 
   sync)
