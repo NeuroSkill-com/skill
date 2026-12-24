@@ -117,10 +117,9 @@ noise) while agreeing with the default on 97.9% of next tokens rather than
 
 ## Build on the Pi
 
-Follow [`LINUX.md`](LINUX.md) sections 1–5 for the system packages, then:
+Follow [`LINUX.md`](LINUX.md) sections 1–4 for the system packages, then:
 
 ```bash
-npm install
 scripts/cli.sh build --target aarch64-unknown-linux-gnu --bundles appimage                 # AppImage
 scripts/cli.sh dist linux-system --target aarch64-unknown-linux-gnu --skip-build   # .deb + .rpm
 ```
@@ -135,7 +134,7 @@ export CARGO_BUILD_JOBS=2
 ```
 
 `sudo apt install mold clang` makes the link much faster;
-`scripts/compile-product.mjs` uses them when they are installed.
+`cargo xtask build` (what `scripts/cli.sh build` runs) uses them when they are installed.
 
 A native build on a Pi takes hours. The practical route is the same
 container build CI uses, on any faster arm64 machine with Docker (an Apple

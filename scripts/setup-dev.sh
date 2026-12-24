@@ -23,10 +23,8 @@
 #     - sccache (skipped when kache is installed), mold, clang (build acceleration)
 #
 #   All platforms:
-#     - Rust stable toolchain (via rustup)
-#     - Node.js ≥ 22.17 (SvelteKit 3 and Vitest 5 need it). If it is missing or
-#       older, offers to install the latest Node 22 LTS from nodejs.org into
-#       ~/.local (checksum-verified, no sudo), linked into ~/.local/bin
+#     - Rust stable toolchain (via rustup); the project's commands are Rust too
+#       (`cargo xtask`), so nothing else is needed for them
 #
 # After running this script, optionally run:
 #   scripts/cli.sh setup build-cache    # kache (preferred) or sccache, plus mold
@@ -76,105 +74,6 @@ if command_exists rustc; then
 else
   err "Rust not found. Install from https://rustup.rs/"
   exit 1
-fi
-
-# The scripts are plain Node: 22.18 runs the .ts ones without a build step.
-NODE_MIN_MAJOR=22
-NODE_MIN_MINOR=18
-# Release line installed when Node is missing or too old (CI uses 22 too).
-NODE_INSTALL_LINE=22
-NODE_HOME_BIN="$HOME/.local/bin"
-
-node_is_new_enough() {
-  command_exists node || return 1
-  local ver major minor
-  ver="$(node --version)"
-  major="$(echo "${ver#v}" | cut -d. -f1)"
-  minor="$(echo "${ver#v}" | cut -d. -f2)"
-  (( major > NODE_MIN_MAJOR || (major == NODE_MIN_MAJOR && minor >= NODE_MIN_MINOR) ))
-}
-
-# Install the latest Node ${NODE_INSTALL_LINE} LTS from nodejs.org into ~/.local:
-# distro packages are often too old (Ubuntu and Debian ship 18), and this needs
-# no sudo. The tarball is checked against the release's SHASUMS256.txt.
-install_node() {
-  local os arch base shasums file version dest tmp sum
-  case "$OS" in
-    Darwin) os="darwin" ;;
-    Linux)  os="linux" ;;
-    *) err "Installing Node.js is not supported on $OS"; return 1 ;;
-  esac
-  case "$ARCH" in
-    x86_64|amd64)  arch="x64" ;;
-    arm64|aarch64) arch="arm64" ;;
-    armv7l)        arch="armv7l" ;;
-    *) err "No Node.js build for architecture $ARCH"; return 1 ;;
-  esac
-  if ! command_exists curl; then
-    err "curl is needed to download Node.js"
-    return 1
-  fi
-
-  base="https://nodejs.org/dist/latest-v${NODE_INSTALL_LINE}.x"
-  shasums="$(curl -fsSL "$base/SHASUMS256.txt")" || { err "Could not reach $base"; return 1; }
-  file="$(echo "$shasums" | awk -v want="-${os}-${arch}.tar.gz" '$2 ~ want"$" {print $2; exit}')"
-  [[ -n "$file" ]] || { err "No ${os}-${arch} build listed in $base/SHASUMS256.txt"; return 1; }
-  version="${file#node-}"; version="${version%-${os}-${arch}.tar.gz}"
-  dest="$HOME/.local/opt/node-${version}-${os}-${arch}"
-
-  info "Installing Node.js ${version} into ${dest}"
-  tmp="$(mktemp -d)"
-  if ! curl -fSL --progress-bar "$base/$file" -o "$tmp/$file"; then
-    rm -rf "$tmp"; err "Download failed: $base/$file"; return 1
-  fi
-  if command_exists sha256sum; then
-    sum="$(sha256sum "$tmp/$file" | awk '{print $1}')"
-  else
-    sum="$(shasum -a 256 "$tmp/$file" | awk '{print $1}')"
-  fi
-  if ! echo "$shasums" | grep -q "^${sum}  ${file}\$"; then
-    rm -rf "$tmp"; err "Checksum mismatch for $file; not installing"; return 1
-  fi
-
-  mkdir -p "$HOME/.local/opt" "$NODE_HOME_BIN"
-  rm -rf "$dest"
-  tar -xzf "$tmp/$file" -C "$HOME/.local/opt"
-  rm -rf "$tmp"
-  for bin in node npm npx; do
-    ln -sf "$dest/bin/$bin" "$NODE_HOME_BIN/$bin"
-  done
-  # Use it for the rest of this run.
-  export PATH="$NODE_HOME_BIN:$PATH"
-  hash -r
-  INSTALLED+=("node ${version}")
-
-  if ! node_is_new_enough; then
-    err "Installed Node.js ${version}, but \`node\` still resolves to $(command -v node) ($(node --version))"
-    return 1
-  fi
-  case ":${PATH_BEFORE_NODE}:" in
-    *":$NODE_HOME_BIN:"*) ;;
-    *) warn "Add ~/.local/bin to your PATH so new shells find this Node.js:"
-       info "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.${SHELL##*/}rc" ;;
-  esac
-}
-
-PATH_BEFORE_NODE="$PATH"
-if node_is_new_enough; then
-  ok "Node.js: $(node --version)"
-else
-  if command_exists node; then
-    warn "Node.js $(node --version) is too old: the scripts need ${NODE_MIN_MAJOR}.${NODE_MIN_MINOR} or newer"
-  else
-    warn "Node.js not found (need ${NODE_MIN_MAJOR}.${NODE_MIN_MINOR} or newer)"
-  fi
-  if confirm "Install the latest Node.js ${NODE_INSTALL_LINE} LTS from nodejs.org into ~/.local?"; then
-    install_node || exit 1
-    ok "Node.js: $(node --version)"
-  else
-    err "Install Node.js ${NODE_MIN_MAJOR}.${NODE_MIN_MINOR} or newer from https://nodejs.org/, then rerun"
-    exit 1
-  fi
 fi
 
 echo ""

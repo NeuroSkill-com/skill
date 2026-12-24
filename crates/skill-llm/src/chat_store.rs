@@ -463,6 +463,31 @@ impl ChatStore {
             .unwrap_or_default()
     }
 
+    /// The user's questions with how many times each was asked, most asked
+    /// first (then the newest): what the Ask box offers before anything is
+    /// typed, and how much a question's own history counts for it.
+    pub fn question_counts(&mut self, limit: usize) -> Vec<(String, u32)> {
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT TRIM(content) AS content, COUNT(*) AS times, MAX(id) AS last
+             FROM chat_messages
+             WHERE role = 'user' AND LENGTH(TRIM(content)) BETWEEN 2 AND 300
+             GROUP BY TRIM(content)
+             ORDER BY times DESC, last DESC
+             LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        let limit = i64::try_from(limit.min(1000)).unwrap_or(1000);
+        stmt.query_map(params![limit], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                u32::try_from(row.get::<_, i64>(1)?).unwrap_or(u32::MAX),
+            ))
+        })
+        .map(|rows| rows.filter_map(std::result::Result::ok).collect())
+        .unwrap_or_default()
+    }
+
     /// Load all messages for a session in insertion order, including tool calls.
     pub fn load_session(&mut self, session_id: i64) -> Vec<StoredMessage> {
         let Ok(mut stmt) = self.conn.prepare(
@@ -538,6 +563,29 @@ fn unix_ms() -> i64 {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn question_counts_put_the_most_asked_first() {
+        let tmp = std::env::temp_dir().join(format!("skill_chat_counts_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::create_dir_all(&tmp);
+        let mut store = ChatStore::open(&tmp).expect("store");
+        let a = store.new_session();
+        store.save_message(a, "user", "How focused am I?", None);
+        store.save_message(a, "assistant", "How focused am I?", None);
+        store.save_message(a, "user", "Why am I tired?", None);
+        store.save_message(a, "user", " How focused am I? ", None);
+        store.save_message(a, "user", "Am I stressed?", None);
+        assert_eq!(
+            store.question_counts(10),
+            [
+                ("How focused am I?".to_string(), 2),
+                ("Am I stressed?".into(), 1),
+                ("Why am I tired?".into(), 1)
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn recent_questions_are_distinct_newest_first_prefix_first() {

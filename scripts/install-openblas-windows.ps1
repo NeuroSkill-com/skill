@@ -3,7 +3,7 @@
 # Installs OpenBLAS (with LAPACK) for Windows MSVC builds and exports
 # OPENBLAS_DIR + OPENBLAS_LIB_DIR so rlx-cpu, openblas-src, and any other
 # `cargo:rustc-link-lib=openblas` consumer can find openblas.lib at link
-# time and openblas.dll at runtime.
+# time and libopenblas.dll at runtime.
 #
 # Why upstream OpenBLAS rather than vcpkg:
 #   vcpkg openblas:x64-windows omits LAPACK from openblas.dll. rlx-cpu's
@@ -16,16 +16,18 @@
 #   Upstream ships `libopenblas.lib` / `libopenblas.dll` (MinGW-style
 #   naming). The Rust ecosystem (rlx-cpu, openblas-src, blas-src, etc.)
 #   emits `cargo:rustc-link-lib=openblas`, which MSVC's link.exe resolves
-#   to `openblas.lib`. We create that name alongside the originals so both
-#   conventions work.
+#   to `openblas.lib`. We create that name alongside the original.
+#
+#   Only the .lib is aliased. An import library carries the DLL name it was
+#   built for, so binaries linked through the copied openblas.lib still
+#   import `libopenblas.dll`. That is the file to ship; an `openblas.dll`
+#   copy is never loaded (#115: 0.1.3 shipped only openblas.dll and failed
+#   to start with "libopenblas.dll was not found").
 #
 # Outputs:
-#   $env:OPENBLAS_DIR — root containing lib\openblas.lib + bin\openblas.dll
+#   $env:OPENBLAS_DIR — root containing lib\openblas.lib + bin\libopenblas.dll
 #   $env:OPENBLAS_LIB_DIR — convenience alias (== $OPENBLAS_DIR\lib)
-#   $env:OPENBLAS_DLL — absolute path to openblas.dll (for staging)
-#   $env:OPENBLAS_RUNTIME_DLLS — semicolon-separated list of MinGW runtime
-#     DLLs (libgcc_s_seh-1.dll, libgfortran-5.dll, libquadmath-0.dll,
-#     libwinpthread-1.dll) that need to ship alongside openblas.dll.
+#   $env:OPENBLAS_DLL — absolute path to libopenblas.dll (for staging)
 #
 #   If $env:GITHUB_ENV / $env:GITHUB_PATH are set, the values are also
 #   propagated to subsequent GitHub Actions steps.
@@ -61,7 +63,7 @@ $Root = if ($env:OPENBLAS_INSTALL_DIR) {
 
 function Validate-OpenBLAS ($root) {
     $lib = Join-Path $root "lib\openblas.lib"
-    $dll = Join-Path $root "bin\openblas.dll"
+    $dll = Join-Path $root "bin\libopenblas.dll"
     if ((Test-Path $lib) -and (Test-Path $dll)) {
         return [pscustomobject]@{
             Lib = $lib
@@ -101,24 +103,21 @@ if (-not $found) {
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
     Expand-Archive -Path $tempZip -DestinationPath $Root -Force
 
-    # Upstream ships `libopenblas.lib` + `libopenblas.dll`. Create
-    # openblas.lib / openblas.dll aliases so the standard
-    # `cargo:rustc-link-lib=openblas` directive resolves.
+    # Upstream ships `libopenblas.lib` + `libopenblas.dll`. Create an
+    # openblas.lib alias so the standard `cargo:rustc-link-lib=openblas`
+    # directive resolves. The DLL keeps its name (see header).
     $libDir = Join-Path $Root "lib"
-    $binDir = Join-Path $Root "bin"
-    foreach ($pair in @(@($libDir, "libopenblas.lib", "openblas.lib"),
-                        @($binDir, "libopenblas.dll", "openblas.dll"))) {
-        $dir = $pair[0]; $src = Join-Path $dir $pair[1]; $dst = Join-Path $dir $pair[2]
-        if ((Test-Path $src) -and -not (Test-Path $dst)) {
-            Copy-Item $src $dst -Force
-            Ok "aliased $($pair[1]) -> $($pair[2])"
-        }
+    $src = Join-Path $libDir "libopenblas.lib"
+    $dst = Join-Path $libDir "openblas.lib"
+    if ((Test-Path $src) -and -not (Test-Path $dst)) {
+        Copy-Item $src $dst -Force
+        Ok "aliased libopenblas.lib -> openblas.lib"
     }
 }
 
 $found = Validate-OpenBLAS $Root
 if (-not $found) {
-    Die "openblas.lib / openblas.dll not found under $Root after install"
+    Die "openblas.lib / libopenblas.dll not found under $Root after install"
 }
 
 # Upstream OpenBLAS 0.3.30 ships libopenblas.dll statically linked against

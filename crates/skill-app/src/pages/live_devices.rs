@@ -297,8 +297,10 @@ pub fn mine(m: &Model) -> El {
     region(inset_group(t("app.live.mine"), rows), "app.live.mine")
 }
 
-/// Those found nearby and never connected to.
-pub fn new(m: &Model) -> El {
+/// Those found nearby and never connected to; with `links`, All Devices
+/// and Virtual Devices under them (not while the first-run card above has
+/// the same two).
+pub fn new(m: &Model, with_links: bool) -> El {
     let new = if m.new.is_empty() {
         // Looking, and what to do meanwhile.
         vstack(
@@ -338,8 +340,9 @@ pub fn new(m: &Model) -> El {
                     .css("font-size: 13px; font-weight: 600; padding: 8px 4px 0")
                     .semantics(Semantics::new(Role::Heading(2)).label(t("app.live.new"))),
                 new.fill_width(),
-                links,
-            ],
+            ]
+            .into_iter()
+            .chain(with_links.then_some(links)),
         )
         .alignment(HorizontalAlignment::Leading),
         "app.live.new",

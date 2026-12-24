@@ -8,9 +8,12 @@ pub mod core;
 pub mod extensions;
 pub mod history;
 pub mod labels;
+#[cfg(feature = "llm")]
+pub(crate) mod llm_engines;
 pub mod models_validate;
 pub mod montage;
 pub mod permissions;
+pub(crate) mod related;
 pub mod search;
 pub mod settings;
 pub(crate) mod settings_calibration;

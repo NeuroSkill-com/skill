@@ -363,6 +363,11 @@ pub struct LlmDownloadItem {
     pub shard_count: usize,
     /// 1-based shard being fetched; 0 when nothing is in flight.
     pub current_shard: usize,
+    /// What uses it: `chat` (the model Ask talks to), `suggest` (Ask's
+    /// suggestions), `code` (code completion in editors). Empty: nothing
+    /// now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used_for: Vec<String>,
 }
 
 /// A label (an annotation over a stretch of EEG), as `GET /v1/labels`
@@ -396,6 +401,11 @@ pub struct SearchLabelsRequest {
     pub ef: Option<usize>,
     /// "text" (default), "context", or "eeg"
     pub mode: Option<String>,
+    /// One hit per text: the nearest of labels with the same text, with
+    /// `count` saying how many there are. Auto-labels repeat a few texts
+    /// hundreds of times ("file saved"), which filled every result list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distinct: Option<bool>,
 }
 
 /// One hit of `POST /v1/labels/search` (the fields a client needs; the

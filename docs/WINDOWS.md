@@ -51,11 +51,7 @@ Unable to find libclang: couldn't find any valid shared libraries matching:
 ['clang.dll', 'libclang.dll']
 ```
 
-### 4. Node.js
-
-Install from https://nodejs.org (LTS recommended).
-
-### 4a. NSIS (for installer packaging)
+### 4. NSIS (for installer packaging)
 
 Required for `scripts/cli.sh dist win`:
 
@@ -123,9 +119,6 @@ winget install Git.Git
 ## Building
 
 ```powershell
-# The scripts' JavaScript dependencies
-npm install
-
 # The app (the daemon inside), release, for x86_64-pc-windows-msvc
 scripts/cli.sh build
 ```
@@ -138,10 +131,13 @@ scripts/cli.sh dist win
 
 What this does:
 
-1. Compiles the app (`scripts/compile-product.mjs`)
-2. Assembles its folder (`scripts/assemble-native.mjs`): `neuroskill.exe`
+1. Compiles the app (`cargo xtask build`)
+2. Assembles its folder (`cargo xtask assemble`): `neuroskill.exe`
    (the manifest Bluetooth needs is embedded at link time), `resources\`, and
-   on CI `openblas.dll` and the VC++ runtime beside it
+   `libopenblas.dll` and the VC++ runtime beside it (from `OPENBLAS_DLL` and
+   `CRT_REDIST_DIR`, which `scripts/install-openblas-windows.ps1` and
+   `scripts/ensure-vcredist.ps1` set); it fails if the exe imports a DLL that is
+   neither in the folder nor part of Windows
 3. Packages that folder with `scripts\create-windows-nsis.ps1` into
    `target\x86_64-pc-windows-msvc\release\bundle\nsis\NeuroSkill_<ver>_x64-setup.exe`
 

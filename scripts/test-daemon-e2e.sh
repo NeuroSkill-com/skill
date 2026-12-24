@@ -108,7 +108,7 @@ trap cleanup EXIT
 # ── Build if needed ──────────────────────────────────────────────────────────
 if [[ ! -x "${DAEMON_BIN}" ]]; then
   echo "Building skill-daemon (OS umbrella via compile-product)…"
-  (cd "${PROJ_ROOT}" && node scripts/compile-product.mjs --debug --skip-app --no-verify-features) || {
+  (cd "${PROJ_ROOT}" && cargo xtask build --debug --skip-app --no-verify-features) || {
     echo "Build failed"; exit 1
   }
   # Refresh path after compile-product (always uses --target <host>).

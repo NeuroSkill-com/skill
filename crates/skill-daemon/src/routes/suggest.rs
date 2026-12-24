@@ -9,10 +9,9 @@
 //! 0. **n-grams** over the user's own text — past questions and a bank; the
 //!    workspace's code, per language, built in the background the first time
 //!    a workspace asks. Under a millisecond.
-//! 1. **Tiny GPTs** trained with `rlx-tinystories` (`scripts/suggest/`),
-//!    run in pure Rust on the CPU, if their checkpoints are in
-//!    `<skill dir>/models/suggest/` (`questions.rlxts`, `code.rlxts`).
-//!    Milliseconds.
+//!    (`skill-suggest` also runs tiny GPTs trained with `rlx-tinystories`;
+//!    measured on held-out text they made suggestions worse — 4% right for
+//!    questions, 0% for code — so they are not used here. See its examples.)
 //! 2. **Models in engines of their own** (quiet: not "the LLM" the app
 //!    shows), downloaded and loaded in the background the first time they
 //!    are wanted, and only when chosen: Gemma 3 270M for questions
@@ -22,13 +21,11 @@
 //! Called on every keystroke: a local answer comes at once; a model one
 //! waits for a pause in typing and gives way to a newer request.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::{extract::State, Json};
 use skill_suggest::code::CodeIndex;
-use skill_suggest::gpt::TinyGpt;
 use skill_suggest::text;
 
 use crate::state::AppState;
@@ -40,11 +37,9 @@ pub(crate) struct SuggestRequest {
 }
 
 /// Gemma 3 270M, for questions: tiny, and Q8 (at this size 4-bit costs too much).
-#[cfg(feature = "llm")]
-const QUESTION_MODEL: &str = "gemma-3-270m-it-Q8_0.gguf";
+pub(crate) const QUESTION_MODEL: &str = "gemma-3-270m-it-Q8_0.gguf";
 /// Qwen2.5-Coder-0.5B, for code: fill-in-the-middle, Apache-2.0.
-#[cfg(feature = "llm")]
-const CODE_MODEL: &str = "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf";
+pub(crate) const CODE_MODEL: &str = "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf";
 
 pub(crate) async fn suggest_question_impl(
     State(state): State<AppState>,
@@ -59,27 +54,11 @@ pub(crate) async fn suggest_question_impl(
         return answer(None, "");
     }
 
-    // 0. Local: at once.
-    let corpus = corpus(&state).await;
-    if let Some(rest) = text::complete(typed, &corpus) {
+    // 0. Local: at once. The user's own questions count most, then the
+    //    bank, then the generated ones.
+    let questions = questions(&state).await;
+    if let Some(rest) = questions.complete(typed) {
         return answer(Some(rest), "local");
-    }
-
-    // 1. The tiny question GPT, if trained — kept only if every word it
-    //    writes is one the questions use (a model this small invents some).
-    if let Some(gpt) = tiny_gpt(&state, "questions.rlxts") {
-        let prompt = format!("\n{typed}");
-        let rest = tokio::task::spawn_blocking(move || gpt.continue_text(&prompt, 24, |t| t.contains(['\n', '?'])))
-            .await
-            .unwrap_or_default();
-        let rest = rest.split('\n').next().unwrap_or("");
-        let rest = match rest.find('?') {
-            Some(q) => &rest[..=q],
-            None => "",
-        };
-        if rest.chars().any(char::is_alphanumeric) && text::words_known(typed, rest, &corpus) {
-            return answer(Some(rest.to_string()), "gpt");
-        }
     }
 
     // 2. A model, if chosen: after a pause in typing, the newest request only.
@@ -98,7 +77,7 @@ pub(crate) async fn suggest_question_impl(
         }
         let mut completion = None;
         let mut source = "";
-        if let Some(tiny) = quiet_engine(&state, QUESTION_MODEL, 1024) {
+        if let Some(tiny) = super::llm_engines::background(&state, QUESTION_MODEL, Some(1024)) {
             completion = question_from_model(&tiny, typed).await;
             source = "tiny";
         }
@@ -125,9 +104,6 @@ pub(crate) struct CodeRequest {
     root: PathBuf,
     /// The editor's language id (`rust`, `typescriptreact`, …).
     language: String,
-    /// The file, for the model's header line.
-    #[serde(default)]
-    path: String,
     /// The text before the cursor (its last few thousand characters).
     before: String,
     /// The text after it.
@@ -136,8 +112,9 @@ pub(crate) struct CodeRequest {
     /// The code model may be used (downloaded the first time).
     #[serde(default)]
     model: bool,
-    /// The file around the cursor (more of it than `before`/`after`): its
-    /// own names are learned first, as they predict it best.
+    /// The file around the cursor (more of it than `before`/`after`), less
+    /// the cursor's own line: its names are learned first, as they predict
+    /// it best — and, the same while one line is typed, learned once.
     #[serde(default)]
     file: String,
 }
@@ -204,52 +181,20 @@ pub(crate) async fn suggest_code_impl(
         return answer(None, "");
     }
 
-    // 0. The workspace's n-grams.
-    if let Some(index) = index_for(&req.root) {
-        let got = index.read().ok().and_then(|g| {
-            g.as_ref().and_then(|i| {
-                if req.file.is_empty() {
-                    i.complete(&req.language, &req.before)
-                } else {
-                    i.complete_with_file(&req.language, &req.before, &req.file)
-                }
-            })
-        });
-        if let Some(c) = got {
-            return answer(Some(c), "index");
+    // 0. The file's own names, then the workspace's n-grams (the file's
+    //    alone while the workspace is still being indexed).
+    let file = (!req.file.is_empty()).then(|| file_model(&req.file));
+    let got = index_for(&req.root).and_then(|index| {
+        let g = index.read().ok()?;
+        match (g.as_ref(), file.as_deref()) {
+            (Some(i), None) => i.complete(&req.language, &req.before),
+            (Some(i), Some(f)) => i.complete_with(&req.language, &req.before, f),
+            (None, Some(f)) => CodeIndex::default().complete_with(&req.language, &req.before, f),
+            (None, None) => None,
         }
-    }
-
-    // 1. The tiny code GPT, if trained: it reads the code as its corpus
-    //    lays it out (a `// lang: file` header, then the file).
-    if let Some(gpt) = tiny_gpt(&state, "code.rlxts") {
-        let lang = skill_suggest::code::normalize_language(&req.language).to_string();
-        let mark = if matches!(lang.as_str(), "python" | "ruby" | "shellscript") {
-            "#"
-        } else {
-            "//"
-        };
-        let name = Path::new(&req.path)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let tail: String = req
-            .before
-            .chars()
-            .rev()
-            .take(1500)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        let prompt = format!("{mark} {lang}: {name}\n{tail}");
-        let rest = tokio::task::spawn_blocking(move || gpt.continue_text(&prompt, 24, |t| t.contains('\n')))
-            .await
-            .unwrap_or_default();
-        let rest = rest.split('\n').next().unwrap_or("").trim_end().to_string();
-        if rest.chars().any(char::is_alphanumeric) && !rest_of_line.trim().starts_with(rest.trim()) {
-            return answer(Some(rest), "gpt");
-        }
+    });
+    if let Some(c) = got {
+        return answer(Some(c), "index");
     }
 
     // 2. The code model, when asked for: fill in the middle.
@@ -261,7 +206,7 @@ pub(crate) async fn suggest_code_impl(
         if CODE_SEQ.load(Ordering::SeqCst) != me {
             return answer(None, "");
         }
-        let Some(coder) = quiet_engine(&state, CODE_MODEL, 4096) else {
+        let Some(coder) = super::llm_engines::background(&state, CODE_MODEL, Some(4096)) else {
             return answer(None, "loading");
         };
         let before: String = req
@@ -332,15 +277,38 @@ pub(crate) async fn suggest_learn_impl(Json(req): Json<LearnRequest>) -> Json<se
 
 // ── Local ───────────────────────────────────────────────────────────────────
 
-/// Past questions (newest first) then the bank, re-read every few seconds.
-async fn corpus(state: &AppState) -> Arc<Vec<String>> {
+/// The known questions, read into an index once: past questions (newest
+/// first, weighing 4), the bank (2) and those generated for it
+/// (`models/suggest/questions.txt`, 1; see `scripts/suggest/`), each once.
+/// Kept, and read again in the background when it is older than a few
+/// seconds — a keystroke never waits on the database.
+pub(crate) async fn questions(state: &AppState) -> Arc<text::QuestionIndex> {
     use std::time::{Duration, Instant};
-    static CACHE: Mutex<Option<(Instant, Arc<Vec<String>>)>> = Mutex::new(None);
-    if let Some((at, list)) = CACHE.lock().ok().and_then(|g| g.clone()) {
-        if at.elapsed() < Duration::from_secs(15) {
-            return list;
+    type Cached = Option<(Instant, Arc<text::QuestionIndex>)>;
+    static CACHE: Mutex<Cached> = Mutex::new(None);
+    static REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let cached = CACHE.lock().ok().and_then(|g| g.clone());
+    if let Some((at, index)) = cached {
+        if at.elapsed() > Duration::from_secs(15) && !REFRESHING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let state = state.clone();
+            tokio::spawn(async move {
+                let fresh = Arc::new(read_questions(&state).await);
+                if let Ok(mut g) = CACHE.lock() {
+                    *g = Some((Instant::now(), fresh));
+                }
+                REFRESHING.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
         }
+        return index;
     }
+    let index = Arc::new(read_questions(state).await);
+    if let Ok(mut g) = CACHE.lock() {
+        *g = Some((Instant::now(), index.clone()));
+    }
+    index
+}
+
+async fn read_questions(state: &AppState) -> text::QuestionIndex {
     let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
     let history = tokio::task::spawn_blocking(move || {
         skill_llm::chat_store::ChatStore::open(&skill_dir)
@@ -349,52 +317,51 @@ async fn corpus(state: &AppState) -> Arc<Vec<String>> {
     })
     .await
     .unwrap_or_default();
-    let mut list = history;
-    // The bank, then the questions the tiny question model was trained on
-    // (`models/suggest/questions.txt`, beside it), if there.
-    let trained = std::fs::read_to_string(models_dir(state).join("questions.txt")).unwrap_or_default();
-    let mut seen: std::collections::HashSet<String> = list.iter().map(|q| q.to_lowercase()).collect();
-    for q in text::BANK.iter().copied().chain(trained.lines().map(str::trim)) {
+    let generated = std::fs::read_to_string(models_dir(state).join("questions.txt")).unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    let mut list = Vec::new();
+    let sources = history
+        .iter()
+        .map(|q| (q.as_str(), 4))
+        .chain(text::BANK.iter().map(|q| (*q, 2)))
+        .chain(generated.lines().map(|q| (q.trim(), 1)));
+    for (q, w) in sources {
         if !q.is_empty() && seen.insert(q.to_lowercase()) {
-            list.push(q.to_string());
+            list.push((q.to_string(), w));
         }
     }
-    let list = Arc::new(list);
-    if let Ok(mut g) = CACHE.lock() {
-        *g = Some((Instant::now(), list.clone()));
-    }
-    list
+    text::QuestionIndex::new(list)
 }
 
-/// Where the suggestion models live: `<skill dir>/models/suggest/`.
+/// The file being edited, learned, for the last few files (by their text's
+/// hash): typing along one line asks again with the same rest of the file.
+fn file_model(text: &str) -> Arc<skill_suggest::code::FileModel> {
+    use std::hash::{Hash, Hasher};
+    static MODELS: Mutex<Vec<(u64, Arc<skill_suggest::code::FileModel>)>> = Mutex::new(Vec::new());
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    let key = h.finish();
+    if let Some(m) = MODELS
+        .lock()
+        .ok()
+        .and_then(|g| g.iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone()))
+    {
+        return m;
+    }
+    let model = Arc::new(skill_suggest::code::FileModel::new(text));
+    if let Ok(mut g) = MODELS.lock() {
+        g.push((key, model.clone()));
+        if g.len() > 4 {
+            g.remove(0);
+        }
+    }
+    model
+}
+
+/// Where the suggestion data lives: `<skill dir>/models/suggest/`.
 fn models_dir(state: &AppState) -> PathBuf {
     let dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
     dir.join("models").join("suggest")
-}
-
-/// A tiny GPT from `<skill dir>/models/suggest/NAME`, loaded once (again
-/// when the file changes); `None` when there is none.
-fn tiny_gpt(state: &AppState, name: &str) -> Option<Arc<TinyGpt>> {
-    type Loaded = HashMap<String, (std::time::SystemTime, Option<Arc<TinyGpt>>)>;
-    static LOADED: Mutex<Option<Loaded>> = Mutex::new(None);
-    let path = models_dir(state).join(name);
-    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
-    let mut g = LOADED.lock().ok()?;
-    let map = g.get_or_insert_with(HashMap::new);
-    if let Some((at, gpt)) = map.get(name) {
-        if *at == modified {
-            return gpt.clone();
-        }
-    }
-    let gpt = match TinyGpt::load(&path) {
-        Ok(m) => Some(Arc::new(m)),
-        Err(e) => {
-            tracing::warn!("suggestion model {name}: {e}");
-            None
-        }
-    };
-    map.insert(name.to_string(), (modified, gpt.clone()));
-    gpt
 }
 
 // ── Models ──────────────────────────────────────────────────────────────────
@@ -404,129 +371,6 @@ fn tiny_gpt(state: &AppState, name: &str) -> Option<Arc<TinyGpt>> {
 static SUGGEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(feature = "llm")]
 static CODE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-#[cfg(feature = "llm")]
-enum Engine {
-    /// Downloading or loading, in the background.
-    Busy,
-    Ready(Arc<skill_llm::LlmServerState>),
-    /// It did not work: tried again after a while.
-    Failed(std::time::Instant),
-}
-
-#[cfg(feature = "llm")]
-static ENGINES: Mutex<Vec<(&'static str, Engine)>> = Mutex::new(Vec::new());
-
-/// The quiet engine for `model` if it is ready; else it is fetched and
-/// loaded in the background (once) and `None` for now.
-#[cfg(feature = "llm")]
-fn quiet_engine(state: &AppState, model: &'static str, ctx: u32) -> Option<Arc<skill_llm::LlmServerState>> {
-    let mut all = ENGINES.lock().ok()?;
-    match all.iter().find(|(m, _)| *m == model).map(|(_, e)| e) {
-        Some(Engine::Ready(srv)) => return Some(srv.clone()),
-        Some(Engine::Busy) => return None,
-        Some(Engine::Failed(at)) if at.elapsed() < std::time::Duration::from_secs(600) => return None,
-        _ => {}
-    }
-    all.retain(|(m, _)| *m != model);
-    all.push((model, Engine::Busy));
-    let state = state.clone();
-    tokio::spawn(async move {
-        let next = match prepare_engine(&state, model, ctx).await {
-            Ok(srv) => Engine::Ready(srv),
-            Err(why) => {
-                tracing::warn!("suggestion model {model} unavailable: {why}");
-                Engine::Failed(std::time::Instant::now())
-            }
-        };
-        if let Ok(mut all) = ENGINES.lock() {
-            all.retain(|(m, _)| *m != model);
-            all.push((model, next));
-        }
-    });
-    None
-}
-
-/// Download (if need be) and load `model`, in an engine of its own.
-#[cfg(feature = "llm")]
-async fn prepare_engine(state: &AppState, model: &str, ctx: u32) -> Result<Arc<skill_llm::LlmServerState>, String> {
-    use skill_llm::catalog::DownloadState;
-    let downloaded = || {
-        state.llm_catalog.lock().ok().is_some_and(|c| {
-            c.entries.iter().any(|e| {
-                e.filename == model
-                    && matches!(e.state, DownloadState::Downloaded)
-                    && e.local_path.as_deref().is_some_and(Path::exists)
-            })
-        })
-    };
-    if !downloaded() {
-        let req = Json(skill_daemon_common::LlmFilenameRequest { filename: model.into() });
-        let _ = super::settings_llm_runtime::llm_download_start_impl(State(state.clone()), req).await;
-        let started = std::time::Instant::now();
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            let running = state.llm_downloads.contains_key(model);
-            if !running && downloaded() {
-                break;
-            }
-            let failed = state.llm_catalog.lock().ok().is_some_and(|c| {
-                c.entries
-                    .iter()
-                    .any(|e| e.filename == model && matches!(e.state, DownloadState::Failed | DownloadState::Cancelled))
-            });
-            if (!running && failed) || started.elapsed() > std::time::Duration::from_secs(1800) {
-                return Err("the download did not finish".into());
-            }
-        }
-    }
-    // Gemma's tokenizer, which its GGUF repo leaves out (~33 MB, once).
-    if model.starts_with("gemma") {
-        let snapshots = skill_data::util::hf_model_dir(skill_llm::GEMMA_TOKENIZER_REPO).join("snapshots");
-        let have = std::fs::read_dir(&snapshots)
-            .map(|d| {
-                d.filter_map(Result::ok)
-                    .any(|e| e.path().join("tokenizer.json").is_file())
-            })
-            .unwrap_or(false);
-        if !have {
-            tokio::task::spawn_blocking(|| {
-                let progress = Arc::new(Mutex::new(skill_llm::catalog::DownloadProgress::default()));
-                skill_llm::catalog::download_file(
-                    skill_llm::GEMMA_TOKENIZER_REPO,
-                    "tokenizer.json",
-                    &progress,
-                    33_000_000,
-                )
-            })
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("Gemma's tokenizer: {e:#}"))?;
-        }
-    }
-    let mut cfg = state.llm_config.lock().map(|g| g.clone()).unwrap_or_default();
-    cfg.enabled = true;
-    cfg.model_path = None;
-    cfg.ctx_size = Some(ctx);
-    let mut cat = state.llm_catalog.lock().map(|g| g.clone()).unwrap_or_default();
-    cat.active_model = model.into();
-    cat.active_mmproj.clear();
-    let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
-    let log_buf = state.llm_log_buffer.clone();
-    // Quiet: its status is not the app's LLM status.
-    let quiet: Arc<dyn skill_llm::LlmEventEmitter> = Arc::new(Quiet);
-    tokio::task::spawn_blocking(move || skill_llm::try_init(&cfg, &cat, quiet, log_buf, &skill_dir))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-#[cfg(feature = "llm")]
-struct Quiet;
-
-#[cfg(feature = "llm")]
-impl skill_llm::LlmEventEmitter for Quiet {
-    fn emit_event(&self, _event: &str, _payload: serde_json::Value) {}
-}
 
 /// The rest of the question from a chat model, which writes the whole
 /// question (so what was typed must start it: a reply that wanders off is

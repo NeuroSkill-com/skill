@@ -131,11 +131,11 @@ umbrella feature (`apple` / `linux` / `windows`). PR CI runs
 clippy/tests; signed product builds run on release tags or Preview Build.
 Details: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-`scripts/cli.sh setup` checks that Rust is installed, offers to install Node.js 22 into
-`~/.local` if it is missing or older than 22.18, offers to install CMake, protoc
-and the other native build tools (Homebrew on macOS, the system package manager
-on Linux), and points git at the repo's hooks. The scripts need no
-`npm install`. On Windows, follow
+`scripts/cli.sh setup` checks that Rust is installed, offers to install CMake,
+protoc and the other native build tools (Homebrew on macOS, the system package
+manager on Linux), and points git at the repo's hooks. The project's commands
+are Rust too (`cargo xtask`, which `scripts/cli.sh` runs), so Rust is all they
+need. On Windows, follow
 [docs/WINDOWS.md](docs/WINDOWS.md) instead.
 
 Install the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) (`curl -LsSf https://hf.co/cli/install.sh | bash` on macOS/Linux, `powershell -ExecutionPolicy ByPass -c "irm https://hf.co/cli/install.ps1 | iex"` on Windows), then:

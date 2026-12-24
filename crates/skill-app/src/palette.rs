@@ -48,7 +48,8 @@ pub fn chord() -> &'static str {
 
 fn commands() -> Vec<Command> {
     let command = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
-    let screens = Route::ALL
+    // In ⌘1…⌘9's order (`Route::numbered`), so the numbers shown are the keys.
+    let screens = Route::numbered()
         .into_iter()
         .chain([Route::Label, Route::Montage, Route::Onboarding])
         .enumerate()
@@ -115,5 +116,23 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), all.len());
+    }
+
+    /// ⌘2 is the title bar's second screen (Find), and the palette says so.
+    #[test]
+    fn numbers_follow_the_title_bar() {
+        let n = Route::numbered();
+        assert_eq!(&n[..4], &crate::shell::MAIN);
+        assert_eq!(n.len(), Route::ALL.len());
+        let all = commands();
+        let second = all
+            .iter()
+            .find(|c| c.id == format!("screen:{}", Route::Search.web_route()))
+            .unwrap();
+        assert!(
+            second.shortcut.as_deref().is_some_and(|k| k.ends_with('2')),
+            "{:?}",
+            second.shortcut
+        );
     }
 }

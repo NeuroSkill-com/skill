@@ -40,7 +40,7 @@ Validation rules (enforced by hooks/CI/bump):
 - each category section must contain at least one `- ` bullet
 
 Helper commands:
-- `node scripts/check-changelog-fragments.js` — validate unreleased fragments
+- `cargo xtask changes check` — validate unreleased fragments
 - `scripts/cli.sh changes fix` — auto-normalize category heading casing (e.g. `### bugfixes` → `### Bugfixes`)
 
 ## Compiling a release
@@ -56,9 +56,9 @@ Happens automatically during `scripts/cli.sh bump`:
 Can also be run standalone:
 
 ```bash
-node scripts/compile-changelog.js 0.0.38       # compile + rebuild
-node scripts/compile-changelog.js 0.0.38 2026-03-15  # explicit date
-node scripts/compile-changelog.js --rebuild    # rebuild from archives only
+cargo xtask changes compile 0.0.38             # compile + rebuild
+cargo xtask changes compile 0.0.38 2026-03-15  # explicit date
+cargo xtask changes rebuild                    # rebuild from archives only
 ```
 
 ## Directory structure

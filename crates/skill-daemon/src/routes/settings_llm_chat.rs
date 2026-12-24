@@ -488,19 +488,28 @@ async fn client_tools_response(
 /// A stream that first reports getting the model ready (`delta.phase`
 /// `download` / `loading`, with progress), then carries the answer.
 #[cfg(feature = "llm")]
-fn stream_after_prep(state: State<AppState>, req: ChatCompletionsRequest) -> axum::response::Response {
+fn stream_after_prep(
+    state: State<AppState>,
+    req: ChatCompletionsRequest,
+    other: Option<String>,
+) -> axum::response::Response {
     use axum::response::IntoResponse;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<axum::body::Bytes, std::io::Error>>();
     tokio::spawn(async move {
         let progress_tx = tx.clone();
-        let prep = super::settings_llm_runtime::ensure_llm_ready(&state, move |p| {
+        let on = move |p: super::settings_llm_runtime::LlmPrep| {
             let chunk = serde_json::json!({
                 "object": "chat.completion.chunk",
                 "choices": [{ "index": 0, "delta": p, "finish_reason": serde_json::Value::Null }],
             });
             let _ = progress_tx.send(Ok(format!("data: {chunk}\n\n").into()));
-        })
-        .await;
+        };
+        let prep = match &other {
+            None => super::settings_llm_runtime::ensure_llm_ready(&state, on)
+                .await
+                .map(|_| ()),
+            Some(model) => super::llm_engines::ensure(&state, model, None, on).await.map(|_| ()),
+        };
         if let Err(why) = prep {
             let err = serde_json::json!({ "error": { "message": why } });
             let _ = tx.send(Ok(format!("data: {err}\n\ndata: [DONE]\n\n").into()));
@@ -524,6 +533,101 @@ fn stream_after_prep(state: State<AppState>, req: ChatCompletionsRequest) -> axu
         .unwrap_or_else(|_| Json(serde_json::json!({ "error": "stream setup failed" })).into_response())
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct RoleQuery {
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+}
+
+/// `GET /llm/role?role=code` (or `?model=…`): the model that use chats
+/// with and how it stands — `{ role, model, status, start_error, separate,
+/// n_ctx }` (`separate`: an engine beside the app's, not the app's own;
+/// `n_ctx`: its context in tokens once loaded, for a client to fit its
+/// history in). An editor shows this, not the app's model.
+pub(crate) async fn llm_role_impl(
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<RoleQuery>,
+) -> Json<serde_json::Value> {
+    let role = q.role.clone().unwrap_or_else(|| "chat".into());
+    #[cfg(feature = "llm")]
+    {
+        if let Some(model) = other_model(&state, q.role.as_deref(), q.model.as_deref()) {
+            let (status, error) = super::llm_engines::status(&model);
+            // (0 until the model has run once: not known yet)
+            let n_ctx = super::llm_engines::ready(&model)
+                .map(|srv| srv.n_ctx.load(std::sync::atomic::Ordering::Relaxed))
+                .filter(|n| *n > 0);
+            return Json(serde_json::json!({
+                "role": role, "model": model.trim_end_matches(".gguf"), "status": status,
+                "start_error": error, "separate": true, "n_ctx": n_ctx,
+            }));
+        }
+    }
+    let model = state.llm_model_name.lock().map(|m| m.clone()).unwrap_or_default();
+    let status = state.llm_status.lock().map(|s| s.clone()).unwrap_or_default();
+    let model = if model.is_empty() {
+        state
+            .llm_catalog
+            .lock()
+            .map(|c| c.active_model.trim_end_matches(".gguf").to_string())
+            .unwrap_or_default()
+    } else {
+        model
+    };
+    #[cfg(feature = "llm")]
+    let n_ctx = state
+        .llm_state_cell
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .map(|srv| srv.n_ctx.load(std::sync::atomic::Ordering::Relaxed))
+        .filter(|n| *n > 0);
+    #[cfg(not(feature = "llm"))]
+    let n_ctx: Option<usize> = None;
+    Json(serde_json::json!({
+        "role": role, "model": model, "status": status, "start_error": null, "separate": false, "n_ctx": n_ctx,
+    }))
+}
+
+/// `POST /llm/role/stop?role=code`: unload that use's model if it runs beside
+/// the app's (the app's own stops with `/llm/server/stop`).
+pub(crate) async fn llm_role_stop_impl(
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<RoleQuery>,
+) -> Json<serde_json::Value> {
+    #[cfg(feature = "llm")]
+    if let Some(model) = other_model(&state, q.role.as_deref(), q.model.as_deref()) {
+        return Json(serde_json::json!({ "ok": true, "stopped": super::llm_engines::stop(&model) }));
+    }
+    let _ = (state, q);
+    Json(serde_json::json!({ "ok": true, "stopped": false, "note": "the app's own model: /llm/server/stop" }))
+}
+
+/// The model a chat asks for when it is not the app's own (`None`: the
+/// app's): `model` naming a catalog file (by its name, with or without
+/// `.gguf`), else for `role: "code"` the code model (unless that is empty,
+/// meaning the same as Ask's).
+#[cfg(feature = "llm")]
+pub(crate) fn other_model(state: &AppState, role: Option<&str>, model: Option<&str>) -> Option<String> {
+    let cat = state.llm_catalog.lock().ok()?;
+    let named = model.map(str::trim).filter(|m| !m.is_empty()).and_then(|m| {
+        cat.entries
+            .iter()
+            .filter(|e| !e.is_mmproj)
+            .find(|e| e.filename == m || e.filename.trim_end_matches(".gguf").eq_ignore_ascii_case(m))
+            .map(|e| e.filename.clone())
+    });
+    let wanted = named.or_else(|| {
+        (role == Some("code"))
+            .then(|| state.llm_config.lock().ok().map(|c| c.code_model.clone()))
+            .flatten()
+            .filter(|m| !m.is_empty())
+    })?;
+    (wanted != cat.active_model).then_some(wanted)
+}
+
 pub(crate) async fn llm_chat_completions_impl(
     State(state): State<AppState>,
     Json(req): Json<ChatCompletionsRequest>,
@@ -542,15 +646,29 @@ pub(crate) async fn llm_chat_completions_impl(
 
     #[cfg(feature = "llm")]
     {
-        let srv_opt = state.llm_state_cell.lock().ok().and_then(|g| g.clone());
+        // Which model: the app's own, or another (an editor's code model, or
+        // one named), loaded beside it.
+        let other = other_model(&state, req.role.as_deref(), req.model.as_deref());
+        let srv_opt = match &other {
+            None => state.llm_state_cell.lock().ok().and_then(|g| g.clone()),
+            Some(model) => super::llm_engines::ready(model),
+        };
         let Some(srv) = srv_opt else {
-            // No model running: get one ready (download, load), then answer —
-            // a client only asks. A stream hears each step first.
+            // Not running: get it ready (download, load), then answer — a
+            // client only asks. A stream hears each step first.
             if want_stream {
-                return stream_after_prep(State(state), req);
+                return stream_after_prep(State(state), req, other);
             }
-            return match super::settings_llm_runtime::ensure_llm_ready(&state, |_| {}).await {
-                Ok(_) => Box::pin(llm_chat_completions_impl(State(state), Json(req))).await,
+            let ready = match &other {
+                None => super::settings_llm_runtime::ensure_llm_ready(&state, |_| {})
+                    .await
+                    .map(|_| ()),
+                Some(model) => super::llm_engines::ensure(&state, model, None, |_| {})
+                    .await
+                    .map(|_| ()),
+            };
+            return match ready {
+                Ok(()) => Box::pin(llm_chat_completions_impl(State(state), Json(req))).await,
                 Err(why) => Json(serde_json::json!({ "error": why })).into_response(),
             };
         };

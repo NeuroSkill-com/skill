@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ── Create a macOS DMG from a pre-built .app bundle ───────────────────────
 #
-# Uses appdmg (via create-dmg's dependency) to build the DMG in a single
-# pass — no convert round-trips that corrupt APFS volumes.
+# Uses dmgbuild (Python, installed into a venv under target/ on first use) to
+# build the DMG in one pass from an appdmg-style JSON spec: an HFS+ image laid
+# out by writing its .DS_Store directly (no Finder scripting), then compressed.
 #
 # Usage:
 #   bash scripts/create-macos-dmg.sh [target-triple]
@@ -71,24 +72,19 @@ fi
 codesign "${SIGN_ARGS[@]}" "$APP_DIR"
 echo "  ✓ .app signed"
 
-# ── Ensure appdmg is available ────────────────────────────────────────────
-if ! node -e "require('appdmg')" 2>/dev/null; then
-  echo "  Installing appdmg …"
-  # npm@latest skips dependency install scripts by default; appdmg's native deps
-  # (fs-xattr, macos-alias) need theirs to build `volume.node`. Allowlist them.
-  npm install --global appdmg --allow-scripts=fs-xattr,macos-alias
+# ── Ensure dmgbuild is available ──────────────────────────────────────────
+DMGBUILD_VERSION="2.0.0"
+DMGBUILD_VENV="${DMGBUILD_VENV:-$ROOT/target/dmgbuild-venv}"
+if [[ "$("$DMGBUILD_VENV/bin/dmgbuild" --version 2>/dev/null)" != *"$DMGBUILD_VERSION"* ]]; then
+  echo "  Installing dmgbuild $DMGBUILD_VERSION into $DMGBUILD_VENV …"
+  rm -rf "$DMGBUILD_VENV"
+  python3 -m venv "$DMGBUILD_VENV"
+  "$DMGBUILD_VENV/bin/pip" install --quiet --disable-pip-version-check "dmgbuild==$DMGBUILD_VERSION"
 fi
 
 # Clean up any existing DMG files to avoid using cached versions.
 # (DMG_DIR is defined later; clean the known path directly.)
 rm -rf "$BUNDLE_DIR/dmg" 2>/dev/null || true
-# Resolve the global node_modules path so [stdin] can find it
-APPDMG_PATH="$(node -e "console.log(require.resolve('appdmg'))" 2>/dev/null || true)"
-if [[ -z "$APPDMG_PATH" ]]; then
-  # Add global prefix to NODE_PATH
-  GLOBAL_PREFIX="$(npm prefix -g)/lib/node_modules"
-  export NODE_PATH="${NODE_PATH:+$NODE_PATH:}$GLOBAL_PREFIX"
-fi
 
 # ── Prepare staging area ─────────────────────────────────────────────────
 STAGE="$(mktemp -d)"; CLEANUP_DIRS+=("$STAGE")
@@ -128,7 +124,7 @@ else:
     TXT_COLOR = (40, 40, 45, 255)
     DIM_COLOR = (120, 120, 125, 255)
 
-# Write bg color hex for appdmg fallback
+# Write bg color hex for the DMG spec's fallback
 bg_hex = "#1e1e1e" if is_dark else "#f0f0f5"
 with open(os.path.join(out_dir, "bg_color.txt"), "w") as f:
     f.write(bg_hex)
@@ -280,7 +276,7 @@ if [[ ! -f "$VOL_ICNS" ]]; then
 fi
 
 # ── Notarize + staple the .app, BEFORE it goes into the DMG ───────────────
-# Order matters and used to be wrong. Stapling the .app after appdmg has
+# Order matters and used to be wrong. Stapling the .app after the DMG tool has
 # already copied it in leaves the *inside* of the DMG unstapled: the shipped
 # 0.1.0-rc.3 DMG validated fine itself, while `stapler validate` on the app it
 # contained said "does not have a ticket stapled to it". Gatekeeper still
@@ -323,106 +319,61 @@ DMG_FILENAME="NeuroSkill_${VERSION}_${ARCH}.dmg"
 DMG_OUT="$DMG_DIR/$DMG_FILENAME"
 rm -f "$DMG_OUT"
 
-# ── Build appdmg spec + run ──────────────────────────────────────────────
-# appdmg handles everything in one pass: creates DMG, copies files,
-# sets Finder view via AppleScript, compresses. No convert round-trip.
+# ── Build the DMG spec + run dmgbuild ────────────────────────────────────
+# An appdmg-format spec (dmgbuild reads it as is): window, icon positions,
+# volume icon, background (dmgbuild picks up background@2x.png beside it for
+# Retina), the docs beside the app.
+SPEC="$STAGE/dmg-spec.json"
+python3 - "$SPEC" "$APP_DIR" "$VOL_ICNS" "$BG_1X" "$STAGE/bg_color.txt" "$ROOT" <<'PYEOF'
+import json, os, sys
 
-node - <<NODEJS
-const appdmg = require('appdmg');
-const path = require('path');
-const fs = require('fs');
-
-const spec = {
-  title: 'NeuroSkill',
-  format: 'ULFO',
-  window: {
-    size: { width: 660, height: 520 }
-  },
-  'icon-size': 80,
-  contents: [
-    { x: 180, y: 230, type: 'file', path: '${APP_DIR}' },
-    { x: 480, y: 230, type: 'link', path: '/Applications' },
-  ]
-};
-
-// Icon (version-badged volume icon, falls back to plain app icon)
-const icnsPath = '${VOL_ICNS}';
-try { fs.accessSync(icnsPath); spec.icon = icnsPath; } catch {}
-
-// Background
-const bgPath = '${BG_2X}';
-const bg1xPath = '${BG_1X}';
-const bgColorFile = '${STAGE}/bg_color.txt';
-try {
-  fs.accessSync(bg1xPath);
-  spec.background = bg1xPath;
-  try {
-    spec['background-color'] = fs.readFileSync(bgColorFile, 'utf8').trim();
-  } catch {
-    spec['background-color'] = '#1e1e1e';
-  }
-} catch {}
-
-// Extra files (docs)
-const root = '${ROOT}';
-const docs = [
-  { name: 'README.md',    x: 140, y: 390 },
-  { name: 'LICENSE',       x: 330, y: 390 },
-  { name: 'CHANGELOG.md',  x: 520, y: 390 },
-];
-for (const doc of docs) {
-  const p = path.join(root, doc.name);
-  try {
-    fs.accessSync(p);
-    spec.contents.push({ x: doc.x, y: doc.y, type: 'file', path: p });
-  } catch {}
+spec_path, app_dir, icns, bg, bg_color_file, root = sys.argv[1:7]
+spec = {
+    "title": "NeuroSkill",
+    "format": "ULFO",
+    "window": {"size": {"width": 660, "height": 520}},
+    "icon-size": 80,
+    "contents": [
+        {"x": 180, "y": 230, "type": "file", "path": app_dir},
+        {"x": 480, "y": 230, "type": "link", "path": "/Applications"},
+    ],
 }
+if os.path.exists(icns):
+    spec["icon"] = icns
+if os.path.exists(bg):
+    spec["background"] = bg
+else:
+    try:
+        spec["background-color"] = open(bg_color_file).read().strip()
+    except OSError:
+        pass
+for name, x in (("README.md", 140), ("LICENSE", 330), ("CHANGELOG.md", 520)):
+    p = os.path.join(root, name)
+    if os.path.exists(p):
+        spec["contents"].append({"x": x, "y": 390, "type": "file", "path": p})
+with open(spec_path, "w") as f:
+    json.dump(spec, f, indent=2)
+print("  DMG spec:", json.dumps(spec, indent=2))
+PYEOF
 
-console.log('  appdmg spec:', JSON.stringify(spec, null, 2));
-
-const MAX_RETRIES = 3;
-let attempt = 0;
-
-function run() {
-  attempt++;
-  // Remove partial DMG from previous failed attempt
-  try { fs.unlinkSync('${DMG_OUT}'); } catch {}
-
-  const ee = appdmg({
-    target: '${DMG_OUT}',
-    basepath: root,
-    specification: spec,
-  });
-
-  ee.on('progress', info => {
-    if (info.type === 'step-begin') {
-      process.stdout.write('  ' + info.title + ' …\\n');
-    }
-  });
-
-  ee.on('finish', () => {
-    console.log('  ✓ DMG created via appdmg' + (attempt > 1 ? ' (attempt ' + attempt + ')' : ''));
-    process.exit(0);
-  });
-
-  ee.on('error', err => {
-    const isStreamError = err && (err.code === 'ERR_STREAM_WRITE_AFTER_END'
-      || (err.message && err.message.includes('write after end')));
-    if (isStreamError && attempt < MAX_RETRIES) {
-      console.warn('  ⚠ appdmg stream error on attempt ' + attempt + ', retrying …');
-      setTimeout(run, 2000);
-    } else {
-      console.error('  ✖ appdmg error:', err);
-      process.exit(1);
-    }
-  });
-}
-
-run();
-NODEJS
+# A busy volume can refuse to detach for a moment; dmgbuild retries that, and
+# a failed run is tried again from scratch.
+for attempt in 1 2 3; do
+  rm -f "$DMG_OUT"
+  if "$DMGBUILD_VENV/bin/dmgbuild" --detach-retries 10 -s "$SPEC" "NeuroSkill" "$DMG_OUT"; then
+    echo "  ✓ DMG created via dmgbuild$([[ $attempt -gt 1 ]] && echo " (attempt $attempt)")"
+    break
+  fi
+  if [[ $attempt -eq 3 ]]; then
+    echo "  ✖ dmgbuild failed 3 times" >&2
+    exit 1
+  fi
+  echo "  ⚠ dmgbuild failed on attempt $attempt, retrying …"
+  sleep 2
+done
 
 if [[ ! -f "$DMG_OUT" ]]; then
-  echo "ERROR: appdmg did not produce a DMG at $DMG_OUT"
+  echo "ERROR: dmgbuild did not produce a DMG at $DMG_OUT"
   exit 1
 fi
 

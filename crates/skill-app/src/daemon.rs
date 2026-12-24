@@ -35,9 +35,19 @@ pub fn action_timeout(path: &str) -> Duration {
         // On a thread of its own (over ACTION_TIMEOUT), not holding up the
         // rest: it waits for a pause in typing, then for the model.
         "/v1/llm/suggest-question" => 90,
+        // A keystroke's: quick, or not worth waiting for.
+        p if on_keystroke(p) => 5,
+        // UMAP over two stretches' embeddings (the GPU's, else the CPU's).
+        crate::pages::umap::PATH => 300,
         _ => return ACTION_TIMEOUT,
     };
     Duration::from_secs(secs)
+}
+
+/// Asked on each keystroke: on a thread of its own, so the answer never waits
+/// behind the poll (a reply for older text is dropped by its screen).
+fn on_keystroke(path: &str) -> bool {
+    path == "/v1/llm/suggest-related"
 }
 
 /// A read that listens before it answers (LSL discovery: 3 s).
@@ -791,7 +801,7 @@ pub fn spawn_worker(
                         continue;
                     }
                     if let Request::Call { path, .. } = &request
-                        && action_timeout(path) > ACTION_TIMEOUT
+                        && (action_timeout(path) > ACTION_TIMEOUT || on_keystroke(path))
                     {
                         let (client, done) = (client.clone(), done_tx.clone());
                         let spawned = std::thread::Builder::new().name("daemon-long".into()).spawn(move || {

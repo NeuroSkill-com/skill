@@ -59,6 +59,8 @@ pub enum AppRequest {
     TakeOverEngine,
     /// The windows of one screen open where they first did again.
     ResetWindows,
+    /// Quit the app (the ⋯ menu's Quit, which the tray's menu had).
+    Quit,
     /// The last crash's report seen: not offered again.
     DismissCrash,
     /// The recording at this path (begun at this unix second) shown in the
@@ -308,18 +310,19 @@ impl Shell {
         ui.when_style(content, narrow, "padding: 20px 14px");
         ui.set_semantics(content, Semantics::new(Role::TabPanel));
         // Under every page, as the web app had it: what this is not, whose it is.
+        // One line (wrapping only when narrow): a line of every page back.
         let footer = ui.add_box(
             main,
             // Opaque and after the page: an icon scrolled half out of the
             // page (paths are not cut at the edge) stays behind it.
-            style! { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 32px 12px; background: {widgets::color::BACKGROUND()}; },
+            style! { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; column-gap: 6px; padding: 6px 32px 8px; background: {widgets::color::BACKGROUND()}; },
         );
         ui.set_semantics(footer, Semantics::new(Role::Region).label(t("disclaimer.title")));
         let note = widgets::text(
             ui,
             footer,
             t("disclaimer.footer"),
-            style! { font-size: 12px; color: {widgets::color::MUTED()}; text-align: center; align-self: stretch; white-space: normal; },
+            style! { font-size: 11px; color: {widgets::color::MUTED()}; text-align: center; white-space: normal; },
         );
         ui.set_semantics(note, Semantics::new(Role::StaticText).label(t("disclaimer.footer")));
         widgets::text(
@@ -329,7 +332,7 @@ impl Shell {
                 "disclaimer.copyright",
                 &[("year", &copyright_years()), ("app", crate::pages::help::APP_NAME)],
             ),
-            style! { font-size: 11px; color: {widgets::color::MUTED()}; },
+            style! { font-size: 11px; color: {widgets::color::MUTED()}; white-space: nowrap; },
         );
 
         if compact {
@@ -580,6 +583,8 @@ impl Shell {
     /// Ask, which it opens.
     pub fn ask_about_data(&mut self) {
         let question = std::mem::take(&mut self.dashboard.ask).trim().to_string();
+        self.dashboard.related.clear();
+        self.dashboard.related_at = None;
         if question.is_empty() {
             return;
         }
@@ -693,7 +698,10 @@ impl Shell {
         for r in self.chat.streamed(s) {
             self.send(r);
         }
-        self.search.streamed(s);
+        for r in self.search.streamed(s) {
+            self.send(r);
+        }
+        self.dashboard.streamed(s);
         self.update(ui, input)
     }
 
@@ -791,6 +799,9 @@ impl Shell {
     pub fn apply(&mut self, ui: &mut Ui, input: &mut Input<Shell>, snap: Snapshot) -> bool {
         let summary = connection_summary(&snap);
         let status_changed = summary != connection_summary(&self.snapshot);
+        // The ⋯ menu's device line says Connect / Disconnect as it is now.
+        let device = |s: &Snapshot| s.status.as_ref().map(|st| st.state.clone());
+        let redraw_bar = device(&snap) != device(&self.snapshot);
         if status_changed {
             ui.set_style(self.status_dot, widgets::dot_style(summary.0));
             ui.set_text(self.status_text, summary.1.clone());
@@ -867,6 +878,9 @@ impl Shell {
             fetched: vec![],
             ..snap
         };
+        if redraw_bar {
+            self.draw_bar(ui, input);
+        }
         let page_changed = self.update(ui, input);
         status_changed || page_changed
     }
@@ -1089,7 +1103,7 @@ impl Shell {
     /// The title bar for the screen open: what its switch shows chosen.
     fn draw_bar(&self, ui: &mut Ui, input: &mut Input<Shell>) {
         use crate::pages::settings::{Tab, icons};
-        use threers::ui::view::{menu, segmented};
+        use threers::ui::view::segmented;
         if self.compact {
             // A window of its own: its name in the middle of the bar, as a
             // Mac window has it (and the page no heading of its own).
@@ -1144,23 +1158,107 @@ impl Shell {
                 &Route::Settings.title(),
                 Action::Navigate(Route::Settings),
             ),
-            menu(
-                t("app.more"),
-                Some(MORE_ICON),
-                std::iter::once(format!("{}  {}", t("cmdK.title"), crate::palette::chord()))
-                    .chain(more.iter().map(|r| r.title()))
-                    .collect(),
-                move |s: &mut Shell, i| match i.checked_sub(1) {
-                    Some(i) => s.navigate(more[i]),
-                    None => s.toggle_palette(),
-                },
-            ),
+            // ⋯: the command palette, the other screens (a submenu), then what
+            // the tray's menu had — the device, updates, launch at login, Quit.
+            more_menu(self, &more),
         ];
         for (slot, els) in self.bar.into_iter().zip([left, center, actions]) {
             ui.clear_children(slot);
             widgets::mount_row(ui, input, self, slot, els);
         }
     }
+}
+
+/// The ⋯ menu: short enough to show whole — the other screens in a
+/// submenu, then sections for the device, updates and the app.
+fn more_menu(shell: &Shell, more: &[Route]) -> widgets::El {
+    use threers::ui::menu::MenuItem;
+    let action = |id: String, label: String, shortcut: Option<String>, checked: bool| MenuItem::Action {
+        id,
+        label,
+        shortcut,
+        disabled: false,
+        destructive: false,
+        checked,
+    };
+    let mut items = vec![
+        action(
+            "palette".into(),
+            t("cmdK.title"),
+            Some(crate::palette::chord().into()),
+            false,
+        ),
+        MenuItem::Submenu {
+            label: t("app.more"),
+            items: more
+                .iter()
+                .map(|r| MenuItem::action(format!("screen:{}", r.web_route()), r.title()))
+                .collect(),
+        },
+        MenuItem::Separator,
+    ];
+    match shell.snapshot.status.as_ref().map(|s| s.state.as_str()) {
+        Some("connected") => items.push(MenuItem::action(
+            "control:/v1/control/cancel-session",
+            t("common.disconnect"),
+        )),
+        Some("scanning") => items.push(MenuItem::action(
+            "control:/v1/control/cancel-session",
+            t("common.cancel"),
+        )),
+        Some(_) => items.push(MenuItem::action(
+            "control:/v1/control/retry-connect",
+            t("common.connect"),
+        )),
+        None => {}
+    }
+    items.push(match &shell.app_info.update_available {
+        Some(v) => MenuItem::action("update-install", crate::i18n::tf("app.tray.installUpdate", &[("v", v)])),
+        None => MenuItem::action("update-check", t("app.tray.check")),
+    });
+    let login = shell.app_info.autostart;
+    items.push(action(
+        format!("autostart:{}", !login),
+        t("updates.autostart"),
+        None,
+        login,
+    ));
+    items.push(MenuItem::Separator);
+    let quit = if cfg!(target_os = "macos") { "⌘Q" } else { "Ctrl+Q" };
+    items.push(action("quit".into(), t("app.tray.quit"), Some(quit.into()), false));
+    let label = t("app.more");
+    // Drawn again when what it says changes.
+    let id = format!("more:{items:?}");
+    widgets::El::host(id, move |ui, input, _, node| {
+        threers::ui::svg::add_icon(ui, node, threers::style! { width: 18px; height: 18px; }, MORE_ICON, 1.8);
+        let items = items.clone();
+        threers::ui::menu::popover_menu(
+            input,
+            node,
+            move |_| items.clone(),
+            |s: &mut Shell, _, id: &str| {
+                if id == "palette" {
+                    s.toggle_palette();
+                } else if id == "quit" {
+                    s.app_requests.push(AppRequest::Quit);
+                } else if id == "update-check" {
+                    s.app_requests.push(AppRequest::CheckUpdate);
+                } else if id == "update-install" {
+                    s.app_requests.push(AppRequest::InstallUpdate);
+                } else if let Some(on) = id.strip_prefix("autostart:") {
+                    s.app_requests.push(AppRequest::Autostart(on == "true"));
+                } else if let Some(path) = id.strip_prefix("control:") {
+                    s.send(Request::post(path, serde_json::json!({})));
+                } else if let Some(r) = id.strip_prefix("screen:").and_then(Route::parse) {
+                    s.navigate(r);
+                }
+            },
+        );
+    })
+    .css("display: flex; align-items: center; padding: 5px 8px; border-radius: 7px; cursor: pointer")
+    .foreground(threers::ui::environment::Token::SecondaryText)
+    .hover("background: var(--hover)")
+    .semantics(Semantics::new(Role::Button).label(label))
 }
 
 /// Whether a menu is open over the window.
@@ -1215,7 +1313,7 @@ pub const TITLE_BAR: f32 = 44.0;
 pub type Place = (Vec<usize>, Option<(Role, Option<String>)>);
 
 /// The screens the title bar's switch goes between, as the web app's.
-const MAIN: [Route; 4] = [Route::Dashboard, Route::Search, Route::Chat, Route::History];
+pub const MAIN: [Route; 4] = [Route::Dashboard, Route::Search, Route::Chat, Route::History];
 const TAG_ICON: &str = r#"<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>"#;
 /// Half light, half dark.
 const SYSTEM_ICON: &str =
@@ -1424,6 +1522,8 @@ mod tests {
         // The rest from the ⋯ menu: Downloads, and the worker told.
         h.sent();
         h.click(h.find(Role::Button, &t("app.more")).id);
+        // (the other screens are in its submenu)
+        h.click(h.find(Role::MenuItem, &t("app.more")).id);
         let item = h.find(Role::MenuItem, &Route::Downloads.title()).id;
         h.click(item);
         assert_eq!(h.shell.route, Route::Downloads);
@@ -1469,8 +1569,8 @@ mod tests {
         );
         // From the ⋯ menu too.
         h.click(h.find(Role::Button, &t("app.more")).id);
-        let item = format!("{name}  {}", crate::palette::chord());
-        h.click(h.find(Role::MenuItem, &item).id);
+        // (its shortcut is shown beside it, not in its name)
+        h.click(h.find(Role::MenuItem, &name).id);
         h.find(Role::Dialog, &name);
     }
 

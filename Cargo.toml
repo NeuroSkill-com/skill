@@ -9,7 +9,8 @@
 resolver = "2"
 # A path dependency under the workspace root is otherwise an implicit member,
 # which would put vendored upstream code under the workspace's lints and clippy.
-exclude = ["patches/openbci-0.0.2"]
+# xtask/ has its own workspace (and lock); see xtask/Cargo.toml.
+exclude = ["patches/openbci-0.0.2", "xtask"]
 members = [
     "crates/skill-app",
     "crates/skill-autostart",

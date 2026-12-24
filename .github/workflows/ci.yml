@@ -51,15 +51,12 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/xtask
 
       # Source of truth: repo-root VERSION. Fails if the Cargo workspace version
-      # drifts from it (bump.js writes both) or a shipped crate stops inheriting it.
+      # drifts from it (bump writes both) or a shipped crate stops inheriting it.
       - name: Verify VERSION matches the Cargo workspace version
-        run: node scripts/ci.mjs resolve-version
+        run: cargo xtask ci resolve-version
 
   changelog-gate:
     name: Changelog fragments gate
@@ -70,14 +67,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/xtask
 
       - name: Validate changelog fragment format (if present)
         run: |
-          node scripts/check-changelog-fragments.js \
+          cargo xtask changes check \
             --base "${{ github.event.pull_request.base.sha }}" \
             --head "${{ github.event.pull_request.head.sha }}"
 
@@ -468,9 +462,9 @@ jobs:
           path: ci-metrics/
           retention-days: 30
 
-  # ── Frontend ─────────────────────────────────────────────────────────────────
+  # ── Translations, catalogs, xtask ────────────────────────────────────────────
   frontend-check:
-    name: Scripts — i18n + catalogs
+    name: Scripts — i18n + catalogs + xtask
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -478,20 +472,18 @@ jobs:
           fetch-depth: 1
           submodules: recursive
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/xtask
 
-      # The frontend tier of scripts/check.mjs — the same list `scripts/cli.sh test frontend`
-      # runs locally: translations, catalog/README/HF-cache sync.
-      - name: Frontend checks (scripts/check.mjs frontend)
+      # The frontend tier of `cargo xtask check` — the same list `scripts/cli.sh test
+      # frontend` runs locally: translations, catalog/README/HF-cache sync, and the
+      # ci step (workflow references, VERSION sync, test targets, xtask's own tests).
+      - name: Frontend checks (cargo xtask check frontend)
         id: frontend_checks
         shell: bash
         run: |
           set -euo pipefail
           start_ts="$(date +%s)"
-          node scripts/check.mjs frontend --continue
+          cargo xtask check frontend --continue
           end_ts="$(date +%s)"
           echo "duration_sec=$((end_ts - start_ts))" >> "$GITHUB_OUTPUT"
 
@@ -535,9 +527,6 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Validate Windows app manifest
-        shell: bash
-        run: node scripts/check-windows-manifest.mjs app/manifest.xml
 
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
       # Required for the espeak-ng static library build (lib.exe).
@@ -609,13 +598,15 @@ jobs:
           max-size: 3GiB
           pr-comment: false
 
-      - name: Install protoc (Windows)
-        run: node scripts/ci.mjs install-protoc-windows
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - uses: ./.github/actions/xtask
         with:
-          node-version-file: .nvmrc
+          toolchain: "false"
+
+      - name: Validate Windows app manifest
+        run: cargo xtask manifest app/manifest.xml
+
+      - name: Install protoc (Windows)
+        run: cargo xtask ci install-protoc-windows
 
       # Catch PowerShell encoding bugs (e.g. UTF-8 multi-byte sequences that
       # Windows-1252-reading PS5.1 misinterprets as string delimiters) before
@@ -950,7 +941,12 @@ jobs:
         run: git submodule update --init --depth=1 skills
 
       - name: Free disk space
-        run: node scripts/ci.mjs free-disk-space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

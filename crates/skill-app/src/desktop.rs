@@ -25,6 +25,9 @@ use crate::pages::Route;
 pub enum Command {
     /// Bring the window to the front.
     Show,
+    /// The tray icon clicked: hide the window when it is showing, else
+    /// bring it to the front.
+    Toggle,
     /// Bring it to the front on a screen.
     Open(Route),
     /// Bring it to the front for a `neuroskill://` link.
@@ -188,6 +191,7 @@ fn control(path: &str) -> Request {
 pub fn command(id: &str) -> Option<Command> {
     Some(match id {
         "open" => Command::Show,
+        "toggle" => Command::Toggle,
         "quit" => Command::Quit,
         "autostart-on" => Command::Autostart(true),
         "autostart-off" => Command::Autostart(false),
@@ -255,6 +259,18 @@ pub enum OsEvent {
 pub fn forward_events(send: impl Fn(OsEvent) + Send + Sync + Clone + 'static) {
     let s = send.clone();
     MenuEvent::set_event_handler(Some(move |e: MenuEvent| s(OsEvent::Menu(e.id.0))));
+    // The tray icon clicked: shows the app, or hides it when it is showing.
+    let c = send.clone();
+    tray_icon::TrayIconEvent::set_event_handler(Some(move |e: tray_icon::TrayIconEvent| {
+        if let tray_icon::TrayIconEvent::Click {
+            button: tray_icon::MouseButton::Left,
+            button_state: tray_icon::MouseButtonState::Up,
+            ..
+        } = e
+        {
+            c(OsEvent::Menu("toggle".into()));
+        }
+    }));
     GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
         if e.state == HotKeyState::Pressed {
             send(OsEvent::HotKey(e.id));
@@ -275,7 +291,8 @@ fn build_tray() -> Option<TrayIcon> {
     match TrayIconBuilder::new()
         .with_id("skill-app")
         .with_tooltip("NeuroSkill")
-        .with_menu_on_left_click(true)
+        // Linux's tray (an AppIndicator) reports no clicks, only its menu.
+        .with_menu_on_left_click(cfg!(target_os = "linux"))
         .build()
     {
         Ok(t) => Some(t),
@@ -301,7 +318,11 @@ fn apply(tray: &TrayIcon, view: &TrayView, icon_changed: bool) {
             log::warn!("tray menu: {e}");
         }
     }
-    tray.set_menu(Some(Box::new(menu)));
+    // A click shows or hides the app (`forward_events`); what the menu had is in the
+    // main window's ⋯ menu. Linux keeps it: its tray reports no clicks.
+    if cfg!(target_os = "linux") {
+        tray.set_menu(Some(Box::new(menu)));
+    }
     if icon_changed {
         let _ = tray.set_icon(icon(view.state));
         let _ = tray.set_tooltip(Some(view.tooltip.clone()));

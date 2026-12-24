@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Settings → Extensions: the NeuroSkill extension for each VS Code-family
 //! editor found and for each browser — installed or not, Install /
-//! Reinstall (built from the source checkout), Safari's "Allow Unsigned" —
+//! Reinstall / Update (an editor's from the latest GitHub release, no
+//! store; a browser's built from the source checkout), Safari's "Allow
+//! Unsigned" —
 //! and pairing a browser extension with the daemon. A port of
 //! ExtensionsTab.svelte, over the daemon's `/v1/extensions` routes.
 
@@ -26,6 +28,8 @@ const SAFARI_TAG: &str = "extensions.safari";
 const PAIR_TAG: &str = "extensions.pair";
 const PAIR_PAGE_TAG: &str = "extensions.pair-page";
 const APPROVE_TAG: &str = "extensions.approve";
+const GITHUB_PATH: &str = "/v1/extensions/github";
+const GITHUB_TAG: &str = "extensions.github";
 
 /// Each browser: its id, and its name's and description's keys.
 const BROWSERS: [(&str, &str, &str); 4] = [
@@ -38,6 +42,8 @@ const BROWSERS: [(&str, &str, &str); 4] = [
 #[derive(Debug, Default)]
 pub struct State {
     pub status: Option<Value>,
+    /// The editor extension's latest release on GitHub (`/extensions/github`).
+    pub github: Option<Value>,
     /// The extension being installed (one at a time: each is a build).
     pub installing: Option<String>,
     /// What the last install said, by extension: (message, worked).
@@ -61,7 +67,7 @@ pub enum Msg {
 }
 
 pub fn on_enter() -> Vec<Request> {
-    vec![Request::get(PATH, TAG)]
+    vec![Request::get(PATH, TAG), Request::get(GITHUB_PATH, GITHUB_TAG)]
 }
 
 impl State {
@@ -114,6 +120,7 @@ impl State {
         for f in fetched {
             match f {
                 Fetched::Json { tag: TAG, value } => self.status = Some(value.clone()),
+                Fetched::Json { tag: GITHUB_TAG, value } => self.github = Some(value.clone()),
                 Fetched::Called { tag, response } => {
                     let said = || {
                         (
@@ -177,6 +184,7 @@ impl State {
 pub struct Model {
     pub pair: Option<(String, String)>,
     pub status: Option<Value>,
+    pub github: Option<Value>,
     pub installing: Option<String>,
     pub messages: BTreeMap<String, (String, bool)>,
     pub note: Option<(String, bool)>,
@@ -186,6 +194,7 @@ pub fn model(s: &State) -> Model {
     Model {
         pair: s.pair.clone(),
         status: s.status.clone(),
+        github: s.github.clone(),
         installing: s.installing.clone(),
         messages: s.messages.clone(),
         note: s.note.clone(),
@@ -208,12 +217,47 @@ fn said((said, worked): &(String, bool)) -> El {
     )
 }
 
-/// One extension's row: its name (and "Installed"), what it does, what the
-/// last install said, and Install / Reinstall (and `extra`, after it).
-fn extension(m: &Model, id: &str, name: &str, desc: &str, installed: bool, extra: Option<El>) -> El {
+/// Which version is installed (`version`), and the newest there is
+/// (`latest`), when known.
+#[derive(Default)]
+struct Versions<'a> {
+    version: Option<&'a str>,
+    latest: Option<&'a str>,
+}
+
+impl Versions<'_> {
+    /// A newer one than what is installed.
+    fn update(&self) -> Option<&str> {
+        let (have, latest) = (self.version?, self.latest?);
+        (version_key(latest) > version_key(have)).then_some(latest)
+    }
+}
+
+/// `1.2.3` as numbers (as the daemon compares them).
+fn version_key(v: &str) -> Vec<u64> {
+    v.trim_start_matches('v')
+        .split('.')
+        .map(|p| {
+            p.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+                .parse()
+                .unwrap_or(0)
+        })
+        .collect()
+}
+
+/// One extension's row: its name (and "Installed", with its version), what
+/// it does, what the last install said, and Install / Reinstall / Update
+/// (and `extra`, after it).
+fn extension(m: &Model, id: &str, name: &str, desc: &str, installed: bool, v: Versions, extra: Option<El>) -> El {
     let mut head = vec![text(name).bold()];
     if installed {
-        head.push(pill(t("extensions.installed"), Tint::Success));
+        let label = match v.version {
+            Some(version) => tf("app.ext.installedVersion", &[("version", version)]),
+            None => t("extensions.installed"),
+        };
+        head.push(pill(label, Tint::Success));
     }
     let mut info = vec![hstack(widgets::Space::S, head)];
     if !desc.is_empty() {
@@ -222,13 +266,15 @@ fn extension(m: &Model, id: &str, name: &str, desc: &str, installed: bool, extra
     if let Some(m) = m.messages.get(id) {
         info.push(said(m));
     }
+    let update = v.update();
     let label = match () {
         _ if m.installing.as_deref() == Some(id) => t("extensions.installing"),
+        _ if installed && update.is_some() => tf("app.ext.updateTo", &[("version", update.unwrap_or(""))]),
         _ if installed => t("extensions.reinstall"),
         _ => t("extensions.install"),
     };
     let install = button(label, act(msg(Msg::Install(id.to_string()))))
-        .button_style(if installed {
+        .button_style(if installed && update.is_none() {
             ButtonKind::Secondary
         } else {
             ButtonKind::Primary
@@ -248,6 +294,13 @@ fn extension(m: &Model, id: &str, name: &str, desc: &str, installed: bool, extra
         .fill_width()
         .padding_edges(Edge::Vertical, widgets::Space::XXS)
         .as_row()
+}
+
+/// No VS Code-family editor on this computer.
+fn forks_empty(status: &Value) -> bool {
+    !status["vscode_forks"]
+        .as_array()
+        .is_some_and(|f| f.iter().any(|f| f["available"] == true))
 }
 
 pub fn view(m: &Model) -> Vec<El> {
@@ -276,6 +329,27 @@ pub fn view(m: &Model) -> Vec<El> {
     if forks.is_empty() {
         c.push(muted_el(t("extensions.noIdeDetected")));
     }
+    // Where an install comes from: GitHub's latest release, no store.
+    let latest = m
+        .github
+        .as_ref()
+        .filter(|g| g["ok"] == true)
+        .and_then(|g| g["version"].as_str());
+    let from = match (&m.github, latest) {
+        (_, Some(version)) => tf(
+            "app.ext.fromGithub",
+            &[
+                ("version", version),
+                ("repo", m.github.as_ref().and_then(|g| g["repo"].as_str()).unwrap_or("")),
+            ],
+        ),
+        (Some(_), None) if status["source_checkout"] == true => t("app.ext.githubNoneSource"),
+        (Some(g), None) => tf("app.ext.githubNone", &[("why", g["message"].as_str().unwrap_or(""))]),
+        (None, _) => t("app.ext.githubChecking"),
+    };
+    if !forks_empty(status) {
+        c.push(muted_el(from));
+    }
     for f in forks {
         let id = f["id"].as_str().unwrap_or("");
         let name = f["name"].as_str().unwrap_or(id);
@@ -285,6 +359,10 @@ pub fn view(m: &Model) -> Vec<El> {
             name,
             &t("extensions.vscodeDesc"),
             f["installed"] == true,
+            Versions {
+                version: f["version"].as_str(),
+                latest,
+            },
             None,
         ));
     }
@@ -296,7 +374,15 @@ pub fn view(m: &Model) -> Vec<El> {
         let installed = status[id] == true;
         let extra =
             (id == "safari" && installed).then(|| button(t("extensions.allowUnsigned"), act(msg(Msg::AllowUnsigned))));
-        c.push(extension(m, id, &t(name), &t(desc), installed, extra));
+        c.push(extension(
+            m,
+            id,
+            &t(name),
+            &t(desc),
+            installed,
+            Versions::default(),
+            extra,
+        ));
     }
     els.push(inset_group(t("extensions.browserTitle"), c));
 

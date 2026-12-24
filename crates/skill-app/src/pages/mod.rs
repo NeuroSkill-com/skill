@@ -3,6 +3,7 @@
 //! compared to skip redraws) and a `render` (the model as UI). A screen not
 //! ported yet says so; the Tauri app keeps it until it is.
 
+pub mod ask_dropdown;
 pub mod body;
 pub mod calibration_run;
 pub mod chat;
@@ -26,6 +27,7 @@ pub mod scatter3d;
 pub mod search;
 pub mod settings;
 pub mod ssvep;
+pub mod umap;
 pub mod virtual_devices;
 pub mod whats_new;
 
@@ -94,6 +96,15 @@ pub enum Route {
 }
 
 impl Route {
+    /// The screens ⌘1…⌘9 open, in order: the title bar's four as it shows
+    /// them (Live, Find, Ask, History), then the rest of [`Route::ALL`].
+    pub fn numbered() -> Vec<Route> {
+        let main = crate::shell::MAIN;
+        main.into_iter()
+            .chain(Route::ALL.into_iter().filter(|r| !main.contains(r)))
+            .collect()
+    }
+
     pub const ALL: [Route; 15] = [
         Route::Dashboard,
         Route::Chat,

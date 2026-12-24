@@ -32,6 +32,8 @@ const T_STATS: &str = "search.stats";
 const T_TEXT: &str = "search.text";
 const T_IMAGES: &str = "search.images";
 const T_BODY: &str = "search.body";
+const T_MODEL: &str = "search.model";
+const T_UMAP: &str = "search.umap";
 /// How far back the body's signals are searched, in minutes.
 const BODY_PRESETS: [i64; 4] = [60, 1440, 10_080, 43_200];
 
@@ -58,11 +60,22 @@ pub struct State {
     pub minutes: i64,
     pub k: i64,
     pub stats: Option<Value>,
+    /// The EEG model's status (`/v1/models/status`): without its weights
+    /// nothing is embedded, so an EEG search can find nothing.
+    pub model_status: Option<Value>,
     pub searching: bool,
     /// EEG: query epochs with their neighbours, as they stream in.
     pub eeg: Vec<Value>,
     pub eeg_started: Option<Value>,
     pub eeg_error: Option<String>,
+    /// The stretch the EEG search was of (unix seconds).
+    pub eeg_window: Option<(i64, i64)>,
+    /// It and the moments found, laid out by UMAP (asked for once the search
+    /// is done); `umap_pending` while that runs.
+    pub umap: Option<std::sync::Arc<crate::pages::umap::Layout>>,
+    pub umap_pending: bool,
+    /// From where the layout is seen (turned in place).
+    pub angle: crate::pages::compare::Angle,
     pub text: Option<Vec<Value>>,
     pub images: Option<Vec<Value>>,
     pub body: Body,
@@ -109,7 +122,10 @@ pub enum Msg {
 }
 
 pub fn on_enter() -> Vec<Request> {
-    vec![Request::get("/v1/search/stats", T_STATS)]
+    vec![
+        Request::get("/v1/search/stats", T_STATS),
+        Request::get("/v1/models/status", T_MODEL),
+    ]
 }
 
 fn now() -> i64 {
@@ -185,7 +201,10 @@ impl State {
                         self.eeg.clear();
                         self.eeg_started = None;
                         self.eeg_error = None;
+                        self.umap = None;
+                        self.umap_pending = false;
                         let end = now();
+                        self.eeg_window = Some((end - self.minutes * 60, end));
                         vec![Request::Stream {
                             path: "/v1/search/eeg/stream".into(),
                             body: json!({ "startUtc": end - self.minutes * 60, "endUtc": end, "k": self.k }),
@@ -213,7 +232,8 @@ impl State {
                         self.searching = true;
                         vec![Request::Fetch(Fetch::post(
                             "/v1/labels/search",
-                            json!({ "query": query, "k": self.k.max(10) }),
+                            // One row per text: auto-labels repeat a few texts hundreds of times.
+                            json!({ "query": query, "k": self.k.max(10), "distinct": true }),
                             T_TEXT,
                         ))]
                     }
@@ -230,10 +250,11 @@ impl State {
         }
     }
 
-    /// One event of the EEG search stream.
-    pub fn streamed(&mut self, s: &Streamed) {
+    /// One event of the EEG search stream; once it is done, the UMAP layout
+    /// of the stretch and what was found.
+    pub fn streamed(&mut self, s: &Streamed) -> Vec<Request> {
         if s.tag != EEG_TAG {
-            return;
+            return vec![];
         }
         match &s.event {
             StreamEvent::Data(v) => match v["kind"].as_str() {
@@ -246,12 +267,33 @@ impl State {
                 Some("error") => self.eeg_error = v["error"].as_str().map(str::to_string),
                 _ => {}
             },
-            StreamEvent::Done => self.searching = false,
+            StreamEvent::Done => {
+                self.searching = false;
+                return self.ask_umap();
+            }
             StreamEvent::Error(e) => {
                 self.searching = false;
                 self.eeg_error = Some(e.clone());
             }
         }
+        vec![]
+    }
+
+    /// The searched stretch (A) beside the span of the moments found (B).
+    fn ask_umap(&mut self) -> Vec<Request> {
+        let Some(window) = self.eeg_window else { return vec![] };
+        let found: Vec<i64> = self
+            .eeg
+            .iter()
+            .flat_map(|e| e["neighbors"].as_array().cloned().unwrap_or_default())
+            .filter_map(|n| n["timestamp_unix"].as_i64())
+            .collect();
+        let (Some(&lo), Some(&hi)) = (found.iter().min(), found.iter().max()) else {
+            return vec![];
+        };
+        self.umap_pending = true;
+        // (an epoch's moment is its start: take in the whole of the last one)
+        vec![crate::pages::umap::request(window, (lo, hi + 5), T_UMAP)]
     }
 
     pub fn receive(&mut self, fetched: &[Fetched], error: Option<&str>) {
@@ -259,11 +301,16 @@ impl State {
             let Fetched::Json { tag, value } = f else { continue };
             match *tag {
                 T_STATS => self.stats = Some(value.clone()),
+                T_MODEL => self.model_status = Some(value.clone()),
+                T_UMAP => {
+                    self.umap_pending = false;
+                    self.umap = crate::pages::umap::read(value).map(std::sync::Arc::new);
+                }
                 T_TEXT => {
                     self.searching = false;
                     // `{ results }`, or a bare list from older daemons.
                     let list = value.get("results").unwrap_or(value);
-                    self.text = Some(list.as_array().cloned().unwrap_or_default());
+                    self.text = Some(one_per_text(list.as_array().cloned().unwrap_or_default()));
                 }
                 T_BODY => {
                     self.searching = false;
@@ -279,6 +326,9 @@ impl State {
         if error.is_some_and(|e| e.contains("labels/search") || e.contains("search-text")) {
             self.searching = false;
         }
+        if error.is_some_and(|e| e.contains(crate::pages::umap::PATH)) {
+            self.umap_pending = false;
+        }
     }
 }
 
@@ -288,10 +338,14 @@ pub struct Model {
     pub minutes: i64,
     pub k: i64,
     pub stats: Option<Value>,
+    pub model_status: Option<Value>,
     pub searching: bool,
     pub eeg: Vec<Value>,
     pub eeg_started: Option<Value>,
     pub eeg_error: Option<String>,
+    pub umap: Option<std::sync::Arc<crate::pages::umap::Layout>>,
+    pub umap_pending: bool,
+    pub angle: crate::pages::compare::Angle,
     pub text: Option<Vec<Value>>,
     pub body: Body,
     pub images: Option<Vec<Value>>,
@@ -303,10 +357,14 @@ pub fn model(s: &State) -> Model {
         minutes: if s.minutes == 0 { 60 } else { s.minutes },
         k: if s.k == 0 { 5 } else { s.k },
         stats: s.stats.clone(),
+        model_status: s.model_status.clone(),
         searching: s.searching,
         eeg: s.eeg.clone(),
         eeg_started: s.eeg_started.clone(),
         eeg_error: s.eeg_error.clone(),
+        umap: s.umap.clone(),
+        umap_pending: s.umap_pending,
+        angle: s.angle.clone(),
         text: s.text.clone(),
         body: s.body.clone(),
         images: s.images.clone(),
@@ -407,6 +465,11 @@ pub fn view(m: &Model) -> Vec<El> {
     if m.mode == Mode::Body {
         els.push(body_bar(m, go(m)));
     }
+    // No EEG model, no embeddings: say so before (and instead of) "nothing found".
+    if m.mode == Mode::Eeg && eeg_model_missing(m) {
+        els.push(no_eeg_model_el());
+        return els;
+    }
     // Before any search, what to do.
     let hint = match m.mode {
         Mode::Eeg if m.eeg_started.is_none() && m.eeg_error.is_none() => Some("search.emptyState"),
@@ -496,6 +559,66 @@ fn body_results(b: &Body) -> Vec<El> {
     vec![inset_group(tp("app.body.found", found.len() as u64, &[]), rows)]
 }
 
+/// One row per text (nearest first), with `count` and `last_at` as the
+/// daemon's `distinct` gives them; a daemon from before that sends repeats.
+fn one_per_text(hits: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    for h in hits {
+        let key = h["text"].as_str().unwrap_or("").trim().to_lowercase();
+        let n = h["count"].as_u64().unwrap_or(1);
+        let at = h["last_at"].as_i64().or(h["created_at"].as_i64()).unwrap_or(0);
+        match out
+            .iter_mut()
+            .find(|o| o["text"].as_str().unwrap_or("").trim().to_lowercase() == key)
+        {
+            Some(o) => {
+                o["count"] = (o["count"].as_u64().unwrap_or(1) + n).into();
+                if at > o["last_at"].as_i64().unwrap_or(0) {
+                    o["last_at"] = at.into();
+                }
+            }
+            None => {
+                let mut h = h;
+                h["count"] = n.into();
+                h["last_at"] = at.into();
+                out.push(h);
+            }
+        }
+    }
+    out
+}
+
+/// The EEG model has no weights and none are coming: nothing gets embedded.
+fn eeg_model_missing(m: &Model) -> bool {
+    m.model_status.as_ref().is_some_and(|s| {
+        let on = |k: &str| s[k].as_bool() == Some(true);
+        !on("weights_found") && !on("encoder_loaded") && !on("downloading_weights")
+    })
+}
+
+/// Why an EEG search finds nothing, and where to fix it.
+fn no_eeg_model_el() -> El {
+    use crate::pages::settings::{Msg as SettingsMsg, Tab};
+    inset_group(
+        "",
+        [
+            widgets::empty_el(
+                r#"<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>"#,
+                t("app.search.noEegModel"),
+                t("app.search.noEegModelHint"),
+            ),
+            hstack(
+                widgets::Space::S,
+                [button(t("app.search.eegModelSettings"), |s: &mut Shell| {
+                    s.settings_msg(SettingsMsg::Tab(Tab::Exg));
+                    s.navigate(crate::pages::Route::Settings);
+                })
+                .button_style(ButtonKind::Primary)],
+            ),
+        ],
+    )
+}
+
 /// A result's similarity, in the accent, a fixed width so the rows line up.
 fn similarity(pct: f64) -> El {
     text(format!("{pct:.0}%"))
@@ -534,6 +657,7 @@ fn eeg_results(m: &Model) -> Vec<El> {
             ("days", &days.to_string()),
         ],
     )));
+    out.extend(umap_el(m));
     for entry in &m.eeg {
         let at = entry["timestamp_unix"].as_i64().unwrap_or(0);
         let mut card = vec![text(format!("{} {}", t("search.query"), crate::format::when(at as f64))).bold()];
@@ -571,6 +695,25 @@ fn eeg_results(m: &Model) -> Vec<El> {
     out
 }
 
+/// The stretch searched and the moments found, laid out by UMAP.
+fn umap_el(m: &Model) -> Option<El> {
+    use crate::pages::umap;
+    let title = t("app.umap.title");
+    if m.umap_pending {
+        return Some(inset_group(title, [muted_el(t("app.umap.computing"))]));
+    }
+    let l = m.umap.as_ref()?;
+    if l.is_empty() {
+        let why = l.reason.as_deref().map(umap::why)?;
+        return Some(inset_group(title, [muted_el(why)]));
+    }
+    let names = (t("app.umap.searched"), t("app.umap.found"));
+    Some(inset_group(
+        title.clone(),
+        umap::view(title, l, names, m.angle.0.clone()),
+    ))
+}
+
 /// Nothing found (`title`), and `hint` why or what then.
 fn nothing_el(title: impl Into<String>, hint: impl Into<String>) -> El {
     inset_group(
@@ -588,21 +731,23 @@ fn text_results(results: Option<&[Value]>) -> Vec<El> {
     if results.is_empty() {
         return vec![nothing_el(t("search.textNoResults"), t("search.textNoResultsHint"))];
     }
-    let mut out = vec![muted_el(format!("{} {}", results.len(), t("search.textResultsCount")))];
+    let mut out = vec![muted_el(tp("app.search.results", results.len() as u64, &[]))];
     out.extend(results.iter().map(|r| {
         // Cosine distance → how alike, as the web page shows it.
         let pct = (1.0 - r["distance"].as_f64().unwrap_or(1.0)).clamp(0.0, 1.0) * 100.0;
-        let mut card = vec![
-            hstack(
-                widgets::Space::M,
-                [
-                    similarity(pct),
-                    text(r["text"].as_str().unwrap_or("")).wraps().fill_width(),
-                    small_el(crate::format::when(r["eeg_start"].as_f64().unwrap_or(0.0))),
-                ],
-            )
-            .fill_width(),
+        // A text labelled many times: how often, and the latest.
+        let count = r["count"].as_u64().unwrap_or(1);
+        let at = if count > 1 { r["last_at"].as_f64() } else { None };
+        let at = at.or(r["eeg_start"].as_f64()).unwrap_or(0.0);
+        let mut row = vec![
+            similarity(pct),
+            text(r["text"].as_str().unwrap_or("")).wraps().fill_width(),
         ];
+        if count > 1 {
+            row.push(small_el(format!("×{count}")));
+        }
+        row.push(small_el(crate::format::when(at)));
+        let mut card = vec![hstack(widgets::Space::M, row).fill_width()];
         if let Some(c) = r["context"].as_str().filter(|c| !c.is_empty()) {
             card.push(muted_el(c));
         }
@@ -684,6 +829,42 @@ mod tests {
         assert!(!s.searching);
     }
 
+    /// A finished search with moments found asks for the stretch and them
+    /// laid out by UMAP; nothing found, nothing asked.
+    #[test]
+    fn a_finished_eeg_search_asks_for_its_layout() {
+        let mut s = State::default();
+        s.update(Msg::Search);
+        let (start, end) = s.eeg_window.unwrap();
+        s.streamed(&event(
+            json!({ "kind": "result", "entry": { "timestamp_unix": end, "neighbors": [
+            { "timestamp_unix": 1000 }, { "timestamp_unix": 4000 },
+        ] } }),
+        ));
+        let sent = s.streamed(&Streamed {
+            tag: EEG_TAG,
+            event: StreamEvent::Done,
+        });
+        let [Request::Fetch(f)] = &sent[..] else {
+            panic!("{sent:?}")
+        };
+        let asked = format!("{f:?}");
+        for want in [start.to_string(), end.to_string(), "1000".into(), "4005".into()] {
+            assert!(asked.contains(&want), "{want} in {asked}");
+        }
+        assert!(s.umap_pending);
+
+        let mut s = State::default();
+        s.update(Msg::Search);
+        assert!(
+            s.streamed(&Streamed {
+                tag: EEG_TAG,
+                event: StreamEvent::Done
+            })
+            .is_empty()
+        );
+    }
+
     #[test]
     fn words_typed_on_the_eeg_search_look_in_the_labels() {
         let mut s = State {
@@ -715,5 +896,58 @@ mod tests {
         );
         assert_eq!(s.text.as_ref().unwrap().len(), 1);
         assert!(!s.searching);
+    }
+
+    /// Without the EEG model's weights the EEG mode says why it can find
+    /// nothing; with them (or on their way) it does not.
+    #[test]
+    fn no_eeg_model_is_said_instead_of_nothing_found() {
+        let mut s = State::default();
+        let status = |found: bool, downloading: bool| Fetched::Json {
+            tag: T_MODEL,
+            value: json!({ "weights_found": found, "encoder_loaded": false, "downloading_weights": downloading }),
+        };
+        s.receive(&[status(false, false)], None);
+        assert!(eeg_model_missing(&model(&s)));
+        s.receive(&[status(false, true)], None);
+        assert!(!eeg_model_missing(&model(&s)));
+        s.receive(&[status(true, false)], None);
+        assert!(!eeg_model_missing(&model(&s)));
+        // (text search is not concerned)
+        s.receive(&[status(false, false)], None);
+        s.mode = Mode::Text;
+        assert!(!view(&model(&s)).is_empty());
+    }
+
+    #[test]
+    fn text_search_asks_for_one_row_per_text() {
+        let mut s = State {
+            mode: Mode::Text,
+            query: "focus".into(),
+            ..State::default()
+        };
+        let sent = s.update(Msg::Search);
+        let [Request::Fetch(f)] = &sent[..] else {
+            panic!("{sent:?}")
+        };
+        assert!(format!("{f:?}").contains("distinct"), "{f:?}");
+        // A daemon that repeats texts anyway: one row each, counted.
+        s.receive(
+            &[Fetched::Json {
+                tag: T_TEXT,
+                value: json!({ "results": [
+                    { "text": "file saved", "distance": 0.1, "created_at": 5 },
+                    { "text": "editing rust", "distance": 0.2, "created_at": 9 },
+                    { "text": "File saved", "distance": 0.3, "created_at": 7 },
+                ] }),
+            }],
+            None,
+        );
+        let rows = s.text.as_ref().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[0]["count"].as_u64(), rows[0]["last_at"].as_i64()),
+            (Some(2), Some(7))
+        );
     }
 }

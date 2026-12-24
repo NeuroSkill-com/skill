@@ -179,6 +179,11 @@ pub(crate) struct ChatCompletionsRequest {
     /// (`finish_reason: "tool_calls"`) and the app's built-in tools stay out.
     #[serde(default)]
     pub(crate) tools: Option<Vec<serde_json::Value>>,
+    /// What the chat is for: `code` (an editor's) uses the code model
+    /// (`LlmConfig::code_model`); else the app's own. `model` naming a
+    /// catalog file picks that one instead.
+    #[serde(default)]
+    pub(crate) role: Option<String>,
     /// OpenAI's `tool_choice`; `"none"` = plain generation: no tools, no
     /// skills or device notes in the prompt (fast, for code completion).
     #[serde(default)]
@@ -621,6 +626,8 @@ fn llm_routes() -> Router<AppState> {
     Router::new()
         .route("/llm/server/start", post(llm_server_start))
         .route("/llm/ensure", post(llm_ensure))
+        .route("/llm/role", get(llm_role))
+        .route("/llm/role/stop", post(llm_role_stop))
         .route("/llm/server/stop", post(llm_server_stop))
         .route("/llm/server/status", get(llm_server_status))
         .route("/llm/server/logs", get(llm_server_logs))
@@ -646,6 +653,11 @@ fn llm_routes() -> Router<AppState> {
         .route("/llm/chat/sessions", get(chat_list_sessions))
         .route("/llm/chat/questions", post(chat_questions))
         .route("/llm/suggest-question", post(suggest_question))
+        .route("/llm/suggest-related", post(super::related::suggest_related_impl))
+        .route(
+            "/llm/suggest-related/stream",
+            post(super::related::suggest_related_stream),
+        )
         .route("/suggest/code", post(suggest_code))
         .route("/suggest/learn", post(suggest_learn))
         .route("/llm/chat/rename", post(chat_rename_session))
@@ -1789,9 +1801,27 @@ async fn llm_server_start(state: State<AppState>) -> Json<serde_json::Value> {
     settings_llm_runtime::llm_server_start_impl(state).await
 }
 
+async fn llm_role_stop(
+    state: State<AppState>,
+    q: axum::extract::Query<settings_llm_chat::RoleQuery>,
+) -> Json<serde_json::Value> {
+    settings_llm_chat::llm_role_stop_impl(state, q).await
+}
+
+async fn llm_role(
+    state: State<AppState>,
+    q: axum::extract::Query<settings_llm_chat::RoleQuery>,
+) -> Json<serde_json::Value> {
+    settings_llm_chat::llm_role_impl(state, q).await
+}
+
 #[cfg(feature = "llm")]
-async fn llm_ensure(state: State<AppState>, headers: axum::http::HeaderMap) -> axum::response::Response {
-    settings_llm_runtime::llm_ensure_impl(state, headers).await
+async fn llm_ensure(
+    state: State<AppState>,
+    headers: axum::http::HeaderMap,
+    q: axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Response {
+    settings_llm_runtime::llm_ensure_impl(state, headers, q.get("role").cloned()).await
 }
 
 #[cfg(not(feature = "llm"))]

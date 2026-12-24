@@ -106,21 +106,32 @@ impl VsFork {
 
     /// True when the NeuroSkill extension is installed under this fork.
     fn extension_installed(&self, extension_id: &str) -> bool {
-        let Some(dir) = self.ext_dir_path() else {
-            return false;
-        };
+        self.installed_versions(extension_id).is_some()
+    }
+
+    /// The versions of `extension_id` installed under this fork (from its
+    /// folders, `publisher.name-1.2.3`), newest first; `None`: not
+    /// installed (an empty list: installed, version unknown).
+    fn installed_versions(&self, extension_id: &str) -> Option<Vec<String>> {
+        let dir = self.ext_dir_path()?;
         let prefix = format!("{extension_id}-");
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return false;
-        };
-        for entry in entries.flatten() {
-            if let Some(name) = entry.file_name().to_str() {
-                if name == extension_id || name.starts_with(&prefix) {
-                    return true;
-                }
+        let mut found = None::<Vec<String>>;
+        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if name == extension_id {
+                found.get_or_insert_with(Vec::new);
+            } else if let Some(rest) = name.strip_prefix(&prefix) {
+                // (`-darwin-arm64` and the like after the version)
+                let version = rest.split('-').next().unwrap_or(rest).to_string();
+                found.get_or_insert_with(Vec::new).push(version);
             }
         }
-        false
+        if let Some(v) = found.as_mut() {
+            v.sort_by_key(|b| std::cmp::Reverse(version_key(b)));
+        }
+        found
     }
 
     /// Locate this fork's CLI: an absolute candidate that exists, or a bare
@@ -147,6 +158,67 @@ fn on_disk_or_path(cli: &str) -> bool {
 
 fn find_fork(id: &str) -> Option<&'static VsFork> {
     VS_FORKS.iter().find(|f| f.id == id)
+}
+
+/// The id of the NeuroSkill editor extension (`publisher.name`).
+pub const VSCODE_EXTENSION_ID: &str = "neuroskill.neuroskill";
+
+/// Whether `id` is a VS Code-family editor (not a browser).
+pub fn is_editor(id: &str) -> bool {
+    find_fork(id).is_some()
+}
+
+/// `1.2.3` as numbers, to compare versions (`v` and anything after a
+/// number's digits left out).
+pub fn version_key(v: &str) -> Vec<u64> {
+    v.trim_start_matches('v')
+        .split('.')
+        .map(|p| {
+            p.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+                .parse()
+                .unwrap_or(0)
+        })
+        .collect()
+}
+
+/// Whether the extensions can be built here: a source checkout with the
+/// editor extension's folder (a developer's; an installed app has none).
+pub fn has_source_checkout() -> bool {
+    extensions_dir().join("vscode").join("package.json").is_file()
+}
+
+/// Installs a packaged extension (`.vsix`, downloaded or built) in editor
+/// `id` with the editor's own CLI — no store: `{ ok, message }`. Blocks
+/// for the CLI.
+pub fn install_vsix(id: &str, vsix: &std::path::Path, what: &str) -> serde_json::Value {
+    let result = (|| {
+        let fork = find_fork(id).ok_or_else(|| format!("Unknown editor: {id}"))?;
+        let cli = fork
+            .find_cli()
+            .ok_or_else(|| format!("{} CLI not found in PATH or known install locations", fork.name))?;
+        let out = std::process::Command::new(&cli)
+            .arg("--install-extension")
+            .arg(vsix)
+            .arg("--force")
+            .output()
+            .map_err(|e| format!("{}: {e}", fork.name))?;
+        if out.status.success() {
+            Ok(format!(
+                "Installed {what} in {}. Reload its window to activate.",
+                fork.name
+            ))
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let out = String::from_utf8_lossy(&out.stdout);
+            Err(if err.trim().is_empty() { out } else { err }.trim().to_string())
+        }
+    })();
+    match result {
+        Ok(msg) => serde_json::json!({"ok": true, "message": msg}),
+        Err(e) => serde_json::json!({"ok": false, "message": e}),
+    }
 }
 
 /// The source checkout's `extensions/` folder.
@@ -547,19 +619,21 @@ pub fn status() -> serde_json::Value {
         let mut forks = Vec::new();
         for fork in VS_FORKS {
             let available = fork.available();
-            let installed = fork.extension_installed("neuroskill.neuroskill");
+            let versions = fork.installed_versions(VSCODE_EXTENSION_ID);
             forks.push(serde_json::json!({
                 "id": fork.id,
                 "name": fork.name,
                 "available": available,
-                "installed": installed,
+                "installed": versions.is_some(),
+                "version": versions.and_then(|v| v.into_iter().next()),
             }));
         }
         result.insert("vscode_forks".into(), serde_json::Value::Array(forks));
 
         // Legacy single boolean for older UIs / clients (true if the extension
         // is installed in any fork).
-        let any_vscode = VS_FORKS.iter().any(|f| f.extension_installed("neuroskill.neuroskill"));
+        let any_vscode = VS_FORKS.iter().any(|f| f.extension_installed(VSCODE_EXTENSION_ID));
+        result.insert("source_checkout".into(), has_source_checkout().into());
         result.insert("vscode".into(), any_vscode.into());
 
         // Browser extensions: check if dist directory exists with a manifest
@@ -704,5 +778,12 @@ mod tests {
         assert!(!on_disk_or_path("no-such-editor-cli-xyz"));
         let sh = if cfg!(windows) { "cmd" } else { "sh" };
         assert!(on_disk_or_path(sh), "{sh} is on PATH");
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(version_key("0.0.10") > version_key("0.0.9"));
+        assert!(version_key("v1.2.0") == version_key("1.2.0"));
+        assert!(version_key("0.1.0-rc.1") > version_key("0.0.9"));
     }
 }

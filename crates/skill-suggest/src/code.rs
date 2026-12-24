@@ -19,6 +19,10 @@ const ORDER: usize = 4;
 const MAX_FILE: u64 = 512 * 1024;
 /// The most code read from one workspace.
 const MAX_TOTAL: u64 = 24 * 1024 * 1024;
+/// A context seen this often that is still split between what follows it is
+/// ambiguous: no backing off to a shorter one.
+const SEEN_ENOUGH: u32 = 2;
+
 /// Most tokens a suggestion runs to (a line of code: `=>` alone is two).
 const MAX_TOKENS: usize = 32;
 
@@ -207,9 +211,17 @@ impl Model {
         });
     }
 
-    /// What follows `context` (longest one seen first), as (token, count,
-    /// total, context length).
-    fn follow(&self, context: &[u32], fits: impl Fn(u32) -> bool) -> Option<(u32, u32, u32, usize)> {
+    /// What follows `context`, from the longest context that is `sure`
+    /// (count, total, length), as (token, count, total, context length). A
+    /// long one seen once gives way to a shorter one seen more; one seen
+    /// often enough and still split is the answer — none — not a shorter
+    /// one that ignores what it says.
+    fn follow(
+        &self,
+        context: &[u32],
+        fits: impl Fn(u32) -> bool,
+        sure: impl Fn(u32, u32, usize) -> bool,
+    ) -> Option<(u32, u32, u32, usize)> {
         for k in (1..=ORDER.min(context.len())).rev() {
             let Some(next) = self.next.get(&ctx_hash(&context[context.len() - k..])) else {
                 continue;
@@ -219,8 +231,12 @@ impl Model {
                 .iter()
                 .filter(|(t, _)| fits(*t))
                 .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+                .filter(|(_, count)| sure(*count, total, k))
             {
                 return Some((tok, count, total, k));
+            }
+            if total >= SEEN_ENOUGH {
+                return None;
             }
         }
         None
@@ -276,8 +292,8 @@ fn complete_from(model: &Model, before: &str, sure: impl Fn(u32, u32, usize) -> 
                 && w.starts_with(bare)
                 && w.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$')
         };
-        let word = match model.follow(&context, fits) {
-            Some((tok, count, total, k)) if sure(count, total, k) => tok,
+        let word = match model.follow(&context, fits, &sure) {
+            Some((tok, ..)) => tok,
             // Not sure from the context (or none): the word so started that
             // is as sure among those — seen often, most of them.
             _ => {
@@ -306,10 +322,10 @@ fn complete_from(model: &Model, before: &str, sure: impl Fn(u32, u32, usize) -> 
 
     // Then the line, while the next token is clear.
     for _ in 0..MAX_TOKENS {
-        let Some((tok, count, total, k)) = model.follow(&context, |_| true) else {
+        let Some((tok, ..)) = model.follow(&context, |_| true, &sure) else {
             break;
         };
-        if model.bare(tok) == "\n" || !sure(count, total, k) {
+        if model.bare(tok) == "\n" {
             break;
         }
         // Nothing typed yet on this line: start at its first token, no space.
@@ -420,12 +436,29 @@ impl CodeIndex {
     /// text (`file`: what is around the cursor) knows its names best, and is
     /// trusted on less (seen twice). Then the workspace.
     pub fn complete_with_file(&self, language: &str, before: &str, file: &str) -> Option<String> {
-        let mut local = Model::default();
-        local.learn(file);
-        complete_from(&local, before, |c, t, k| {
+        self.complete_with(language, before, &FileModel::new(file))
+    }
+
+    /// As [`complete_with_file`](Self::complete_with_file), with the file's
+    /// model already built (kept while the file has not changed: typing
+    /// along one line need not learn the rest again).
+    pub fn complete_with(&self, language: &str, before: &str, file: &FileModel) -> Option<String> {
+        let local = &file.0;
+        complete_from(local, before, |c, t, k| {
             k >= 2 && c >= FILE_MIN_COUNT && f64::from(c) >= FILE_MIN_SHARE * f64::from(t)
         })
         .or_else(|| self.complete(language, before))
+    }
+}
+
+/// The file being edited, learned (see [`CodeIndex::complete_with`]).
+pub struct FileModel(Model);
+
+impl FileModel {
+    pub fn new(text: &str) -> Self {
+        let mut m = Model::default();
+        m.learn(text);
+        Self(m)
     }
 }
 
@@ -516,6 +549,16 @@ fn other() {
         assert_eq!(
             i.complete_with_file("rust", "    server.", "").as_deref(),
             Some("run().await;")
+        );
+    }
+
+    #[test]
+    fn a_name_the_file_uses_is_finished_after_a_dot() {
+        let file = "fn a(model: &Model) {\n    let mut context = model.context_of(&tail[..cut]);\n}\nfn b(model: &Model) {\n    let ids = model.context_of(tail);\n}\n";
+        let before = "fn c(model: &Model) {\n    let mut context = model.cont";
+        assert_eq!(
+            CodeIndex::default().complete_with_file("rust", before, file).as_deref(),
+            Some("ext_of(")
         );
     }
 

@@ -2,8 +2,7 @@
 
 ## Prerequisites
 
-- **Rust** (latest stable) via [rustup](https://rustup.rs/)
-- **Node.js** ≥ 22.18, for the build and check scripts (CI uses 22); no `npm install` needed. `scripts/cli.sh setup` offers to install Node 22 into `~/.local` if it is missing or older
+- **Rust** (latest stable) via [rustup](https://rustup.rs/). The project's commands are Rust too: `xtask/`, run as `cargo xtask <command>` (`scripts/cli.sh` is the friendlier front end), so nothing else is needed for them
 - **Platform SDKs**: Xcode (macOS), Visual Studio Build Tools + LLVM (Windows), build-essential (Linux)
 - **CMake** and **protoc** (`brew install cmake protobuf` on macOS); `scripts/cli.sh setup` checks for both
 - **Vulkan SDK** (optional Linux tooling; LLM GPU backends use OS umbrellas `apple` / `linux` / `windows`)
@@ -84,10 +83,9 @@ checkout is **not** needed; see [RLX](#rlx) if you work on rlx itself.
 │   ├── browser/             # Browser extension
 │   └── widgets/             # macOS WidgetKit extension
 ├── skills/                  # Pluggable skill definitions (markdown + manifests)
-├── scripts/                 # Build, CI & test scripts (Node.js + bash, no Python)
-│   ├── check.mjs            # The one list of checks (scripts/cli.sh test, git hooks, CI)
-│   ├── release.js           # scripts/cli.sh release rc|stable|status
-│   ├── ci.mjs               # Cross-platform CI helpers
+├── xtask/                   # `cargo xtask`: build, check, release, CI steps (Rust; own workspace)
+│   └── src/check.rs         # The one list of checks (scripts/cli.sh test, git hooks, CI)
+├── scripts/                 # cli.sh (the command list) + bash/PowerShell packaging scripts
 │   └── shell-hooks/         # zsh/bash/fish/PowerShell preexec hooks
 ├── docs/                    # Architecture + coverage docs
 ├── Casks/                   # Generated Homebrew cask
@@ -100,9 +98,9 @@ See `AGENTS.md` for the authoritative crate inventory and architecture rules.
 
 ### Checks and tests
 
-Every check lives in one list, `scripts/check.mjs`. `scripts/cli.sh test`, both git
-hooks, `scripts/cli.sh bump --check` and CI's frontend job all run steps from it,
-so a check added there is enforced everywhere.
+Every check lives in one list, `xtask/src/check.rs` (`cargo xtask check`).
+`scripts/cli.sh test`, both git hooks, `scripts/cli.sh bump --check` and CI's
+frontend job all run steps from it, so a check added there is enforced everywhere.
 
 ```bash
 scripts/cli.sh test                     # fast tier: fmt, ci, clippy, tier-1 Rust tests
@@ -223,8 +221,8 @@ Run it from `main` (or from a `release/*` branch to patch an older line). A cut:
 
 1. bumps `VERSION` and the Cargo workspace version, compiles the changelog
    fragments (a stable cut after RCs also folds in the RCs' notes) and commits
-   `<version>` (`scripts/bump.js`);
-2. pushes the branch and the `v<version>` tag (`scripts/tag.js`).
+   `<version>` (`cargo xtask bump`);
+2. pushes the branch and the `v<version>` tag (`cargo xtask tag`).
 
 The tag starts `.github/workflows/release.yml`: macOS, Windows and Linux build
 and sign in parallel, and a single publish job creates the GitHub release with
@@ -275,15 +273,16 @@ GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and
 
 | File / workflow                                   | Role                                                          |
 |---------------------------------------------------|---------------------------------------------------------------|
-| `scripts/release.js`                              | `rc` / `stable` / `status`: plan the version, bump, push, tag |
-| `scripts/bump.js`                                 | VERSION + Cargo version, changelog, `<version>` commit        |
-| `scripts/tag.js`                                  | `git tag v${VERSION}` + push to every remote                  |
+| `xtask/src/release.rs` (`release`)                | `rc` / `stable` / `status`: plan the version, bump, push, tag |
+| `xtask/src/release.rs` (`bump`)                   | VERSION + Cargo version, changelog, `<version>` commit        |
+| `xtask/src/release.rs` (`tag`)                    | `git tag v${VERSION}` + push to every remote                  |
 | `.github/workflows/release.yml`                   | Tag → build all platforms → publish once                      |
 | `.github/workflows/release-{mac,linux,windows}.yml` | Reusable per-platform build + sign; stage assets, publish nothing |
-| `scripts/ci.mjs stage-release-assets`             | A build job's assets + updater entry → workflow artifact      |
-| `scripts/ci.mjs publish-release`                  | Draft with every asset + `latest.json` + catalog → publish; mirror to `rc-latest` |
-| `.github/actions/release-setup`                   | Shared Rust + rust-cache + Node (+ optional frontend)         |
-| `scripts/compile-product.mjs`                     | Shared daemon (OS umbrella) → tty → app (`custom-protocol`)   |
+| `cargo xtask ci stage-release-assets`             | A build job's assets + updater entry → workflow artifact      |
+| `cargo xtask ci publish-release`                  | Draft with every asset + `latest.json` + catalog → publish; mirror to `rc-latest` |
+| `.github/actions/release-setup`                   | Shared Rust + rust-cache + platform tools                     |
+| `.github/actions/xtask`                           | Stable Rust + the xtask binary, cached in `target/xtask`      |
+| `cargo xtask build`                               | The app (daemon inside, OS umbrella) → tty → optional daemon  |
 | `.github/workflows/homebrew-cask.yml`             | After a release, pins the cask to the latest stable           |
 
 ### Builds without a release
@@ -323,7 +322,7 @@ authorization dialog each time.
 - The workspace shares a single `target/` directory (configured in `.cargo/config.toml`).
 - EEG processing uses the device's actual sample rate — never hardcode 256 Hz.
 - GPU backends (CUDA / Metal / MLX / wgpu / Burn) are feature-gated. Product
-  builds use `scripts/compile-product.mjs` with OS umbrellas `apple` /
+  builds use `cargo xtask build` with OS umbrellas `apple` /
   `linux` / `windows`. Linux and Windows compile CUDA **and** wgpu so the
   daemon can fall back at runtime (CUDA → wgpu → CPU) when no NVIDIA driver
   is present. CUDA compiles without a local toolkit (cudarc dynamic-loading).
@@ -374,7 +373,7 @@ Located under `extensions/`:
 
 ## Packaging
 
-Local release builds compile with `scripts/compile-product.mjs`, then package:
+Local release builds compile with `cargo xtask build`, then package:
 
 ```bash
 scripts/cli.sh build                          # the app + skill-tty, release, host target
@@ -397,7 +396,7 @@ See [docs/LINUX.md](docs/LINUX.md), [docs/WINDOWS.md](docs/WINDOWS.md) and
 | `scripts/e2e-neuroloop-daemon.sh` | Same for neuroloop → neuroskill → daemon, including labels and LLM calls |
 | `scripts/test-skill-tty-linux.sh` | Compile-checks `skill-tty` for Linux in a `rust:bookworm` container |
 | `scripts/create-windows-guest.sh [iso] [disk]` | Boots a QEMU Windows guest from an installer ISO for testing the Windows release build |
-| `scripts/generate-icons.js <image>` | Regenerates every app icon (PNG, `.ico`, `.icns`) in `app/icons/` from one source image |
+| `scripts/cli.sh icons <image>` | Regenerates every app icon (PNG, `.ico`, `.icns`) in `app/icons/` from one source image |
 | `scripts/git-push-all.sh [-n] "message"` | Commits and pushes one change across the superproject and every submodule (`-n` previews) |
 | `scripts/tts-generate-wavs.sh` | Writes TTS samples to `output/tts-validate/`, one engine at a time to limit memory use |
 | `scripts/whisper_validate_tts.py` | Transcribes those samples with openai-whisper and scores how much of the text came through |

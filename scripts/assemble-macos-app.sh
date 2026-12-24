@@ -31,7 +31,7 @@ BINARY="$TARGET_DIR/skill-app"
 
 if [[ ! -f "$BINARY" ]]; then
   echo "ERROR: release binary not found at $BINARY"
-  echo "Run first:  node scripts/compile-product.mjs --target $TARGET --release"
+  echo "Run first:  cargo xtask build --target $TARGET --release"
   exit 1
 fi
 
@@ -117,7 +117,7 @@ TTYPLIST
   echo "  ✓ skill-tty.app"
 else
   echo "ERROR: missing skill-tty sidecar: $TTY_SRC" >&2
-  echo "Build with: node scripts/compile-product.mjs --target $TARGET --release" >&2
+  echo "Build with: cargo xtask build --target $TARGET --release" >&2
   exit 1
 fi
 

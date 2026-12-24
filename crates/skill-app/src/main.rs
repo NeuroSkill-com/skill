@@ -376,6 +376,7 @@ fn main() {
         installer: None,
         lang_given: args.lang_given,
         close_window: false,
+        quit: false,
         session_state: None,
         link: args.link.clone(),
     };
@@ -469,6 +470,8 @@ struct App {
     /// ⌘W / Ctrl+W was pressed in the window being handled: it closes once
     /// its event is done (see `window_event`).
     close_window: bool,
+    /// ⌘Q / Ctrl+Q was pressed: the app quits once the event is done.
+    quit: bool,
     route: Route,
     /// The session's state as last polled (the widgets reload on a change).
     session_state: Option<String>,
@@ -570,7 +573,11 @@ impl App {
                 w.shell.open_link(&url);
                 w.shell.update(&mut w.ui, &mut w.input);
             }
-            Command::Show => {}
+            Command::Toggle if w.window.is_visible() == Some(true) && w.window.is_minimized() != Some(true) => {
+                w.window.set_visible(false);
+                return;
+            }
+            Command::Show | Command::Toggle => {}
         }
         w.window.set_visible(true);
         w.window.set_minimized(false);
@@ -652,6 +659,7 @@ impl App {
                     w.window.request_redraw();
                 }
             }
+            shell::AppRequest::Quit => self.run(target, Command::Quit),
             shell::AppRequest::ResetWindows => {
                 places::reset();
                 // Those open: beside the main window, at their first size.
@@ -945,6 +953,9 @@ impl App {
             _ => None,
         };
         info.autostart = skill_autostart::is_enabled(desktop::AUTOSTART_NAME);
+        // The ⋯ menu's update and launch-at-login lines say what is so now.
+        let info = info.clone();
+        w.shell.set_info(&mut w.ui, &mut w.input, info);
         w.window.request_redraw();
     }
 
@@ -1355,6 +1366,9 @@ impl ApplicationHandler<AppEvent> for App {
             if std::mem::take(&mut self.close_window) {
                 self.close_main(target);
             }
+            if std::mem::take(&mut self.quit) {
+                self.run(target, Command::Quit);
+            }
             return;
         };
         match event {
@@ -1371,6 +1385,9 @@ impl ApplicationHandler<AppEvent> for App {
                 // ⌘W in it: as its close button (it went back in last).
                 if std::mem::take(&mut self.close_window) {
                     self.close_satellite(self.satellites.len() - 1);
+                }
+                if std::mem::take(&mut self.quit) {
+                    self.run(target, Command::Quit);
                 }
             }
         }
@@ -1545,6 +1562,13 @@ impl App {
                     self.close_window = true;
                     return;
                 }
+                // ⌘Q / Ctrl+Q: quit (the ⋯ menu says so).
+                if command_chord(&event.logical_key, event.physical_key, w.modifiers, "q", KeyCode::KeyQ)
+                    && !event.repeat
+                {
+                    self.quit = true;
+                    return;
+                }
                 if opens_find(&event.logical_key, event.physical_key, w.modifiers)
                     && w.shell.focus_search(&mut w.ui, &mut w.input)
                 {
@@ -1575,11 +1599,14 @@ impl App {
                     }
                     return;
                 }
-                // ⌘/Ctrl + 1…9 jumps to the first nine screens.
+                // ⌘/Ctrl + 1…9 jumps to the first nine screens, the title bar's first.
                 if let (true, Key::Character(c)) = (command, event.logical_key.as_ref())
-                    && let Some(r) = c.parse::<usize>().ok().and_then(|n| Route::ALL.get(n.wrapping_sub(1)))
+                    && let Some(r) = c
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| Route::numbered().get(n.wrapping_sub(1)).copied())
                 {
-                    w.shell.navigate(*r);
+                    w.shell.navigate(r);
                     w.shell.update(&mut w.ui, &mut w.input);
                     w.window.request_redraw();
                     return;

@@ -37,9 +37,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/xtask
+
       - name: Validate Windows app manifest
         shell: bash
-        run: node scripts/check-windows-manifest.mjs app/manifest.xml
+        run: cargo xtask manifest app/manifest.xml
 
       # ── Resolve version ─────────────────────────────────────────────────────
       # Tag push: verify tag matches VERSION (and the Cargo workspace
@@ -52,7 +54,7 @@ jobs:
           GITHUB_REF:        ${{ github.ref }}
           GITHUB_REF_NAME:   ${{ github.ref_name }}
           DRY_RUN:           ${{ inputs.dry_run || 'false' }}
-        run: node scripts/ci.mjs resolve-version
+        run: cargo xtask ci resolve-version
 
       # ── MSVC developer environment ────────────────────────────────────────────
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
@@ -102,7 +104,7 @@ jobs:
           }
 
       # ── Release setup: Rust + rust-cache + Node ───────────────────
-      - name: Release setup (Rust + Node)
+      - name: Release setup (Rust)
         uses: ./.github/actions/release-setup
         with:
           target: x86_64-pc-windows-msvc
@@ -199,7 +201,7 @@ jobs:
 
       # ── OpenBLAS (upstream binary release) ────────────────────────────────────
       # rlx-cpu emits `cargo:rustc-link-lib=openblas` on all non-macOS targets,
-      # so the Windows link step needs `openblas.lib` + `openblas.dll`. We
+      # so the Windows link step needs `openblas.lib` + `libopenblas.dll`. We
       # download the upstream OpenBLAS Windows archive because vcpkg's port
       # omits LAPACK and rlx-cpu's `blas` feature calls dgesv_/sgesv_.
       # Cached so the download only happens once per script change.
@@ -390,16 +392,17 @@ jobs:
           CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreadedDLL
         run: |
           set -euo pipefail
-          node scripts/compile-product.mjs \
+          cargo xtask build \
             --target x86_64-pc-windows-msvc \
             --release --locked --timings
 
-      # rlx-cpu and turbovec resolve cblas_sgemm via openblas.dll at runtime.
-      # Bundle it next to neuroskill.exe so the installed app
+      # rlx-cpu and turbovec resolve cblas_sgemm via libopenblas.dll at runtime
+      # (the name baked into the import lib — not openblas.dll, see #115).
+      # Bundle it next to the exe so the installed app
       # works on machines without OpenBLAS preinstalled. The upstream 0.3.30
       # DLL is statically linked against the MinGW runtime (depends only on
       # KERNEL32.dll + msvcrt.dll), so no extra runtime DLLs need shipping.
-      - name: Stage openblas.dll for packaging
+      - name: Stage libopenblas.dll for packaging
         shell: powershell
         run: |
           if (-not $env:OPENBLAS_DLL) {
@@ -407,9 +410,10 @@ jobs:
             exit 1
           }
           if (-not (Test-Path $env:OPENBLAS_DLL)) {
-            Write-Error "openblas.dll not found at $env:OPENBLAS_DLL"
+            Write-Error "libopenblas.dll not found at $env:OPENBLAS_DLL"
             exit 1
           }
+          $dllName = Split-Path -Leaf $env:OPENBLAS_DLL
 
           $releaseDirs = @(
             "target/release",
@@ -418,8 +422,8 @@ jobs:
 
           foreach ($dir in $releaseDirs) {
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            Copy-Item $env:OPENBLAS_DLL (Join-Path $dir "openblas.dll") -Force
-            Write-Host "[ok] Copied openblas.dll to $dir"
+            Copy-Item $env:OPENBLAS_DLL (Join-Path $dir $dllName) -Force
+            Write-Host "[ok] Copied $dllName to $dir"
           }
 
       # ── Upload cargo build timings ───────────────────────────────────────────
@@ -473,16 +477,23 @@ jobs:
               /tr http://timestamp.digicert.com /td sha256 $built
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          $out = node scripts/assemble-native.mjs `
+          $out = cargo xtask assemble `
             --target x86_64-pc-windows-msvc `
             --version "${{ steps.version_meta.outputs.version }}" `
             --extra $env:OPENBLAS_DLL `
             --extra-dir $env:CRT_REDIST_DIR
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = ($out | Select-String '^exe=').ToString().Substring(4)
-          # Starts, parses its arguments and exits without a window.
+          # `cargo xtask assemble` has checked every DLL the exe imports is in the
+          # folder or part of Windows (#115). This run proves it starts, with
+          # the build's OpenBLAS off PATH, as on a user's machine.
+          $savedPath = $env:PATH
+          $env:PATH = ($env:PATH -split ';' |
+            Where-Object { $_ -and $_ -notlike "$env:OPENBLAS_DIR*" }) -join ';'
           & $exe --help
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          $env:PATH = $savedPath
+          if ($code -ne 0) { exit $code }
 
       # ── Package NSIS installer ───────────────────────────────────────────────
       #
@@ -684,7 +695,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/ci.mjs stage-release-assets \
+          cargo xtask ci stage-release-assets \
             --platform windows-x86_64 --dir release-assets \
             --updater "${{ steps.artifacts.outputs.nsis_zip }}" \
             --sig-file "${{ steps.artifacts.outputs.nsis_sig }}" \

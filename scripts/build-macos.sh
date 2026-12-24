@@ -28,9 +28,9 @@ WIDGET_ARGS=()
 echo ""
 echo "── Building the app ($CONFIG) ──"
 if [[ "$CONFIG" == "Release" ]]; then
-    node "$ROOT_DIR/scripts/compile-product.mjs" --release
+    cargo xtask build --release
 else
-    node "$ROOT_DIR/scripts/compile-product.mjs" --debug
+    cargo xtask build --debug
 fi
 
 # ── Step 3: Embed widget .appex into the app bundle ───────────────────

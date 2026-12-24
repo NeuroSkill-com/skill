@@ -16,7 +16,7 @@
 #   Linux  — installs kache (cargo) or sccache, plus mold + clang (apt/dnf/pacman)
 #   Windows — see scripts/setup-build-cache.ps1
 #
-# No configuration files are modified. The build scripts (scripts/compile-product.mjs)
+# No configuration files are modified. The build commands (`cargo xtask build`)
 # auto-detects kache, sccache and mold at build time and sets the env vars.
 # `kache init` (suggested, not run) additionally enables kache for plain `cargo`.
 
@@ -213,7 +213,7 @@ echo "════════════════════════�
 echo ""
 
 if command_exists kache; then
-  ok "kache: enabled (auto-detected by scripts/cli.sh dev / build, scripts/check.mjs and the git hooks)"
+  ok "kache: enabled (auto-detected by scripts/cli.sh dev / build, `cargo xtask check` and the git hooks)"
   if ! grep -qs kache "$HOME/.cargo/config.toml"; then
     info "  Run \`kache init\` to use it for plain \`cargo\` commands too"
     info "  (it edits ~/.cargo/config.toml and your shell profile and shows the changes first)"

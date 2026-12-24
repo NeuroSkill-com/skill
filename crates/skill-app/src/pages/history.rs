@@ -520,7 +520,8 @@ fn calendar(m: &Model, keys: &[String]) -> El {
         let has = keys.contains(&key);
         let chosen = m.day.as_deref() == Some(key.as_str());
         let mut cell = text(d.to_string())
-            .css("height: 44px; box-sizing: border-box; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600")
+            // 36 px: the month and the day's timeline under it fit a window.
+            .css("height: 36px; box-sizing: border-box; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600")
             // Chosen, in the accent; recorded on, washed in it.
             .background(if chosen { Token::Accent } else { Token::Surface })
             .foreground(if chosen { Token::OnAccent } else { Token::SecondaryText })

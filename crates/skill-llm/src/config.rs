@@ -183,6 +183,12 @@ pub struct LlmConfig {
     #[serde(default)]
     pub suggest: SuggestMode,
 
+    /// The model editors chat with for code (`role: "code"` requests: the
+    /// VS Code extension's chat), loaded beside Ask's when it is another
+    /// file. Empty: the same model as Ask.
+    #[serde(default = "default_code_model")]
+    pub code_model: String,
+
     // ── Model metadata (populated by init.rs from the catalog entry) ──────────
     /// Model parameter count in billions (e.g. 7.0 for a 7B model).
     /// Used at runtime to estimate memory for dynamic context resizing.
@@ -348,6 +354,11 @@ impl LlmConfig {
     }
 }
 
+/// Qwen2.5-Coder 7B: code-specialised, tool-capable, 4.7 GB.
+pub fn default_code_model() -> String {
+    "Qwen2.5.1-Coder-7B-Instruct-Q4_K_M.gguf".into()
+}
+
 /// What suggests the rest of a question in the Ask box.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -386,6 +397,7 @@ impl Default for LlmConfig {
             gpu_memory_threshold: default_gpu_memory_threshold(),
             gpu_memory_gen_threshold: default_gpu_memory_gen_threshold(),
             suggest: SuggestMode::default(),
+            code_model: default_code_model(),
             params_b: 0.0,
             quant: String::new(),
             max_context_length: 0,

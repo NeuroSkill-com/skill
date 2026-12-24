@@ -45,10 +45,7 @@ jobs:
       - name: Checkout default branch
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/xtask
 
       - name: Reconcile cask to latest stable release
         env:
@@ -58,7 +55,7 @@ jobs:
           if [ -n "${{ github.event.inputs.version }}" ]; then
             ARGS="--version ${{ github.event.inputs.version }}"
           fi
-          node scripts/ci.mjs update-cask $ARGS
+          cargo xtask ci update-cask $ARGS
 
       - name: Commit the bump to main if the cask drifted
         run: |

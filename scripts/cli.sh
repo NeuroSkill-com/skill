@@ -83,9 +83,10 @@ sync readme|Sync the supported-devices list in the README
 # Misc
 bench screenshot|Screenshot image-encode benchmark
 copy neutts-samples|Copy the NeuTTS voice samples
+icons <image>|Regenerate every app icon in app/icons/ from one image
 clean|clean deps + clean rust
 clean deps|Remove node_modules and gitignored JS / Xcode build artifacts
-clean rust|Remove the Rust target directories
+clean rust|Remove the Rust target directory
 clean rust-debug|Shrink target/debug to the current build only [--dry-run|--rebuild]
 EOF
   if [ "$printed" = 0 ]; then
@@ -102,6 +103,17 @@ unknown() {
 }
 
 hooks() { git config core.hooksPath .githooks 2>/dev/null || true; }
+
+# The project's commands are Rust: xtask/, run as `cargo xtask <command>`.
+xtask() { exec cargo xtask "$@"; }
+
+# xtask built and copied out of target/, for the commands that delete target/.
+XTASK=""
+xtask_copy() {
+  cargo build --quiet --locked --manifest-path xtask/Cargo.toml --target-dir target/xtask || return 1
+  XTASK="$(mktemp -d)/xtask"
+  cp "$ROOT/target/xtask/debug/xtask$([ "${OS:-}" = Windows_NT ] && echo .exe)" "$XTASK"
+}
 
 submodules() { git submodule status --recursive 2>/dev/null | awk '{print $2}'; }
 
@@ -278,21 +290,21 @@ case "$cmd" in
   dev)
     case "$sub" in
       app) shift; exec bash scripts/dev-app.sh "$@" ;;
-      *) node scripts/check-rust-version.mjs; exec cargo run -p skill-app "$@" ;;
+      *) cargo xtask rust-version; exec cargo run -p skill-app "$@" ;;
     esac ;;
-  stop) exec node scripts/stop-daemon.mjs "$@" ;;
+  stop) xtask stop "$@" ;;
   neuroloop) cd neuroloop && npm run build && exec node dist/neuroloop.js "$@" ;;
-  health) exec node scripts/health.mjs "$@" ;;
+  health) xtask health "$@" ;;
 
   test)
     case "$sub" in
       llm | llm-daemon-e2e) shift; exec python3 scripts/llm-daemon-e2e/run_one.py "$@" ;;
       device-health) shift; exec python3 scripts/device-health-scenarios.py "$@" ;;
-      *) exec node scripts/check.mjs "$@" ;;
+      *) xtask check "$@" ;;
     esac ;;
   check)
     case "$sub" in
-      cross) shift; exec node scripts/check-cross.js "$@" ;;
+      cross) shift; xtask cross "$@" ;;
       *) unknown check "$@" ;;
     esac ;;
   verify)
@@ -301,32 +313,35 @@ case "$cmd" in
       *) unknown verify "$@" ;;
     esac ;;
 
-  release) exec node scripts/release.js "$@" ;;
-  bump) exec node scripts/bump.js "$@" ;;
-  tag) exec node scripts/tag.js "$@" ;;
+  release) xtask release "$@" ;;
+  bump) xtask bump "$@" ;;
+  tag) xtask tag "$@" ;;
   changes)
     case "$sub" in
-      new) shift; exec node scripts/new-changelog-fragment.js "$@" ;;
-      fix) shift; exec node scripts/check-changelog-fragments.js --fix "$@" ;;
+      new) shift; xtask changes new "$@" ;;
+      fix) shift; xtask changes fix "$@" ;;
       *) unknown changes "$@" ;;
     esac ;;
   ci)
     case "$sub" in
-      dry-run) shift; exec node scripts/ci.mjs dry-run-release "$@" ;;
+      dry-run) shift; xtask ci dry-run-release "$@" ;;
       *) unknown ci "$@" ;;
     esac ;;
 
-  build) exec node scripts/compile-product.mjs "$@" ;;
+  build) xtask build "$@" ;;
   dist)
     [ $# -gt 0 ] && shift
     case "$sub" in
       mac)
-        node scripts/compile-product.mjs "$@"
+        cargo xtask build "$@"
         bash scripts/assemble-macos-app.sh
         exec bash scripts/create-macos-dmg.sh ;;
       win)
-        node scripts/compile-product.mjs --target x86_64-pc-windows-msvc "$@"
-        node scripts/assemble-native.mjs --target x86_64-pc-windows-msvc --version "$(head -n1 VERSION)"
+        cargo xtask build --target x86_64-pc-windows-msvc "$@"
+        # Same extras as release-windows.yml (install-openblas-windows.ps1 and
+        # ensure-vcredist.ps1 set these); assemble fails if one is missing.
+        cargo xtask assemble --target x86_64-pc-windows-msvc --version "$(head -n1 VERSION)" \
+          ${OPENBLAS_DLL:+--extra "$OPENBLAS_DLL"} ${CRT_REDIST_DIR:+--extra-dir "$CRT_REDIST_DIR"}
         exec powershell -ExecutionPolicy Bypass -File scripts/create-windows-nsis.ps1 ;;
       linux) exec bash scripts/package-linux-dist.sh "$@" ;;
       linux-system) exec bash scripts/package-linux-system-bundles.sh "$@" ;;
@@ -344,11 +359,11 @@ case "$cmd" in
   sync)
     [ $# -gt 0 ] && shift
     case "$sub" in
-      i18n) exec node scripts/sync-i18n.ts "$@" ;;
-      i18n-fix) exec node scripts/sync-i18n.ts --fix "$@" ;;
-      llm-catalog | llm) exec node scripts/sync-llm-catalog.js --write "$@" ;;
-      hf-downloads | hf) exec node scripts/update-hf-downloads-cache.mjs --write "$@" ;;
-      readme | readme-supported) exec node scripts/sync-readme-supported.js "$@" ;;
+      i18n) xtask i18n "$@" ;;
+      i18n-fix) xtask i18n --fix "$@" ;;
+      llm-catalog | llm) xtask sync llm-catalog --write "$@" ;;
+      hf-downloads | hf) xtask sync hf-downloads --write "$@" ;;
+      readme | readme-supported) xtask sync readme "$@" ;;
       *) unknown sync "$sub" ;;
     esac ;;
 
@@ -357,6 +372,7 @@ case "$cmd" in
       screenshot) shift; exec cargo run --release -p skill-screenshots --bin image_encode_bench "$@" ;;
       *) unknown bench "$@" ;;
     esac ;;
+  icons) shift; xtask icons "$@" ;;
   copy)
     case "$sub" in
       neutts-samples) shift; exec bash scripts/copy-neutts-samples.sh "$@" ;;
@@ -365,10 +381,11 @@ case "$cmd" in
   clean)
     [ $# -gt 0 ] && shift
     case "$sub" in
-      "") node scripts/clean.js && exec node scripts/clean-rust.js ;;
-      deps) exec node scripts/clean.js "$@" ;;
-      rust) exec node scripts/clean-rust.js "$@" ;;
-      rust-debug) exec node scripts/slim-target.js "$@" ;;
+      # Run from a copy: clean rust deletes the target/ the binary lives in.
+      "") xtask_copy && "$XTASK" clean deps && exec "$XTASK" clean rust ;;
+      deps) xtask clean deps "$@" ;;
+      rust) xtask_copy && exec "$XTASK" clean rust "$@" ;;
+      rust-debug) xtask_copy && exec "$XTASK" clean rust-debug "$@" ;;
       *) unknown clean "$sub" ;;
     esac ;;
 

@@ -8,7 +8,7 @@ license = "GPL-3.0-only"
 # `product` = non-GPU surface. OS umbrellas always include it so
 # `--no-default-features --features apple|linux|…` still ships a full daemon.
 #
-# Product builds pass exactly one umbrella (see scripts/lib/compile-product.mjs):
+# Product builds pass exactly one umbrella (see xtask/src/build.rs):
 #   apple   — Metal, wgpu as the GPU fallback (no MLX; see the note on `apple` below)
 #   linux   — CUDA + wgpu (runtime: CUDA → wgpu → CPU)
 #   windows — CUDA + wgpu (runtime: CUDA → wgpu → CPU)

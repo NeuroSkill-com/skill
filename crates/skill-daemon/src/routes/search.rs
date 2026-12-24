@@ -476,8 +476,9 @@ fn collect_fast_meta(
     // Tier 2: single COUNT(*) queries + readdir (~10–50ms)
     let days = skill_history::list_session_days(skill_dir);
     let total_days = days.len();
-    let first_day = days.first().cloned().unwrap_or_default();
-    let last_day = days.last().cloned().unwrap_or_default();
+    // (newest first: the first day recorded is the list's last)
+    let first_day = days.iter().min().cloned().unwrap_or_default();
+    let last_day = days.iter().max().cloned().unwrap_or_default();
 
     let label_total = skill_data::label_store::LabelStore::open(skill_dir)
         .map(|s| s.count())

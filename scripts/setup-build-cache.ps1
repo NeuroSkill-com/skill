@@ -8,7 +8,7 @@
   incremental builds for the crates being edited. sccache is offered when
   kache is declined or cannot be installed. mold is Linux-only.
 
-  The build scripts (scripts/compile-product.mjs) auto-detects kache or sccache at
+  The build commands (cargo xtask build) auto-detect kache or sccache at
   build time and sets RUSTC_WRAPPER automatically. No configuration files
   are modified.
 
@@ -169,6 +169,6 @@ Write-Host "No config files were modified. The build wrapper auto-detects" -Fore
 Write-Host "kache or sccache at build time. Just run: cargo run -p skill-app" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "To disable at build time:" -ForegroundColor Cyan
-Write-Host '  $env:SKILL_NO_KACHE="1"; node scripts/compile-product.mjs     # use sccache instead' -ForegroundColor White
-Write-Host '  $env:SKILL_NO_SCCACHE="1"; node scripts/compile-product.mjs   # skip sccache' -ForegroundColor White
+Write-Host '  $env:SKILL_NO_KACHE="1"; cargo xtask build     # use sccache instead' -ForegroundColor White
+Write-Host '  $env:SKILL_NO_SCCACHE="1"; cargo xtask build   # skip sccache' -ForegroundColor White
 Write-Host ""

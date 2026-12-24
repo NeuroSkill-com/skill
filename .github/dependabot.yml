@@ -36,3 +36,16 @@ updates:
       - dependency-name: "rlx*"
       - dependency-name: "kitten_tts_mini_rlx"
       - dependency-name: "threers*"
+
+  # xtask/ (`cargo xtask`): its own workspace and Cargo.lock, see xtask/Cargo.toml.
+  - package-ecosystem: cargo
+    directory: "/xtask"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "deps(xtask)"
+    groups:
+      xtask-all:
+        patterns:
+          - "*"

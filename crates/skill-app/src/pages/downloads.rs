@@ -108,6 +108,24 @@ pub fn view(m: &Model) -> Vec<El> {
             muted_el(item.description.as_str()),
             muted_el(meta_line(item)),
         ];
+        // What it is for: which one is the chat's, and why the others are here.
+        let uses: Vec<String> = item
+            .used_for
+            .iter()
+            .filter_map(|u| match u.as_str() {
+                "chat" => Some(t("downloads.usedFor.chat")),
+                "suggest" => Some(t("downloads.usedFor.suggest")),
+                "code" => Some(t("downloads.usedFor.code")),
+                _ => None,
+            })
+            .collect();
+        if !uses.is_empty() {
+            info.push(
+                text(crate::i18n::tf("downloads.usedFor", &[("what", &uses.join(", "))]))
+                    .css("font-size: 12px")
+                    .foreground(threers::ui::environment::Token::AccentText),
+            );
+        }
         if let Some(at) = item.initiated_at_unix.and_then(|u| crate::format::datetime(u as f64)) {
             info.push(muted_el(format!("{}: {at}", t("downloads.initiatedAt"))));
         }

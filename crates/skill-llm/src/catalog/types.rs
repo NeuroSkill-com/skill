@@ -1219,7 +1219,7 @@ mod tests {
         }
     }
 
-    /// The release asset (`ci.mjs publish-llm-catalog`) is the bundled catalog
+    /// The release asset (`cargo xtask ci publish-llm-catalog`) is the bundled catalog
     /// with a `compatibility` block prepended; the app must still read it.
     #[test]
     fn published_catalog_with_compatibility_block_parses() {

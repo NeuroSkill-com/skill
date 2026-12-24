@@ -1011,6 +1011,16 @@ pub(crate) async fn llm_get_downloads_impl(
                 .llm_downloads
                 .get_cloned(&e.filename)
                 .and_then(|p| p.lock().ok().map(|g| g.clone()));
+            // What uses it, for the Downloads page.
+            let used_for: Vec<String> = [
+                (e.filename == cat.active_model, "chat"),
+                (e.filename == super::suggest::QUESTION_MODEL, "suggest"),
+                (e.filename == super::suggest::CODE_MODEL, "code"),
+            ]
+            .into_iter()
+            .filter(|(yes, _)| *yes)
+            .map(|(_, what)| what.to_string())
+            .collect();
             LlmDownloadItem {
                 shard_count: e.shard_count(),
                 state: wire_download_state(live.as_ref().map_or(&e.state, |p| &p.state)),
@@ -1024,6 +1034,7 @@ pub(crate) async fn llm_get_downloads_impl(
                 description: e.description,
                 is_mmproj: e.is_mmproj,
                 initiated_at_unix: e.initiated_at_unix,
+                used_for,
                 local_path: e.local_path,
             }
         })
@@ -1218,14 +1229,21 @@ pub(crate) async fn ensure_llm_ready(
 pub(crate) async fn llm_ensure_impl(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
+    role: Option<String>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
+    // `?role=code`: the code model, which may be another beside the app's.
+    let other = super::settings_llm_chat::other_model(&state, role.as_deref(), None);
     let wants_stream = headers
         .get(axum::http::header::ACCEPT)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.contains("text/event-stream"));
     if !wants_stream {
-        return match ensure_llm_ready(&state, |_| {}).await {
+        let ready = match &other {
+            None => ensure_llm_ready(&state, |_| {}).await,
+            Some(m) => super::llm_engines::ensure(&state, m, None, |_| {}).await,
+        };
+        return match ready {
             Ok(srv) => Json(serde_json::json!({ "ok": true, "model": srv.model_name })).into_response(),
             Err(why) => Json(serde_json::json!({ "ok": false, "error": why })).into_response(),
         };
@@ -1233,11 +1251,14 @@ pub(crate) async fn llm_ensure_impl(
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<axum::body::Bytes, std::io::Error>>();
     tokio::spawn(async move {
         let progress = tx.clone();
-        let end = match ensure_llm_ready(&state, move |p| {
+        let on = move |p: LlmPrep| {
             let _ = progress.send(Ok(format!("data: {}\n\n", serde_json::json!(p)).into()));
-        })
-        .await
-        {
+        };
+        let ready = match &other {
+            None => ensure_llm_ready(&state, on).await,
+            Some(m) => super::llm_engines::ensure(&state, m, None, on).await,
+        };
+        let end = match ready {
             Ok(srv) => serde_json::json!({ "phase": "ready", "model": srv.model_name }),
             Err(why) => serde_json::json!({ "error": why }),
         };

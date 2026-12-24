@@ -9,7 +9,7 @@
 # image, so they name versions that exist there too.
 #
 # Steps, all inside the container: system packages, Rust + Node (scripts),
-# product compile (scripts/compile-product.mjs, the release recipe), glibc
+# product compile (`cargo xtask build`, the release recipe), glibc
 # floor report, ISA portability check (rlx's isa_portability.py: no ungated
 # above-ARMv8.0 code, plus `--version` under an emulated Cortex-A72 = Pi 4),
 # deb + rpm. Packages land in dist/linux-container/<triple>/.
@@ -59,8 +59,8 @@ if [[ -z "$target" ]]; then
   esac
 fi
 case "$target" in
-  aarch64-unknown-linux-gnu) platform="linux/arm64"; node_arch="arm64" ;;
-  x86_64-unknown-linux-gnu) platform="linux/amd64"; node_arch="x64" ;;
+  aarch64-unknown-linux-gnu) platform="linux/arm64" ;;
+  x86_64-unknown-linux-gnu) platform="linux/amd64" ;;
   *) echo "unsupported target: $target" >&2; exit 2 ;;
 esac
 [[ "$scope" == "app" || "$scope" == "daemon" ]] || { echo "--scope app|daemon" >&2; exit 2; }
@@ -90,7 +90,7 @@ step() { echo; echo "── $* ──"; }
 export DEBIAN_FRONTEND=noninteractive
 [[ -n "${CARGO_BUILD_JOBS:-}" ]] || unset CARGO_BUILD_JOBS
 # Cargo's registry and git checkouts persist in a volume; the toolchain does not.
-export CARGO_HOME=/root/.cargo-cache RUSTUP_HOME=/root/.rustup PATH="/root/.cargo-cache/bin:/opt/node/bin:$PATH"
+export CARGO_HOME=/root/.cargo-cache RUSTUP_HOME=/root/.rustup PATH="/root/.cargo-cache/bin:$PATH"
 release_dir="target/$target/release"
 out_dir="dist/linux-container/$target"
 
@@ -111,18 +111,6 @@ rustup default stable >/dev/null
 rustup target add "$target" >/dev/null
 rustc --version
 
-if [[ "$scope" == "app" ]]; then
-  step "Node $(cat .nvmrc)"
-  base="https://nodejs.org/dist/latest-v$(cat .nvmrc).x"
-  sums="$(curl -fsSL "$base/SHASUMS256.txt")"
-  file="$(awk -v a="linux-$node_arch.tar.xz" '$2 ~ a"$" {print $2}' <<<"$sums")"
-  curl -fsSL -o "/tmp/$file" "$base/$file"
-  (cd /tmp && grep " $file\$" <<<"$sums" | sha256sum -c - >/dev/null)
-  mkdir -p /opt/node && tar -xJf "/tmp/$file" -C /opt/node --strip-components=1
-  echo "node $(node --version)"
-
-fi
-
 step "compile ($scope, $target)"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=clang CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold"
@@ -138,7 +126,7 @@ if [[ "$isa_scan" == 1 ]]; then
   export CARGO_PROFILE_RELEASE_STRIP=none
 fi
 if [[ "$scope" == "app" ]]; then
-  node scripts/compile-product.mjs --target "$target" --release --locked
+  cargo xtask build --target "$target" --release --locked
 else
   cargo build -p skill-daemon --features "$features" --release --locked --target "$target"
   cargo build -p skill-tty --release --locked --target "$target"

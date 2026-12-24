@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026–2027 NeuroSkill.com
 #
-# Pre-push: the `push` tier of scripts/check.mjs — the full check list, scoped
-# to what this push changes. PREPUSH_FULL=1 runs the unscoped `full` tier.
+# Pre-push: the `push` tier of `cargo xtask check` (xtask/src/check.rs) — the
+# full check list, scoped to what this push changes. PREPUSH_FULL=1 runs the unscoped `full` tier.
 # Bypass once with `git push --no-verify`.
 
 set -euo pipefail
@@ -14,6 +14,6 @@ if [ -f "$HOME/.cargo/env" ]; then
 fi
 
 if [ "${PREPUSH_FULL:-0}" = "1" ]; then
-  exec node scripts/check.mjs full
+  exec cargo xtask check full
 fi
-exec node scripts/check.mjs push
+exec cargo xtask check push

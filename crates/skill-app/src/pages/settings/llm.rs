@@ -485,6 +485,9 @@ fn models(m: &Model) -> Vec<El> {
     els
 }
 
+/// The model editors chat with by default (`LlmConfig::code_model`'s default).
+const CODE_MODEL: &str = "Qwen2.5.1-Coder-7B-Instruct-Q4_K_M.gguf";
+
 /// The suggestion modes (`LlmConfig::suggest`), with their labels.
 const SUGGEST: [(&str, &str); 3] = [
     ("local", "app.llm.suggestLocal"),
@@ -553,6 +556,44 @@ fn inference(m: &Model, cfg: &Value) -> El {
                 ctx_at,
             ),
         ),
+        // Models by use: Ask's (the one chosen below), and editors' — the
+        // same, or another run beside it.
+        setting_el(
+            &t("app.llm.textModel"),
+            Some(m.active.trim_end_matches(".gguf")).filter(|a| !a.is_empty()),
+            &t("app.llm.textModelDesc"),
+            El::div(""),
+        ),
+        {
+            let now = s("code_model");
+            let mut opts: Vec<(String, String)> = vec![(String::new(), t("app.llm.sameAsText"))];
+            for e in m.entries.iter().flatten().filter(|e| !e.is_mmproj) {
+                let recommended = e.filename == CODE_MODEL;
+                let have = e.state == LlmDownloadState::Downloaded;
+                if (have && e.filename != m.active) || recommended {
+                    let label = if have {
+                        e.family_name.clone()
+                    } else {
+                        format!("{} ({})", e.family_name, t("app.llm.willDownload"))
+                    };
+                    if !opts.iter().any(|(f, _)| *f == e.filename) {
+                        opts.push((e.filename.clone(), label));
+                    }
+                }
+            }
+            let at = opts.iter().position(|(f, _)| *f == now).or(Some(0));
+            setting_el(
+                &t("app.llm.codeModel"),
+                None,
+                &t("app.llm.codeModelDesc"),
+                choices_el(
+                    opts.into_iter()
+                        .map(|(f, l)| (l, set("code_model", json!(f))))
+                        .collect(),
+                    at,
+                ),
+            )
+        },
         // The Ask box's suggestions: the local model always; the models opt-in.
         setting_el(
             &t("app.llm.suggest"),

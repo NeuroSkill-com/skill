@@ -5,14 +5,17 @@
 #
 #   scripts/dev-app.sh [--home DIR] [--addr HOST:PORT]
 #
-# --home and --addr run it apart from the installed app.
+# --home and --addr run it apart from the installed app (the Hugging Face
+# model cache is still shared).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 env_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --home) env_args+=(--env "HOME=$2"); shift 2 ;;
+    # The models stay the real home's (HF_HOME): an empty cache under the
+    # other home left the EEG encoder "not found", so nothing was embedded.
+    --home) env_args+=(--env "HOME=$2" --env "HF_HOME=${HF_HOME:-$HOME/.cache/huggingface}"); shift 2 ;;
     --addr) env_args+=(--env "SKILL_DAEMON_ADDR=$2"); shift 2 ;;
     # each startup step's time into the log (main.rs `startup`)
     --trace) env_args+=(--env "SKILL_STARTUP_TRACE=1"); shift ;;

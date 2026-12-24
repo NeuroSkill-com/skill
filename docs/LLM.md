@@ -17,7 +17,7 @@ App UI (skill-app)
 A dedicated actor owns the loaded model and streams tokens. Daemon routes under
 `/v1/llm/*` and `/v1/settings/llm-*` start/stop the engine, manage downloads, and
 persist chat history. Product builds enable one OS umbrella
-(`apple` / `linux` / `windows`) via `scripts/compile-product.mjs`.
+(`apple` / `linux` / `windows`) via `cargo xtask build`.
 
 ## Key Files
 

@@ -12,7 +12,7 @@ ship CUDA + wgpu so runtime can fall back when CUDA is unavailable:
 cargo run -p skill-daemon --features apple          # macOS (Metal + MLX)
 cargo run -p skill-daemon --features linux          # Linux CUDA + wgpu
 cargo run -p skill-daemon --features windows        # Windows CUDA + wgpu
-# Or: node scripts/compile-product.mjs --skip-app
+# Or: cargo xtask build --skip-app --with-daemon
 ```
 
 Dev defaults omit GPU umbrellas (CPU / leaf features as needed):
