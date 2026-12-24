@@ -13476,8 +13476,6 @@ dependencies = [
  "objc2-event-kit",
  "objc2-foundation 0.3.2",
  "serde",
- "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]

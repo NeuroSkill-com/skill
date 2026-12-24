@@ -714,10 +714,7 @@ fn decode_seed(b: &[u8]) -> HashMap<String, Vec<f32>> {
                 return None;
             }
             let raw = take(&mut b, dim * 4)?;
-            let v = raw
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect();
+            let v = raw.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
             out.insert(text, v);
         }
         Some(())

@@ -575,9 +575,29 @@ pub async fn serve(shutdown: impl std::future::Future<Output = ()> + Send + 'sta
     let listener = tokio::net::TcpListener::bind(addr).await?;
     state.ready.store(true, std::sync::atomic::Ordering::Relaxed);
     info!("daemon ready (accepting requests)");
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    // Shutdown asked: requests already in flight get `SHUTDOWN_GRACE` to end,
+    // then are dropped. Waiting for all of them (axum's graceful shutdown on
+    // its own) held a quit for as long as the longest: a chat answer still
+    // streaming, a suggestion waiting for its model — the app's Cmd-Q sat on
+    // its 20 s stop timeout (31 s measured with one open chat request).
+    let (asked_tx, asked_rx) = tokio::sync::oneshot::channel::<()>();
+    let shutdown = async move {
+        shutdown.await;
+        let _ = asked_tx.send(());
+    };
+    let server =
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown);
+    let server = std::future::IntoFuture::into_future(server);
+    tokio::select! {
+        r = server => r?,
+        () = async {
+            if asked_rx.await.is_ok() {
+                tokio::time::sleep(SHUTDOWN_GRACE).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        } => tracing::warn!("requests still open {SHUTDOWN_GRACE:?} after shutdown was asked: dropped"),
+    }
 
     info!("shutting down...");
 
@@ -628,6 +648,9 @@ pub async fn serve(shutdown: impl std::future::Future<Output = ()> + Send + 'sta
     info!("daemon shut down cleanly");
     Ok(())
 }
+
+/// How long requests in flight may run on once shutdown is asked (see `serve`).
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// How the app inside which the daemon runs shows a notification as its own.
 static NOTIFIER: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
