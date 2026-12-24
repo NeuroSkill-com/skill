@@ -8,6 +8,31 @@ Past releases are archived in [`changes/releases/`](changes/releases/).
 
 ## [Unreleased]
 
+## [0.1.5-rc.2] — 2026-12-24
+
+### Features
+
+- **Find's map puts every kind in one space**: rather than a cluster a kind side by side, the labels' text, screenshots and body readings are aligned to the EEG and laid out together. Each kind is brought to the same 12 dimensions by its own principal components (each at unit spread), then turned onto the EEG's by the orthogonal map (Procrustes) that best carries its points onto the EEG epochs of the same moments (a label: any epoch in its stretch, within 5 s), and one UMAP lays them all out, so the same moment in different kinds lands together. A kind needs 24 moments shared with the EEG to be aligned; with fewer it is left out and the legend says so ("too few moments shared with the EEG"). The legend gives how many moments each kind was aligned by; with too little EEG the map falls back to each kind on its own. On the dev data the labels were aligned by 57 moments. The PCA and Procrustes are plain Rust (`skill_commands::align`).
+
+- **Find's map shows connections**: lines join the same moment across the map's clusters (within 5 s; a label to the moments it covers), from every point the search found and a sample of the rest, so the kinds are seen lined up; and in the EEG cluster each searched moment is joined to the moments it found. The clusters' spaces are their own (different models), so time is what joins them. Lines are faint and dotted under the points, in the two kinds' colours' mean (yellow for searched-to-found), at most 600, worked out once a cluster arrives and drawn off the UI's thread with the points; "Hide connections" in the legend turns them off. Each map point now carries its time (`t0`, `t1`) in `/v1/analysis/umap-all/stream`.
+
+- **Find's map tells what a point is**: hovering a point rings it in white and shows a card under the map: its kind, when (to the second; a label's whole stretch), whether the search found it, the label's text or the screenshot's app and window, and its EEG cluster. A screenshot's card shows its thumbnail (the engine's new `POST /v1/analysis/map-thumb`, 160 px PNG, read only from the screenshots folder). The 3D view finds the point under the pointer with the picture's own projection, and tells the page only when it changes (`scatter3d::view_hovered`).
+- **The map shows the EEG's clusters**: the engine clusters the EEG points in the shared space (k-means, the number of clusters from 2 to 8 picked by silhouette) and gives every point, of any kind, the cluster of the EEG centre it is nearest. "Colour by EEG cluster" in the legend colours the map by them, with each cluster's colour and size; "Colour by kind" goes back.
+- **The snapshot driver can hover**: `--do hover:X,Y` moves the pointer without a press.
+
+### Bugfixes
+
+- **Cmd-Q no longer hangs while Find is working**: the engine's runtime, once shut down, was dropped, and dropping it waits without end for work on its blocking pool — a 3D map's UMAP layouts (about 15 s each), a search, an embedding — so a quit during one hung until the app's 20 s stop timeout. The engine still shuts down properly first (recording closed, LLM stopped); then the runtime is shut down with a 300 ms timeout. The map's stream also stops starting layouts once the app is gone. Measured on the dev data: a quit with two map layouts running took 1.2 s (0.4 s idle).
+- **Quitting says what it is doing**: Cmd-Q keeps the window, with a card over it (a spinner, "Quitting NeuroSkill…", and the engine's step: finishing what was still running, stopping the language model, closing and saving the recording, tidying the databases) until the engine is done, 20 s at most; Cmd-Q again quits at once. The engine reports its steps as it shuts down (`skill_daemon::shutdown_step`).
+
+### Build
+
+- **Every CI action on Node.js 24**: `ilammy/msvc-dev-cmd` and `KyleMayes/install-llvm-action` never shipped a Node 24 build, so they are local composite actions now (`.github/actions/msvc-env`: vcvarsall x64 exported to the job; `.github/actions/llvm-windows`: LLVM 19.1.7 from the LLVM releases, cached by version, on PATH). `download-artifact` v5 → v8, the preview build's pinned `upload-artifact` v4.6.0 → v7, and the Homebrew cask workflow's `checkout` v4 → v6.
+- **macOS builds on arm64 runners**: the release and preview macOS jobs run on `macos-15` (Apple silicon) instead of cross-compiling on `macos-15-intel`, so they build natively and the smoke test starts the app (`--help`). `macos-15-intel` stays the fallback if the arm64 pool runs short again.
+
+- **`cargo xtask release rc|stable` commits for you**: a cut no longer stops on a dirty tree. It lists what is not committed (untracked files too; a submodule's own unsaved work is left alone), asks once (or `--yes`; without a terminal it needs `--yes`), and commits it as "Prepare <version>" (or `-m <message>`) before the bump. When VERSION in the tree is already the next version, bumped but not committed (by hand, or with `changes compile`), the cut commits everything as "<version>" and pushes the branch and the tag, instead of bumping again to the version after. A VERSION moved to the other kind, or to a version already tagged, is refused with how to put it back. The commit is checked against `Cargo.lock` with `--locked`, and a local rlx overlay is switched to the deployed pins for it, as `bump` does. `--dry-run` shows the files and the commits it would make.
+- **A release goes on its own version line's branch**: cutting 0.1.5-rc.1 from `release/0.1.4` committed and pushed it onto `release/0.1.4`. A version of another line, cut from a `release/*` branch, now goes on `release/<version>` (e.g. `release/0.1.5`), made from where you are (what is not committed comes along) and pushed with its upstream; if that branch already exists, the cut stops and says to switch to it. Cutting from main stays on main, and a hotfix on its own line stays on its branch.
+
 ## [0.1.5-rc.1] — 2026-12-24
 
 ### Features
@@ -1151,31 +1176,11 @@ Past releases are archived in [`changes/releases/`](changes/releases/).
 - The EXG inference device **GPU** used to fall back to CPU on a Mac (wgpu isn't built for macOS). It now uses Metal. The **Auto** description wrongly said "MLX on Apple Silicon"; it now says Metal, in all languages.
 - The macOS daemon now links clang's runtime library itself. rlx-coreml needs it for its `@available` checks, and it used to arrive only through MLX.
 
-## [0.1.0-rc.8] — 2026-10-29
-
-### Features
-
-- **Choose where EEG FFTs run.** New setting `eeg_fft_backend`, in Settings → EXG → Signal Processing → *FFT backend*, also at `GET`/`POST /v1/settings/eeg-fft-backend`. It applies live and at daemon start. The picker lists only the backends this machine has, shows which one is running, and explains a refusal. The pipeline summary now shows the active FFT backend instead of a fixed "GPU · ~125 ms". Translated into all 10 languages.
-  Options:
-  - `auto` (default) is Apple Accelerate (vDSP) on macOS and rustfft elsewhere.
-  - `cpu` is rustfft; `accelerate` is Apple vDSP.
-  - Any rlx device this build has: `metal`, `mlx`, `ane`/`coreml`, `cuda`, `rocm`, `xdna`, `gpu`, `vulkan`, `rlx-cpu`, ….
-  - A backend is only used after a parity check against rustfft. One that's missing, panics, or disagrees is refused with a reason, and the current backend stays.
-  - If a chosen backend later fails, FFTs fall back to CPU instead of failing the session.
-  - Measured for 32 channels × 1024 samples: Accelerate ~70 µs, rustfft ~120 µs, rlx-cpu ~350 µs, ANE ~0.6–0.8 ms, Metal 0.4–3 ms, MLX 0.7–7 ms (`skill-eeg/tests/fft_backends.rs`).
-  - `blas` is refused with a pointer to `accelerate`, because BLAS has no FFT routine.
-
-### Bugfixes
-
-- **Sessions no longer stall while another model is using the GPU.** The EEG filter and band analysis ran their FFTs on Metal through rlx's single shared Metal queue, so every FFT waited behind whatever else was queued. A session started during the text-to-speech warm-up after launch got one batch of samples, then nothing for 10–20 s, with a false "No EEG data has arrived" critical alert. An LLM reply or embedding batch slowed it the same way. The live DSP now runs its FFTs on the CPU by default. A separate Metal queue per graph was tried in rlx and does not help: the GPU finishes the running job first whichever queue the next one is on.
-- The CPU FFT (rustfft) built a new planner on every call. Plans are now cached per thread: 480 µs → 120 µs for 32 channels × 1024 samples.
-- **The daemon's background service is reinstalled after an upgrade again.** The app called `/service/install`, `/service/uninstall` and `/service/status` without the daemon's auth token, so they all answered 401: every upgrade logged `service reinstall_failed: http status: 401` and left the service `not_installed` (nothing restarted the daemon at login or after a crash), and the background-service setting could not read or change it. The token is now sent, and the tests require it.
-- Eight `history.ts` locale files were reformatted to pass CI's Biome format check.
-
 ## Earlier releases
 
-The 171 releases before this point are kept in full under [`changes/releases/`](changes/releases/), one file each.
+The 172 releases before this point are kept in full under [`changes/releases/`](changes/releases/), one file each.
 
+- [0.1.0-rc.8](changes/releases/0.1.0-rc.8.md)
 - [0.1.0-rc.7](changes/releases/0.1.0-rc.7.md)
 - [0.1.0-rc.6](changes/releases/0.1.0-rc.6.md)
 - [0.1.0-rc.5](changes/releases/0.1.0-rc.5.md)
