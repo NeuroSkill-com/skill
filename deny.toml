@@ -115,6 +115,7 @@ exceptions = [
     { allow = ["GPL-3.0-only"], crate = "skill-screenshots" },
     { allow = ["GPL-3.0-only"], crate = "skill-settings" },
     { allow = ["GPL-3.0-only"], crate = "skill-skills" },
+    { allow = ["GPL-3.0-only"], crate = "skill-suggest" },
     { allow = ["GPL-3.0-only"], crate = "skill-time" },
     { allow = ["GPL-3.0-only"], crate = "skill-tools" },
     { allow = ["GPL-3.0-only"], crate = "skill-tray" },
