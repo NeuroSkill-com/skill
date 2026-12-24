@@ -344,12 +344,16 @@ pub fn view(m: &Model) -> Vec<El> {
     } else {
         let both = m.clouds.as_ref().filter(|c| !c.0.is_empty() && !c.1.is_empty());
         els.extend(both.map(|c| clouds(c, &m.angle)));
-        let why = if m.umap_pending {
-            Some(t("app.umap.computing"))
+        if m.umap_pending {
+            els.push(widgets::busy_el(format!(
+                "{} · {}",
+                t("app.umap.title"),
+                t("app.umap.computing")
+            )));
         } else {
-            m.umap.as_ref().and_then(|l| l.reason.as_deref()).map(super::umap::why)
-        };
-        els.extend(why.map(|w| muted_el(format!("{} · {w}", t("app.umap.title")))));
+            let why = m.umap.as_ref().and_then(|l| l.reason.as_deref()).map(super::umap::why);
+            els.extend(why.map(|w| muted_el(format!("{} · {w}", t("app.umap.title")))));
+        }
     }
     // Without EEG in both there are no scores to compare, not scores of 0.
     let eeg = [a, b].map(|v| v["n_epochs"].as_u64().unwrap_or(0) > 0);

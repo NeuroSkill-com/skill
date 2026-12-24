@@ -28,7 +28,7 @@ use threers::ui::{NodeId, Role, Semantics, Ui};
 
 use super::chat_settings::{self as cs, Param, Settings};
 use crate::daemon::{Fetch, Fetched, Request, StreamEvent, Streamed};
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 use crate::pages::Action;
 use crate::shell::Shell;
 use crate::widgets::{
@@ -105,6 +105,8 @@ pub struct State {
     pub usage: Option<(u64, u64)>,
     /// The archived conversations (`/v1/llm/chat/archived-sessions`).
     pub archived: Option<Vec<Value>>,
+    /// The chats that are only small talk are shown (else folded away).
+    pub show_short: bool,
     /// The sidebar's Archive section is open.
     pub show_archived: bool,
     /// The conversation asking "delete this?" before it goes.
@@ -192,6 +194,8 @@ pub enum Msg {
     HideSuggestions,
     /// Show or hide the chats (in a narrow window: go to them).
     ToggleSidebar,
+    /// Show or fold away the chats that are only small talk.
+    ToggleShort,
 }
 
 pub fn on_enter() -> Vec<Request> {
@@ -526,6 +530,10 @@ impl State {
                 }
                 vec![]
             }
+            Msg::ToggleShort => {
+                self.show_short = !self.show_short;
+                vec![]
+            }
             Msg::ToggleSidebar => {
                 self.sidebar_hidden = !self.sidebar_hidden;
                 // Narrow, it is one column at a time: the chats, or back.
@@ -735,10 +743,12 @@ impl State {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
-    pub sessions: Option<Vec<(i64, String)>>,
+    pub sessions: Option<Vec<ChatRow>>,
     /// The archived conversations, when the Archive section is open; how
     /// many there are.
-    pub archived: Option<Vec<(i64, String)>>,
+    pub archived: Option<Vec<ChatRow>>,
+    /// The chats that are only small talk, shown (folded away by default).
+    pub show_short: bool,
     pub archived_count: usize,
     /// The conversation asking "delete this?".
     pub confirm_delete: Option<i64>,
@@ -834,17 +844,41 @@ fn suggestions(s: &State) -> Vec<(String, Suggested)> {
     out
 }
 
-/// A conversation list as (id, name): its title, else how it starts.
-fn named(list: &[Value]) -> Vec<(i64, String)> {
+/// A chat in the sidebar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatRow {
+    pub id: i64,
+    /// Its label (the title, else its first real question).
+    pub name: String,
+    /// When it was last written to (unix seconds), and how many messages.
+    pub last_at: i64,
+    pub count: i64,
+    /// Only small talk ("hey"): folded away unless asked for.
+    pub trivial: bool,
+}
+
+/// The engine's list of chats, as rows: its label, else its title, else how
+/// it starts.
+fn named(list: &[Value]) -> Vec<ChatRow> {
     list.iter()
         .map(|x| {
-            let title = x["title"].as_str().filter(|t| !t.trim().is_empty());
-            let preview = x["preview"].as_str().unwrap_or("");
-            let name: String = title.unwrap_or(preview).chars().take(40).collect();
-            (
-                x["id"].as_i64().unwrap_or(0),
-                if name.is_empty() { "…".into() } else { name },
-            )
+            let pick = |k: &str| x[k].as_str().map(str::trim).filter(|t| !t.is_empty());
+            let name: String = pick("label")
+                .or(pick("title"))
+                .or(pick("preview"))
+                .unwrap_or("")
+                .chars()
+                .take(60)
+                .collect();
+            // (the chat store keeps milliseconds)
+            let created = x["created_at"].as_i64().unwrap_or(0) / 1000;
+            ChatRow {
+                id: x["id"].as_i64().unwrap_or(0),
+                name: if name.is_empty() { "…".into() } else { name },
+                last_at: x["last_at"].as_i64().filter(|t| *t > 0).map_or(created, |t| t / 1000),
+                count: x["message_count"].as_i64().unwrap_or(0),
+                trivial: x["trivial"].as_bool().unwrap_or(false),
+            }
         })
         .collect()
 }
@@ -853,6 +887,7 @@ pub fn model(s: &State, llm: Option<&Value>) -> Model {
     Model {
         sessions: s.sessions.as_deref().map(named),
         archived: s.archived.as_deref().filter(|_| s.show_archived).map(named),
+        show_short: s.show_short,
         archived_count: s.archived.as_ref().map_or(0, Vec::len),
         confirm_delete: s.confirm_delete,
         can_send: !s.draft.trim().is_empty() || !s.attachments.is_empty(),
@@ -957,6 +992,8 @@ pub fn frame(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeI
         t("chat.hint.llmWarning"),
         threers::style! { font-size: 12px; color: {color::WARN()}; text-align: center; white-space: normal; padding: 6px 12px; border-radius: 8px; border: 1px 1px 1px 1px; border-color: {[color::WARN()[0], color::WARN()[1], color::WARN()[2], 0.35]}; },
     );
+    // Over the box: suggestions as one types (see `suggestions_el`).
+    ui.add_box(right, threers::style! { display: flex; flex-direction: column; });
     // The composer: the box, kept as the body redraws; Send or Stop in it,
     // drawn with the body. In the field's own colour (the theme's
     // separator), so field and box read as one.
@@ -1020,18 +1057,16 @@ pub fn frame(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeI
     );
     field.update_with(ui, input, shell, vec![composer]);
     ui.add_box(bar, threers::style! { display: flex; flex-direction: row; gap: 8px; });
-    // Under the box: suggestions as one types (see `suggestions_el`).
-    ui.add_box(right, threers::style! { display: flex; flex-direction: column; });
     body
 }
 
-/// The suggestions' slot `frame` put under the composer.
+/// The suggestions' slot `frame` put over the composer.
 fn suggestions_slot(ui: &Ui, body: NodeId) -> Option<NodeId> {
     let right = ui.parent(body)?;
-    ui.children(right).get(3).copied()
+    ui.children(right).get(2).copied()
 }
 
-/// Suggestions under the box, a row each: what is typed, then the rest
+/// Suggestions over the box, a row each: what is typed, then the rest
 /// dimmed; the first takes Tab. Clicked, it goes into the box.
 fn suggestions_el(m: &Model) -> Vec<El> {
     let tab = m.suggest_at.unwrap_or(0);
@@ -1131,7 +1166,7 @@ pub fn composer(ui: &Ui, body: NodeId) -> Option<NodeId> {
         ui.children(n).iter().find_map(|&c| field(ui, c))
     }
     let right = ui.parent(body)?;
-    field(ui, *ui.children(right).get(2)?)
+    field(ui, *ui.children(right).get(3)?)
 }
 
 /// "Delete this conversation?" under it, when asked.
@@ -1149,11 +1184,11 @@ fn delete_confirm(id: i64, m: &Model) -> Option<El> {
 /// The composer's buttons, beside the message box: Stop while an answer is
 /// coming, else Send (greyed out with nothing to send).
 fn send_buttons(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, body: NodeId, m: &Model) {
-    // The slot `frame` put last in the composer (after the body and the
-    // warning).
+    // The slot `frame` put last in the composer (after the body, the
+    // warning and the suggestions).
     let Some(slot) = ui
         .parent(body)
-        .and_then(|right| ui.children(right).get(2).copied())
+        .and_then(|right| ui.children(right).get(3).copied())
         .and_then(|bar| ui.children(bar).last().copied())
     else {
         return;
@@ -1247,19 +1282,65 @@ fn sidebar(m: &Model) -> El {
         .padding_edges(Edge::Bottom, widgets::Space::S)
         .fill_width(),
     ];
-    for (id, name) in m.sessions.iter().flatten() {
-        let on = m.session == Some(*id);
-        let open = msg(Msg::Open(*id));
-        let ask = msg(Msg::AskDelete(*id));
-        let archive = msg(Msg::Archive(*id));
+    // By when they were last used: today, yesterday, this week, before;
+    // small talk folded away (the open one always shown).
+    let now = chrono::Local::now();
+    let today = now.date_naive();
+    let rows: Vec<&ChatRow> = m.sessions.iter().flatten().collect();
+    let short = rows.iter().filter(|r| r.trivial && m.session != Some(r.id)).count();
+    let mut group = None;
+    for r in rows {
+        if r.trivial && m.session != Some(r.id) && !m.show_short {
+            continue;
+        }
+        let day = chrono::DateTime::from_timestamp(r.last_at, 0).map(|d| d.with_timezone(&chrono::Local));
+        let ago = day.map_or(i64::MAX, |d| (today - d.date_naive()).num_days());
+        let g = match ago {
+            0 => "app.chat.group.today",
+            1 => "app.chat.group.yesterday",
+            2..=6 => "app.chat.group.week",
+            _ => "app.chat.group.earlier",
+        };
+        if group != Some(g) {
+            group = Some(g);
+            side.push(
+                text(t(g))
+                    .css("font-size: 11px; font-weight: 600; padding: 8px 8px 2px 8px")
+                    .foreground(Token::SecondaryText),
+            );
+        }
+        // When (the time today and yesterday, else the date), and how long.
+        let when = day.map_or(String::new(), |d| {
+            if ago <= 1 {
+                d.format("%H:%M").to_string()
+            } else {
+                d.format("%b %-d").to_string()
+            }
+        });
+        let detail = format!("{when} · {}", tp("app.chat.messages", r.count.max(0) as u64, &[]));
+        let (id, on) = (r.id, m.session == Some(r.id));
+        let (open, ask, archive) = (msg(Msg::Open(id)), msg(Msg::AskDelete(id)), msg(Msg::Archive(id)));
+        let name = r.name.clone();
         side.push(
             hstack(
                 widgets::Space::XS,
                 [
-                    // One line, cut short: × stays in the column.
-                    text(name.as_str())
-                        .css("font-size: 14px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis")
-                        .fill_width().css("align-self: auto"),
+                    // Its name on one line, cut short (the menu stays in the column);
+                    // when and how long under it.
+                    vstack(
+                        0.0,
+                        [
+                            text(name.as_str())
+                                .css("font-size: 14px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis")
+                                .fill_width()
+                                .when(r.trivial, |e| e.foreground(Token::SecondaryText)),
+                            small_el(detail.clone())
+                                .css("min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis")
+                                .fill_width(),
+                        ],
+                    )
+                    .alignment(HorizontalAlignment::Leading)
+                    .css("min-width: 0; flex: 1"),
                     threers::ui::view::menu(
                         t("app.chat.more"),
                         Some(widgets::MORE_ICON),
@@ -1269,16 +1350,24 @@ fn sidebar(m: &Model) -> El {
                 ],
             )
             .vertical_alignment(VerticalAlignment::Center)
-            .padding_edges(Edge::Vertical, widgets::Space::S)
+            .padding_edges(Edge::Vertical, widgets::Space::XS)
             .padding_edges(Edge::Horizontal, widgets::Space::S)
             .corner_radius(8.0)
             .when(on, |e| e.css(widgets::CHOSEN))
             .css("cursor: pointer; align-self: stretch")
             .when(!on, |e| e.hover("background: var(--hover)"))
-            .semantics(Semantics::new(Role::Button).label(name.as_str()).selected(on))
+            .semantics(Semantics::new(Role::Button).label(format!("{name}, {detail}")).selected(on))
             .on_click(move |s: &mut Shell, _| s.perform(open.clone())),
         );
-        side.extend(delete_confirm(*id, m));
+        side.extend(delete_confirm(id, m));
+    }
+    if short > 0 {
+        let label = if m.show_short {
+            t("app.chat.hideShort")
+        } else {
+            tp("app.chat.shortChats", short as u64, &[])
+        };
+        side.push(button(label, act(msg(Msg::ToggleShort))).button_style(ButtonKind::Plain));
     }
     // The archive: how many, opened on a click, each to restore or delete.
     if m.archived_count > 0 {
@@ -1290,9 +1379,10 @@ fn sidebar(m: &Model) -> El {
             .button_style(ButtonKind::Plain),
         );
     }
-    for (id, name) in m.archived.iter().flatten() {
+    for r in m.archived.iter().flatten() {
+        let id = &r.id;
         let mut item = vec![
-            small_el(name.as_str()),
+            small_el(r.name.as_str()),
             hstack(
                 widgets::Space::XS,
                 [
@@ -1337,7 +1427,12 @@ fn conversation(m: &Model) -> El {
             } else {
                 format!("{model} — {said}")
             };
-            head.push(dot_el(tone));
+            // (a spinner while the model loads, else its dot)
+            head.push(if matches!(status.as_str(), "loading" | "starting") {
+                widgets::spinner_el(said.clone(), 12.0)
+            } else {
+                dot_el(tone)
+            });
             head.push(
                 text(name.as_str())
                     .css(
@@ -1428,7 +1523,10 @@ fn conversation(m: &Model) -> El {
             bubble.push(markdown_el(&message.content));
         }
         if message.pending {
-            bubble.push(small_el(phase_label(message.phase.as_deref().unwrap_or("prefill"))));
+            // (turning while it reads the question, thinks or writes)
+            bubble.push(widgets::busy_el(phase_label(
+                message.phase.as_deref().unwrap_or("prefill"),
+            )));
         }
         // Under the bubble, not in it: readable beside the accent too.
         let quiet = |label: String, m: Msg| button(label, act(msg(m))).button_style(ButtonKind::Plain);
@@ -1700,6 +1798,30 @@ mod suggestion_tests {
 
     /// The dropdown's questions come after the model's ending and the
     /// earlier ones, once each; the arrows pick; a stale event is dropped.
+    /// The engine's list read as rows: its label first, the last use, the
+    /// count; small talk marked (the sidebar folds it away).
+    #[test]
+    fn chats_are_named_by_their_label_and_small_talk_is_marked() {
+        let rows = named(&[
+            json!({ "id": 1, "title": "", "preview": "hey", "label": "How focused am I?", "created_at": 10_000, "last_at": 50_000, "message_count": 4 }),
+            json!({ "id": 2, "title": "", "preview": "hey", "label": "Hey", "trivial": true, "created_at": 20_000, "message_count": 2 }),
+            json!({ "id": 3, "title": "Mine", "preview": "x", "created_at": 30_000 }),
+        ]);
+        assert_eq!(
+            (rows[0].name.as_str(), rows[0].last_at, rows[0].count, rows[0].trivial),
+            ("How focused am I?", 50, 4, false)
+        );
+        assert_eq!(
+            (rows[1].trivial, rows[1].last_at),
+            (true, 20),
+            "no last use: when it was made"
+        );
+        assert_eq!(rows[2].name, "Mine", "an older engine: the title");
+        let mut s = State::default();
+        s.update(Msg::ToggleShort);
+        assert!(s.show_short);
+    }
+
     #[test]
     fn related_questions_join_the_suggestions_and_the_arrows_pick() {
         let mut s = with_history(&["How focused am I?"]);
@@ -1942,7 +2064,11 @@ mod tests {
         assert!(model(&s, None).archived.is_none(), "closed until opened");
         s.update(Msg::ToggleArchived);
         let m = model(&s, None);
-        assert_eq!((m.archived, m.archived_count), (Some(vec![(3, "Old".to_string())]), 1));
+        let names = m
+            .archived
+            .as_ref()
+            .map(|a| a.iter().map(|r| (r.id, r.name.clone())).collect::<Vec<_>>());
+        assert_eq!((names, m.archived_count), (Some(vec![(3, "Old".to_string())]), 1));
     }
 
     #[test]

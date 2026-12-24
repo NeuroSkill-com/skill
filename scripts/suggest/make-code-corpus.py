@@ -12,7 +12,13 @@ the model learns which language it is in.
 
     python3 scripts/suggest/make-code-corpus.py --out code.txt --mb 40 --node-modules extensions/vscode/node_modules
 """
-import argparse, glob, json, os, random, re, sysconfig
+import argparse
+import glob
+import json
+import os
+import random
+import re
+import sysconfig
 
 PERMISSIVE = re.compile(r"\b(MIT|Apache|BSD|ISC|Unlicense|Zlib|0BSD)\b", re.I)
 

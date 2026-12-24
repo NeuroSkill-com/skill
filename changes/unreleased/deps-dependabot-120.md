@@ -1,3 +1,0 @@
-### Dependencies
-
-- **Dependabot #120, applied here**: base32 1.0 (the iroh test and example clients decode TOTP secrets with `RFC4648_NOPAD`, the same uppercase, unpadded alphabet as before), minisign 0.11 (skill-sign still signs with the Ed25519 release key; its test pins Ed25519, as 0.11 defaults to the post-quantum SLH-DSA), structured-zstd 0.5, tokenizers 0.23, jsonschema 0.67, tray-icon 0.26 / global-hotkey 0.11 (no more libxdo on Linux), chrono 0.4.46, libc 0.2.192, notify 9.0.1 and minisign-verify 0.3.2; the device crates (muse-rs, awear, emotibit, idun, WHOOP, Mendi, MW75, Vital) move to their latest `main`. rlx, rlx-models and threers stay where they were.

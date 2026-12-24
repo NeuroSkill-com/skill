@@ -31,13 +31,22 @@ pub fn load(name: &str) -> Option<Place> {
     all().get(name).copied()
 }
 
-/// The window called `name` was last at `place`.
+/// The window called `name` was last at `place`: written on a thread of its
+/// own (never the UI's), one write at a time.
 pub fn save(name: &str, place: Place) {
-    let mut places = all();
-    places.insert(name.to_string(), place);
-    if let (Some(p), Ok(json)) = (path(), serde_json::to_vec_pretty(&places)) {
-        let _ = p.parent().map(std::fs::create_dir_all);
-        let _ = std::fs::write(p, json);
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let name = name.to_string();
+    let write = move || {
+        let _one = WRITING.lock();
+        let mut places = all();
+        places.insert(name, place);
+        if let (Some(p), Ok(json)) = (path(), serde_json::to_vec_pretty(&places)) {
+            let _ = p.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(p, json);
+        }
+    };
+    if std::thread::Builder::new().name("places".into()).spawn(write).is_err() {
+        log::warn!("could not save a window's place");
     }
 }
 

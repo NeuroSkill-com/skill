@@ -156,6 +156,10 @@ pub struct Shell {
     pending: Option<Route>,
     /// The command palette asked for (or away), and its box while it is open.
     palette_asked: bool,
+    /// Stream events taken in since the page was last updated for them.
+    streamed_since: bool,
+    /// The 3D pictures drawn for this window, off its thread (see `paint`).
+    pub paints: crate::paint::Outbox,
     palette: Option<NodeId>,
     /// The views mounted, by the box they are in (see
     /// [`widgets::mount_in`]).
@@ -373,6 +377,8 @@ impl Shell {
             app_info: AppInfo::default(),
             onboarding_needed: false,
             palette_asked: false,
+            streamed_since: false,
+            paints: Default::default(),
             palette: None,
             settings: settings::State::default(),
             bar: [bar_left, bar_center, bar_actions],
@@ -692,9 +698,18 @@ impl Shell {
         }
     }
 
-    /// An event of a stream (a chat reply, an EEG search). Returns whether
-    /// the screen changed.
+    /// An event of a stream (a chat reply, an EEG search), and the page
+    /// redrawn for it (tests: the app takes them in, then updates once).
+    #[cfg(test)]
     pub fn streamed(&mut self, ui: &mut Ui, input: &mut Input<Shell>, s: &crate::daemon::Streamed) -> bool {
+        self.take_streamed(s);
+        self.update(ui, input)
+    }
+
+    /// An event of a stream, taken in, the page not redrawn: a stream may
+    /// send thousands at once, and the window redraws once for all of them
+    /// (see `streamed_since`).
+    pub fn take_streamed(&mut self, s: &crate::daemon::Streamed) {
         for r in self.chat.streamed(s) {
             self.send(r);
         }
@@ -702,7 +717,13 @@ impl Shell {
             self.send(r);
         }
         self.dashboard.streamed(s);
-        self.update(ui, input)
+        self.streamed_since = true;
+    }
+
+    /// Whether stream events came since this was last asked (and so the page
+    /// wants an update).
+    pub fn take_streamed_since(&mut self) -> bool {
+        std::mem::take(&mut self.streamed_since)
     }
 
     pub fn labels_msg(&mut self, msg: labels::Msg) {
@@ -715,6 +736,8 @@ impl Shell {
     /// event (a debounced search).
     pub fn deadline(&self) -> Option<Instant> {
         let labels = (self.route == Route::Labels).then(|| self.labels.deadline()).flatten();
+        // Find's words, a moment after typing pauses.
+        let words = (self.route == Route::Search).then(|| self.search.deadline()).flatten();
         // The focus timer runs whatever screen is open (it speaks, labels).
         let timer = self.focus_timer.deadline(Instant::now());
         // Adding a label shows how long since it began: each second.
@@ -723,13 +746,16 @@ impl Shell {
         let tab = (self.route == Route::Settings)
             .then(|| self.settings.deadline(Instant::now()))
             .flatten();
-        [labels, timer, entry, tab].into_iter().flatten().min()
+        // A 3D picture being drawn off this thread: soon, to put it up.
+        let painting = crate::paint::busy().then(|| Instant::now() + std::time::Duration::from_millis(8));
+        [labels, words, timer, entry, tab, painting].into_iter().flatten().min()
     }
 
     /// Opens a screen asked for, runs what fell due, and redraws the page if
     /// it changed. Returns whether anything did.
     pub fn update(&mut self, ui: &mut Ui, input: &mut Input<Shell>) -> bool {
-        let mut changed = false;
+        // (the 3D pictures drawn since, on their thread)
+        let mut changed = crate::paint::apply(&self.paints, ui);
         if std::mem::take(&mut self.palette_asked) {
             match self.palette.take().filter(|&p| ui.contains(p)) {
                 Some(open) => ui.remove(open),
@@ -746,6 +772,13 @@ impl Shell {
         }
         if self.route == Route::Labels {
             for r in self.labels.tick(Instant::now()) {
+                self.send(r);
+            }
+        }
+        if self.route == Route::Search {
+            let asked = self.search.tick(Instant::now());
+            changed |= !asked.is_empty();
+            for r in asked {
                 self.send(r);
             }
         }
@@ -834,6 +867,10 @@ impl Shell {
         self.onboarding.receive(&snap.fetched);
         self.montage.receive(&snap.fetched);
         self.search.receive(&snap.fetched, snap.action_error.as_deref());
+        // (the last kind answered: the map of them all)
+        for r in self.search.ask_map() {
+            self.send(r);
+        }
         self.calibration_run.receive(&snap.fetched);
         self.virtual_devices.receive(&snap.fetched);
         // (a mark's label saved, from Settings or its own window)
@@ -2598,7 +2635,7 @@ mod tests {
     fn a_text_search_lists_the_labels_found() {
         let mut h = Harness::new(Route::Search);
         h.apply(connected());
-        h.click(h.find(Role::Radio, &t("search.modeText")).id);
+        // (one search for every kind: no tab to choose)
         fn field(ui: &Ui, id: NodeId) -> Option<NodeId> {
             if ui
                 .semantics(id)
@@ -2623,7 +2660,7 @@ mod tests {
         let sent = h.sent();
         let Some(Request::Fetch(Fetch::PostJson { body, .. })) = sent
             .iter()
-            .find(|r| matches!(r, Request::Fetch(Fetch::PostJson { .. })))
+            .find(|r| matches!(r, Request::Fetch(Fetch::PostJson { path, .. }) if path.contains("labels/search")))
         else {
             panic!("{sent:?}")
         };

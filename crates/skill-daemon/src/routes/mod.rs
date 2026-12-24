@@ -33,4 +33,5 @@ pub(crate) mod suggest;
 #[cfg(debug_assertions)]
 pub(crate) mod test_mode;
 pub mod tts_runtime;
+pub(crate) mod umap_all;
 pub mod validation;

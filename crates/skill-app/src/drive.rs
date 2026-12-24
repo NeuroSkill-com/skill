@@ -275,7 +275,10 @@ impl Driver {
         while let Ok(a) = self.arrived.try_recv() {
             match a {
                 Arrived::Polled(s) => self.shell.apply(&mut self.ui, &mut self.input, *s),
-                Arrived::Streamed(s) => self.shell.streamed(&mut self.ui, &mut self.input, &s),
+                Arrived::Streamed(s) => {
+                    self.shell.take_streamed(&s);
+                    false
+                }
                 Arrived::Event(e) => self.shell.event(&mut self.ui, &mut self.input, &e),
             };
         }

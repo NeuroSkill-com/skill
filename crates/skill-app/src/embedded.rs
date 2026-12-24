@@ -24,6 +24,12 @@ pub struct Embedded {
 pub fn start() -> std::io::Result<Embedded> {
     let (tx, rx) = oneshot::channel::<()>();
     let thread = std::thread::Builder::new().name("skill-daemon".into()).spawn(move || {
+        // The daemon used to run as a service of its own; one still
+        // installed would hold the port the one inside the app needs (and
+        // it takes a moment to let go).
+        if skill_daemon::retire_service() {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
         let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
             Ok(rt) => rt,
             Err(e) => return log::error!("daemon runtime: {e}"),

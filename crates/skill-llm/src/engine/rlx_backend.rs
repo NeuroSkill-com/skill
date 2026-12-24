@@ -1178,6 +1178,48 @@ fn is_repetition_loop(s: &str) -> bool {
             return true;
         }
     }
+    is_numbered_loop(s)
+}
+
+/// The same loop with its numbers counting up: a section re-emitted as "7. The
+/// rule …", "8. The rule …" (Qwen3.5 on "how to focus?"). Compared with every
+/// run of digits read as one, over blocks of up to `MOST` bytes; a block must
+/// hold some words, so a counted list of short items ("1. a 2. b") is no loop.
+fn is_numbered_loop(s: &str) -> bool {
+    const MOST: usize = 640;
+    // The last 2 × MOST bytes (from a character's start), digit runs as one '#'.
+    let mut start = s.len().saturating_sub(2 * MOST + 64);
+    while !s.is_char_boundary(start) {
+        start += 1;
+    }
+    let tail = &s[start..];
+    let mut norm: Vec<u8> = Vec::with_capacity(tail.len());
+    for c in tail.bytes() {
+        if c.is_ascii_digit() {
+            if norm.last() != Some(&b'#') {
+                norm.push(b'#');
+            }
+        } else {
+            norm.push(c);
+        }
+    }
+    let n = norm.len();
+    for p in 48..=MOST {
+        if 2 * p > n {
+            break;
+        }
+        let block = &norm[n - p..n];
+        // (the unit itself long: short lines that tile, "Step 1: ok.", are a
+        // list, however many there are)
+        let tiles = |q: usize| block[..p - q] == block[q..];
+        if norm[n - 2 * p..n - p] == *block
+            && block.contains(&b'#')
+            && block.iter().filter(|c| c.is_ascii_alphabetic()).count() >= 24
+            && !(1..48).any(tiles)
+        {
+            return true;
+        }
+    }
     false
 }
 
@@ -1844,6 +1886,34 @@ mod repetition_guard_tests {
     }
 
     /// Blank-line runs carry no alphanumerics and must not count.
+    #[test]
+    /// The loop seen in Ask: a section re-emitted with its number counting up.
+    #[test]
+    fn a_section_repeated_with_its_number_counting_up_is_a_loop() {
+        let section = |n: u32| {
+            format!(
+                "### {n}. The \"5-Minute Rule\" (Alternative)\n- **Goal:** Focus on a task for exactly 5 minutes.\n- **Action:** If you can't focus for 5 minutes, you must leave the task.\n- **Why:** This creates a psychological barrier against distractions and forces you to commit to the task.\n\n"
+            )
+        };
+        let mut s = String::from("Here are some ways to focus:\n\n");
+        s.push_str(&section(5));
+        assert!(!is_repetition_loop(&s), "one section is no loop");
+        s.push_str(&section(6));
+        assert!(is_repetition_loop(&s), "the same section again, numbered on");
+        // Ünïcode before it does not trip the slicing.
+        assert!(is_repetition_loop(&format!("{}{s}", "é".repeat(700))));
+    }
+
+    #[test]
+    fn a_numbered_list_of_different_items_is_not_a_loop() {
+        let s = "1. Turn off notifications so nothing breaks in.\n2. Use a timer for twenty-five minutes of work.\n3. Take a short walk between the blocks of work.\n4. Keep water nearby and drink it often enough.\n5. Write the next task down before you stop.\n";
+        assert!(!is_repetition_loop(s));
+        // Short counted items that look alike are not either.
+        assert!(!is_repetition_loop(
+            &(1..40).map(|i| format!("Step {i}: ok.\n")).collect::<String>()
+        ));
+    }
+
     #[test]
     fn whitespace_runs_are_not_a_loop() {
         assert!(!is_repetition_loop(&" ".repeat(400)));

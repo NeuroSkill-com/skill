@@ -30,6 +30,7 @@ mod i18n;
 mod mac_links;
 mod markdown;
 mod pages;
+mod paint;
 mod palette;
 mod photos;
 mod places;
@@ -343,10 +344,7 @@ fn main() {
         // The daemon used to run as a service of its own; one still
         // installed would hold the port the one inside the app needs.
         startup("single instance");
-        if skill_daemon::retire_service() {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-        }
-        startup("old service retired");
+        // (the old service retired on the engine's own thread, not this one)
         match embedded::start() {
             Ok(d) => {
                 startup("engine started");
@@ -573,8 +571,14 @@ impl App {
                 w.shell.open_link(&url);
                 w.shell.update(&mut w.ui, &mut w.input);
             }
-            Command::Toggle if w.window.is_visible() == Some(true) && w.window.is_minimized() != Some(true) => {
-                w.window.set_visible(false);
+            // The tray's click: a window in front and focused closes, as ⌘W;
+            // one behind others (or hidden) comes forward, below.
+            Command::Toggle
+                if w.window.is_visible() == Some(true)
+                    && w.window.is_minimized() != Some(true)
+                    && w.window.has_focus() =>
+            {
+                self.close_main(target);
                 return;
             }
             Command::Show | Command::Toggle => {}
@@ -1193,12 +1197,28 @@ impl ApplicationHandler<AppEvent> for App {
     /// Quit, from wherever: the daemon in this process shuts down properly
     /// (clients told, LLM stopped, the recording session ended) first.
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        // Gone at once: the wait below is for the engine, not the screen.
+        for w in self
+            .window
+            .iter()
+            .map(|w| &w.window)
+            .chain(self.satellites.iter().map(|w| &w.window))
+        {
+            w.set_visible(false);
+        }
         if let Some(mut d) = self.daemon.take() {
             d.stop(Duration::from_secs(20));
         }
     }
 
     fn about_to_wait(&mut self, target: &ActiveEventLoop) {
+        // The streams' events of this turn, shown at once.
+        if let Some(w) = self.window.as_mut()
+            && w.shell.take_streamed_since()
+            && w.shell.update(&mut w.ui, &mut w.input)
+        {
+            w.window.request_redraw();
+        }
         // What screens asked of the app during these events.
         let asked: Vec<_> = (self.window.iter_mut().chain(&mut self.satellites))
             .flat_map(|w| w.shell.take_app_requests())
@@ -1321,11 +1341,11 @@ impl ApplicationHandler<AppEvent> for App {
                     w.window.request_redraw();
                 }
             }
+            // (taken in only: the page is updated once for all that came,
+            // in about_to_wait, never once per event on the main thread)
             AppEvent::Stream(s) => {
-                if let Some(w) = self.window.as_mut()
-                    && w.shell.streamed(&mut w.ui, &mut w.input, &s)
-                {
-                    w.window.request_redraw();
+                if let Some(w) = self.window.as_mut() {
+                    w.shell.take_streamed(&s);
                 }
             }
             AppEvent::Prefs(p) => self.apply_prefs(p),
@@ -1769,6 +1789,10 @@ impl MainWindow {
             self.retry = Some(Instant::now() + Duration::from_millis(150));
         } else if animating || self.input.needs_frame() {
             self.window.request_redraw();
+        } else if self.ui.needs_frame() {
+            // The tree animating (a spinner turning, a result sliding in):
+            // about 60 frames a second, not a fast display's every one.
+            self.retry = Some(Instant::now() + Duration::from_millis(16));
         }
     }
 }

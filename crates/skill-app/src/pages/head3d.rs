@@ -11,7 +11,6 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use threers::math::Vector3;
-use threers::ui::image::Image;
 use threers::ui::input::{Event, Phase};
 use threers::ui::model3d::{Mesh3, Orbit, corner_normals, render_rows_with};
 use threers::ui::{Rgba, Role, Semantics};
@@ -302,6 +301,22 @@ fn picture(fit: Fit, electrodes: &[(String, Rgba)], angle: (f32, f32), size: u32
     px
 }
 
+/// [`picture`], drawn off the UI's thread onto `node`.
+fn draw(
+    paints: &crate::paint::Outbox,
+    node: threers::ui::NodeId,
+    fit: Fit,
+    electrodes: &[(String, Rgba)],
+    angle: (f32, f32),
+    px: u32,
+    dark: bool,
+) {
+    let electrodes = electrodes.to_vec();
+    crate::paint::request(paints, "head3d", node, px, px, move || {
+        picture(fit, &electrodes, angle, px, dark)
+    });
+}
+
 /// [`picture`] drawn on the CPU, where there is no GPU to draw it.
 fn software(fit: Fit, electrodes: &[(String, Rgba)], angle: (f32, f32), size: u32, dark: bool) -> Option<Vec<u8>> {
     let h = head()?;
@@ -442,17 +457,23 @@ pub fn view(
     let id = format!("head3d:{fit:?}:{electrodes:?}:{px}:{dark}");
     let label = name;
     Some(
-        El::host(id, move |ui, input, _, node| {
+        El::host(id, move |ui, input, shell, node| {
+            let paints = shell.paints.clone();
             ui.set_semantics(node, Semantics::new(Role::Image).label(label.clone()).focusable(true));
-            let Some(first) = picture(fit, &electrodes, angle.get(), px, dark).and_then(|p| Image::new(px, px, p).ok())
-            else {
+            // (drawn on a thread of its own: the GPU's picture is read back,
+            // the CPU's takes tens of ms)
+            let Some((blank, fresh)) = crate::paint::placeholder("head3d", px, px) else {
                 return;
             };
             let shown = ui.add_image(
                 node,
                 threers::style! { width: {size}; height: {size}; object-fit: contain; cursor: grab; },
-                first,
+                blank,
             );
+            if fresh {
+                crate::paint::cover(&paints, ui, node, shown, &label);
+            }
+            draw(&paints, shown, fit, &electrodes, angle.get(), px, dark);
             let (electrodes, angle) = (electrodes.clone(), angle.clone());
             let held: Cell<Option<(f32, f32)>> = Cell::new(None);
             let turn = move |ui: &mut threers::ui::Ui, by: (f32, f32)| {
@@ -462,11 +483,7 @@ pub fn view(
                 }
                 let (yaw, pitch) = angle.get();
                 angle.set((yaw + by.0, (pitch + by.1).clamp(-0.6, 1.3)));
-                if let Some(now) =
-                    picture(fit, &electrodes, angle.get(), px, dark).and_then(|p| Image::new(px, px, p).ok())
-                {
-                    ui.set_image(shown, now);
-                }
+                draw(&paints, shown, fit, &electrodes, angle.get(), px, dark);
             };
             input.on(node, Phase::Bubble, move |_, ui, e, cx| match e {
                 Event::Key { key, .. } => {
@@ -495,7 +512,9 @@ pub fn view(
                 _ => {}
             });
         })
-        .css(&format!("width: {size}px; height: {size}px; flex-shrink: 0")),
+        .css(&format!(
+            "width: {size}px; height: {size}px; flex-shrink: 0; position: relative"
+        )),
     )
 }
 
@@ -722,6 +741,23 @@ mod gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How long one CPU picture of the head takes (timing, by hand).
+    #[test]
+    #[ignore = "timing"]
+    fn time_a_picture() {
+        let e = vec![
+            ("TP9".to_string(), [0.2, 0.8, 0.3, 1.0]),
+            ("AF7".to_string(), [0.9, 0.2, 0.2, 1.0]),
+        ];
+        let fit = fit("muse", &["TP9".into(), "AF7".into(), "AF8".into(), "TP10".into()]);
+        software(fit, &e, FROM, 480, true);
+        let t = std::time::Instant::now();
+        for i in 0..5 {
+            std::hint::black_box(software(fit, &e, (FROM.0 + i as f32 * 0.1, FROM.1), 480, true));
+        }
+        eprintln!("head picture (CPU): {:.1} ms", t.elapsed().as_secs_f64() * 200.0);
+    }
 
     /// The model loads, every 10-20 electrode lands on the scalp, and the
     /// front ones are in front.

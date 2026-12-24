@@ -3,7 +3,9 @@
 //!
 //! A cut runs from main (or a release/* branch, for a hotfix on an older line):
 //! bump (version + changelog + commit "<version>"), push the branch, push the
-//! tag. The tag starts .github/workflows/release.yml, which builds every
+//! tag. Work not yet committed is committed first (after a confirmation), and
+//! a version already bumped in the tree but not committed (bumped by hand, or
+//! with `changes compile`) is released as it is, not bumped again. The tag starts .github/workflows/release.yml, which builds every
 //! platform and publishes the GitHub release only when all of them succeeded.
 //! RC tags publish as pre-releases (the rc update channel); a bare version
 //! publishes as latest. Every version is its own build; nothing is promoted.
@@ -538,11 +540,17 @@ version, compiles changes/unreleased into the changelog, commits "<version>",
 pushes the branch and the tag. CI builds all platforms from the tag and publishes
 the release only once every platform succeeded.
 
+Work not yet committed (untracked files too) is shown and, once you confirm,
+committed first as "Prepare <version>" (or -m). If VERSION in the tree is already
+the next version (bumped but not committed, e.g. by `changes compile`), the cut
+commits everything as "<version>" and pushes and tags it, without bumping again.
+
   --dry-run      Show what would happen; change nothing.
   --check        Run the full check list (scripts/cli.sh test full) before bumping.
   --cross-check  Type-check the Windows build first (scripts/cli.sh check cross).
   --force        Passed to bump: skip its "previous version is tagged" check.
-  --yes, -y      stable: skip the confirmation prompt.
+  --yes, -y      Skip the confirmations (committing work, and stable's version prompt).
+  -m, --message  The commit message for work not yet committed (default "Prepare <version>").
 "#;
 
 fn fail(msg: impl std::fmt::Display) -> anyhow::Error {
@@ -581,6 +589,115 @@ struct CutOpts {
     cross_check: bool,
     force: bool,
     yes: bool,
+    /// The message for committing work not yet committed (`-m`).
+    message: Option<String>,
+}
+
+/// What a cut does, from where the tree stands.
+#[derive(Debug, PartialEq)]
+enum Plan {
+    /// VERSION is already `next` in the tree (not committed, not tagged):
+    /// commit everything as `next`, push, tag. No bump.
+    Prepared { next: String },
+    /// Bump to `next` (commit "<next>"), push, tag; any work not yet
+    /// committed is committed first, on its own.
+    Bump { next: String, commit_pending: bool },
+}
+
+/// The cut's plan: `current` is VERSION in the tree, `committed` VERSION at
+/// HEAD, `tagged` whether v`current` exists, `pending` whether anything is not
+/// committed. A tree whose VERSION moved past HEAD's, untagged, to a version
+/// of the kind cut (an RC for `rc`, a bare version for `stable`) is that
+/// release prepared by hand.
+fn decide(kind: &str, current: &str, committed: &str, tagged: bool, pending: bool) -> Result<Plan> {
+    let prepared = current != committed && !tagged && (kind == "rc") == is_rc(current);
+    if prepared {
+        return Ok(Plan::Prepared {
+            next: current.to_string(),
+        });
+    }
+    // (moved, but to the other kind, or to a version already out: not ours to guess)
+    if current != committed {
+        bail!(
+            "VERSION in the tree is {current} but {committed} at HEAD, and it is not a {kind} \
+             still to release. Restore it (git checkout HEAD -- VERSION) or set it to the {kind} \
+             you mean to cut."
+        );
+    }
+    Ok(Plan::Bump {
+        next: plan(kind, current)?,
+        commit_pending: pending,
+    })
+}
+
+/// What is not committed (untracked files too; a submodule's own unsaved
+/// work is its own business), as `git status --porcelain` lines.
+fn pending_changes() -> Vec<String> {
+    git(&["status", "--porcelain", "--ignore-submodules=dirty"])
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Shows what will be committed and asks to go on (or `--yes`). Without a
+/// terminal to ask on, `--yes` is needed.
+fn confirm_commit(pending: &[String], what: &str, yes: bool) -> Result<()> {
+    println!(
+        "{BOLD}{} file{} not committed:{RESET}",
+        pending.len(),
+        if pending.len() == 1 { "" } else { "s" }
+    );
+    // (each `XY path` as git gives it, left-aligned: the first line's
+    // leading space is lost to the output's trim)
+    for l in pending.iter().take(40) {
+        println!("  {}", l.trim_start());
+    }
+    if pending.len() > 40 {
+        dim(format!("  … and {} more", pending.len() - 40));
+    }
+    if yes {
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err(fail(format!(
+            "Refusing to commit {what} without a terminal to confirm on. Pass --yes."
+        )));
+    }
+    print!("Commit them {what}? [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        return Err(fail("Not confirmed. Nothing changed."));
+    }
+    Ok(())
+}
+
+/// Stages everything and commits it as `message`. The lock is checked as CI
+/// builds it (`--locked`), and a local rlx overlay is switched to the
+/// deployed pins for the commit, as `bump` does.
+fn commit_all(message: &str) -> Result<()> {
+    let was_local = rlx_local_active();
+    if was_local {
+        run(&["bash", "scripts/rlx", "deployed"])?;
+    }
+    let result = (|| -> Result<()> {
+        let status = std::process::Command::new("cargo")
+            .args(["metadata", "--locked", "--offline", "--format-version=1"])
+            .stdout(std::process::Stdio::null())
+            .status()?;
+        if !status.success() {
+            bail!("Cargo.lock does not match Cargo.toml (cargo metadata --locked failed): update it before releasing.");
+        }
+        run(&["git", "add", "-A"])?;
+        run(&["git", "commit", "-m", message])?;
+        Ok(())
+    })();
+    if was_local {
+        run(&["bash", "scripts/rlx", "local"])?;
+    }
+    result
 }
 
 fn cut(kind: &str, o: CutOpts) -> Result<()> {
@@ -590,12 +707,7 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
             "Release from main (or a release/* hotfix branch). You are on '{branch}'."
         )));
     }
-    if !git(&["status", "--porcelain", "--untracked-files=no"]).is_empty() {
-        if !o.dry_run {
-            return Err(fail("Working tree is dirty. Commit or stash first."));
-        }
-        dim("[dry-run] working tree is dirty; a real cut would stop here");
-    }
+    let pending = pending_changes();
 
     // Decide from what is published, not from what this clone last saw.
     log("git fetch --tags origin");
@@ -613,7 +725,18 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
     }
 
     let current = version::read_file()?;
-    let next = plan(kind, &current)?;
+    let committed = git(&["show", "HEAD:VERSION"]).trim().to_string();
+    let decided = decide(
+        kind,
+        &current,
+        &committed,
+        tag_exists(&format!("v{current}")),
+        !pending.is_empty(),
+    )
+    .map_err(fail)?;
+    let next = match &decided {
+        Plan::Prepared { next } | Plan::Bump { next, .. } => next.clone(),
+    };
     let tag = format!("v{next}");
     if tag_exists(&tag) {
         return Err(fail(format!(
@@ -623,7 +746,10 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
 
     // A run that died between its bump commit and its tag left VERSION
     // untagged; bump refuses to go past that, so finish the tag first.
-    if !tag_exists(&format!("v{current}")) && git(&["log", "-1", "--format=%s"]) == current {
+    if matches!(decided, Plan::Bump { .. })
+        && !tag_exists(&format!("v{current}"))
+        && git(&["log", "-1", "--format=%s"]) == current
+    {
         log(format!("v{current} was bumped but never tagged; tagging it first"));
         if !o.dry_run {
             self::tag(vec![])?;
@@ -643,17 +769,45 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
         }
     }
 
-    log(format!("{current} → {next}  (branch {branch}, tag {tag})"));
+    let pending_message = o.message.clone().unwrap_or_else(|| format!("Prepare {next}"));
+    match &decided {
+        Plan::Prepared { .. } => log(format!(
+            "{committed} → {next}, already in the tree: committing it as it is (branch {branch}, tag {tag})"
+        )),
+        Plan::Bump { .. } => log(format!("{current} → {next}  (branch {branch}, tag {tag})")),
+    }
     if o.dry_run {
-        dim(format!(
-            "[dry-run] would {}run bump {next}{}, push {branch}, push {tag}",
-            fragment
-                .as_ref()
-                .map(|(p, _)| format!("write {p} from the RC notes, "))
-                .unwrap_or_default(),
-            if o.check { " --check" } else { "" }
-        ));
+        if !pending.is_empty() {
+            dim(format!("[dry-run] {} file(s) not committed:", pending.len()));
+            for l in pending.iter().take(40) {
+                dim(format!("  {}", l.trim_start()));
+            }
+        }
+        let steps = match &decided {
+            Plan::Prepared { .. } => format!("commit everything as \"{next}\""),
+            Plan::Bump { commit_pending, .. } => format!(
+                "{}{}run bump {next}{}",
+                if *commit_pending {
+                    format!("commit the work as \"{pending_message}\", ")
+                } else {
+                    String::new()
+                },
+                fragment
+                    .as_ref()
+                    .map(|(p, _)| format!("write {p} from the RC notes, "))
+                    .unwrap_or_default(),
+                if o.check { " --check" } else { "" }
+            ),
+        };
+        dim(format!("[dry-run] would {steps}, push {branch}, push {tag}"));
         return Ok(());
+    }
+    if !pending.is_empty() {
+        let what = match &decided {
+            Plan::Prepared { .. } => format!("as the release \"{next}\""),
+            Plan::Bump { .. } => format!("as \"{pending_message}\" before the bump"),
+        };
+        confirm_commit(&pending, &what, o.yes)?;
     }
     if kind == "stable" && !o.yes {
         if !std::io::stdin().is_terminal() {
@@ -673,6 +827,20 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
     if o.cross_check {
         log("scripts/cli.sh check cross (Windows type-check, so a platform-only break fails before tagging)");
         crate::check::cross(vec![])?;
+    }
+    if let Plan::Prepared { .. } = &decided {
+        // Prepared by hand: checked (if asked), committed as the release.
+        if o.check {
+            crate::check::main(vec!["full".into()])?;
+        }
+        log(format!("commit \"{next}\""));
+        commit_all(&next)?;
+        return push_and_tag(kind, &branch, &upstream, &tag, &next);
+    }
+    // Work not committed goes in a commit of its own, before the bump's.
+    if !pending.is_empty() {
+        log(format!("commit \"{pending_message}\""));
+        commit_all(&pending_message)?;
     }
     if let Some((path, text)) = &fragment {
         std::fs::create_dir_all(UNRELEASED_DIR)?;
@@ -699,9 +867,14 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
         return Err(e);
     }
 
+    push_and_tag(kind, &branch, &upstream, &tag, &next)
+}
+
+/// Pushes the branch (setting its upstream the first time) and the tag.
+fn push_and_tag(kind: &str, branch: &str, upstream: &str, tag: &str, next: &str) -> Result<()> {
     if upstream.is_empty() {
         log(format!("git push -u origin {branch}"));
-        run(&["git", "push", "-u", "origin", &branch])?;
+        run(&["git", "push", "-u", "origin", branch])?;
     } else {
         log("git push");
         run(&["git", "push"])?;
@@ -713,7 +886,7 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
     dim("  watch:  scripts/cli.sh release status");
     dim(format!(
         "  {} gets it once all platforms are built and published.",
-        if is_rc(&next) { "RC channel users" } else { "Every user" }
+        if is_rc(next) { "RC channel users" } else { "Every user" }
     ));
     if kind == "stable" && branch != "main" {
         dim(format!(
@@ -784,8 +957,6 @@ fn status() -> Result<()> {
 }
 
 pub fn release(args: Vec<String>) -> Result<()> {
-    let flags: Vec<&str> = args.iter().map(String::as_str).filter(|a| a.starts_with('-')).collect();
-    let command = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
     let known = [
         "--dry-run",
         "--check",
@@ -795,7 +966,26 @@ pub fn release(args: Vec<String>) -> Result<()> {
         "-y",
         "--help",
         "-h",
+        "-m",
+        "--message",
     ];
+    // (-m takes the next word: the message for committing work first)
+    let message = args
+        .iter()
+        .position(|a| a == "-m" || a == "--message")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
+    let args: Vec<String> = match args.iter().position(|a| a == "-m" || a == "--message") {
+        Some(i) => args
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i + 1)
+            .map(|(_, a)| a.clone())
+            .collect(),
+        None => args,
+    };
+    let flags: Vec<&str> = args.iter().map(String::as_str).filter(|a| a.starts_with('-')).collect();
+    let command = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
     if let Some(f) = flags.iter().find(|f| !known.contains(f)) {
         return Err(fail(format!("Unknown flag: {f}\n{RELEASE_HELP}")));
     }
@@ -817,9 +1007,43 @@ pub fn release(args: Vec<String>) -> Result<()> {
                 cross_check: has("--cross-check"),
                 force: has("--force"),
                 yes: has("--yes") || has("-y"),
+                message: message.clone(),
             },
         ),
         Some(other) => Err(fail(format!("Unknown command: {other}\n{RELEASE_HELP}"))),
         None => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A version bumped in the tree, not committed and not tagged, is
+    /// released as it is; a clean tree (or one with only other work) bumps;
+    /// a VERSION moved to the other kind is refused.
+    #[test]
+    fn a_cut_plans_from_where_the_tree_stands() {
+        let prepared = decide("rc", "0.1.5-rc.1", "0.1.4", false, true).unwrap();
+        assert_eq!(
+            prepared,
+            Plan::Prepared {
+                next: "0.1.5-rc.1".into()
+            }
+        );
+        let stable = decide("stable", "0.1.5", "0.1.5-rc.3", false, true).unwrap();
+        assert_eq!(stable, Plan::Prepared { next: "0.1.5".into() });
+        // (same VERSION as HEAD: bump, the work committed first if any)
+        match decide("rc", "0.1.4", "0.1.4", true, true).unwrap() {
+            Plan::Bump { commit_pending, .. } => assert!(commit_pending),
+            other => panic!("{other:?}"),
+        }
+        match decide("rc", "0.1.4", "0.1.4", true, false).unwrap() {
+            Plan::Bump { commit_pending, .. } => assert!(!commit_pending),
+            other => panic!("{other:?}"),
+        }
+        // (moved to a stable while cutting an RC, or to one already tagged)
+        assert!(decide("rc", "0.1.5", "0.1.4", false, true).is_err());
+        assert!(decide("rc", "0.1.5-rc.1", "0.1.4", true, true).is_err());
     }
 }

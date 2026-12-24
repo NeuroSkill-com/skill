@@ -951,7 +951,7 @@ mod tests {
         assert!(usage.is_some_and(|u| u["completion_tokens"].as_u64() > Some(0)));
     }
 
-    /// Find's Text mode against labels in the daemon: the closest by meaning
+    /// Find's labels search against the daemon: the closest by meaning
     /// first (needs labels like "deep focus while coding").
     #[test]
     #[ignore = "needs a daemon with labels"]
@@ -959,13 +959,15 @@ mod tests {
         use crate::pages::search;
         let client = DaemonClient::from_env();
         let mut s = search::State {
-            mode: search::Mode::Text,
             query: "concentrating on programming".into(),
             ..search::State::default()
         };
         let (mut needs, mut fetched) = (Needs::default(), vec![]);
+        // (the labels' part of the one search)
         for r in s.update(search::Msg::Search) {
-            run(&client, r, &mut needs, &mut fetched).expect("search");
+            if format!("{r:?}").contains("labels/search") {
+                run(&client, r, &mut needs, &mut fetched).expect("search");
+            }
         }
         s.receive(&fetched, None);
         let top = &s.text.as_ref().expect("results")[0];

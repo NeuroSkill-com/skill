@@ -61,6 +61,8 @@ pub struct State {
     pub days: Option<Vec<Value>>,
     pub day: Option<String>,
     pub sessions: Option<Vec<Value>>,
+    /// The recordings shorter than [`SHORT`] are shown (else folded away).
+    pub show_short: bool,
     /// The session opened (its file), and what the daemon read of it.
     pub open: Option<String>,
     /// (thousands of rows: shared, so that telling whether it changed and
@@ -120,6 +122,8 @@ pub enum Msg {
     /// Delete these files (the short recordings' every chunk).
     Prune(Vec<String>),
     DismissExport,
+    /// Show or fold away the recordings shorter than [`SHORT`].
+    ToggleShort,
 }
 
 /// This machine's offset from UTC, as the daemon groups days by it.
@@ -155,6 +159,10 @@ impl State {
                 self.sessions = None;
                 self.open = None;
                 vec![Request::Fetch(day_read(&key))]
+            }
+            Msg::ToggleShort => {
+                self.show_short = !self.show_short;
+                vec![]
             }
             Msg::Open(path) => {
                 if self.open.as_deref() == Some(&path) {
@@ -345,6 +353,7 @@ pub struct Model {
     pub days: Option<Vec<Value>>,
     pub day: Option<String>,
     pub sessions: Option<Vec<Value>>,
+    pub show_short: bool,
     pub open: Option<String>,
     pub body: Option<Arc<Value>>,
     pub detail: Option<Arc<Value>>,
@@ -364,6 +373,7 @@ pub fn model(s: &State) -> Model {
         day: s.day.clone(),
         sessions: s.sessions.clone(),
         open: s.open.clone(),
+        show_short: s.show_short,
         body: s.body.clone(),
         detail: s.detail.clone(),
         confirm_delete: s.confirm_delete.clone(),
@@ -698,7 +708,16 @@ pub fn view(m: &Model) -> Vec<El> {
             ));
         }
     }
+    // A few seconds each (a device tried, a stop pressed): folded away, the
+    // one open always shown.
+    let folded = sessions
+        .iter()
+        .filter(|s| is_short(s) && m.open.as_deref() != s["csv_path"].as_str())
+        .count();
     for s in sessions {
+        if !m.show_short && is_short(s) && m.open.as_deref() != s["csv_path"].as_str() {
+            continue;
+        }
         let path = s["csv_path"].as_str().unwrap_or("").to_string();
         let start = s["session_start_utc"].as_i64().unwrap_or(0);
         let end = s["session_end_utc"].as_i64().unwrap_or(start);
@@ -852,6 +871,8 @@ pub fn view(m: &Model) -> Vec<El> {
                     move |s: &mut crate::shell::Shell, _| s.perform(open_it.clone())
                 }),
         ];
+        // How it went, at a glance: its mean scores and its labels.
+        card.extend(glance(s));
         // Its export: under way, or where it went.
         card.extend(export_status(m, &path));
         if m.confirm_delete.as_deref() == Some(&path) {
@@ -868,7 +889,65 @@ pub fn view(m: &Model) -> Vec<El> {
         }
         els.push(inset_group("", card).key(path));
     }
+    if folded > 0 {
+        let label = if m.show_short {
+            t("app.history.hideShort")
+        } else {
+            tp("app.history.shortRecordings", folded as u64, &[])
+        };
+        els.push(
+            threers::ui::view::button(label, move |s: &mut crate::shell::Shell| {
+                s.perform(msg(Msg::ToggleShort));
+            })
+            .button_style(threers::ui::components::ButtonKind::Plain),
+        );
+    }
     els
+}
+
+/// A recording's mean engagement, relaxation and mood (the engine's
+/// `summary`) and its labels, on a line under its time; `None` with neither.
+fn glance(s: &Value) -> Option<El> {
+    let sum = &s["summary"];
+    let mut parts: Vec<El> = [
+        ("engagement", "dashboard.engagement"),
+        ("relaxation", "dashboard.relaxation"),
+        ("mood", "dashboard.mood"),
+    ]
+    .iter()
+    .filter_map(|(k, name)| {
+        let v = sum[*k].as_f64()?;
+        Some(
+            hstack(
+                widgets::Space::XS,
+                [
+                    small_el(t(name)),
+                    text(format!("{v:.0}")).css("font-size: 12px; font-weight: 600"),
+                ],
+            )
+            .css("white-space: nowrap"),
+        )
+    })
+    .collect();
+    let labels: Vec<&str> = s["labels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l["text"].as_str().or(l.as_str()))
+        .take(3)
+        .collect();
+    if !labels.is_empty() {
+        parts.push(
+            small_el(labels.join(" · "))
+                .modify(widgets::accent_text)
+                .css("min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis"),
+        );
+    }
+    (!parts.is_empty()).then(|| {
+        hstack(widgets::Space::M, parts)
+            .css("flex-wrap: wrap; row-gap: 2px; padding-left: 26px")
+            .fill_width()
+    })
 }
 
 /// An export of `what` (a recording's path, or the day): under way, or

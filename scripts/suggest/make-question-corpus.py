@@ -8,7 +8,13 @@ Only lines that look like questions are kept; each once.
 
     python3 scripts/suggest/make-question-corpus.py --port 18444 --out corpus.txt --batches 120
 """
-import argparse, json, os, random, re, sys, urllib.request
+import argparse
+import json
+import os
+import random
+import re
+import sys
+import urllib.request
 
 TOPICS = [
     "focus and concentration", "calm and stress", "fatigue and tiredness", "sleep and rest",

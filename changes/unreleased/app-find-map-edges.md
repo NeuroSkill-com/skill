@@ -1,0 +1,3 @@
+### Features
+
+- **Find's map shows connections**: lines join the same moment across the map's clusters (within 5 s; a label to the moments it covers), from every point the search found and a sample of the rest, so the kinds are seen lined up; and in the EEG cluster each searched moment is joined to the moments it found. The clusters' spaces are their own (different models), so time is what joins them. Lines are faint and dotted under the points, in the two kinds' colours' mean (yellow for searched-to-found), at most 600, worked out once a cluster arrives and drawn off the UI's thread with the points; "Hide connections" in the legend turns them off. Each map point now carries its time (`t0`, `t1`) in `/v1/analysis/umap-all/stream`.

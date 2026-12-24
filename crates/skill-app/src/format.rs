@@ -74,6 +74,13 @@ pub fn when(unix: f64) -> String {
     datetime(unix).unwrap_or_default()
 }
 
+/// [`when`] to the second (`Nov 20, 2026, 21:34:07`): moments a few
+/// seconds apart told apart.
+pub fn when_exact(unix: f64) -> String {
+    let secs = (unix as i64).rem_euclid(60);
+    format!("{}:{secs:02}", when(unix))
+}
+
 /// How long ago a unix time was: `just now`, `3 min ago`, … (translated).
 pub fn ago(ts: f64) -> String {
     use crate::i18n::{t, tf};

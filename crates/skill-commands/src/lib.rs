@@ -183,11 +183,96 @@ pub struct SearchProgress {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
-/// A loaded daily HNSW index with its date and embedding count.
+/// A day's index with its date and folder.
 pub struct DayIndex {
     pub date: String,
     pub dir: PathBuf,
-    pub index: LabeledIndex<Cosine, i64>,
+    pub index: DayAnn,
+}
+
+/// A day's nearest neighbours: its HNSW index (loaded, or built from its
+/// store and kept), or (while that is built, in the background) its
+/// embeddings searched one by one: exact, and no wait for a build.
+#[derive(Clone)]
+pub enum DayAnn {
+    Hnsw(std::sync::Arc<LabeledIndex<Cosine, i64>>),
+    Flat(std::sync::Arc<Flat>),
+}
+
+/// A day's embeddings, unit length, row by row, with their timestamps.
+pub struct Flat {
+    ts: Vec<i64>,
+    vecs: Vec<f32>,
+    dim: usize,
+}
+
+impl Flat {
+    /// Of `vectors` (timestamp, embedding), those of the first one's size,
+    /// made unit length.
+    fn new(vectors: impl IntoIterator<Item = (i64, Vec<f32>)>) -> Flat {
+        let (mut ts, mut vecs, mut dim) = (vec![], vec![], 0);
+        for (t, v) in vectors {
+            if v.is_empty() || (dim != 0 && v.len() != dim) {
+                continue;
+            }
+            dim = v.len();
+            let n = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(f32::MIN_POSITIVE);
+            ts.push(t);
+            vecs.extend(v.iter().map(|x| x / n));
+        }
+        Flat { ts, vecs, dim }
+    }
+
+    fn len(&self) -> usize {
+        self.ts.len()
+    }
+
+    /// The `n` nearest to `q` by cosine distance: (row, timestamp, distance).
+    fn search(&self, q: &[f32], n: usize) -> Vec<(usize, i64, f32)> {
+        if q.len() != self.dim || self.dim == 0 || n == 0 {
+            return vec![];
+        }
+        let qn = q.iter().map(|x| x * x).sum::<f32>().sqrt().max(f32::MIN_POSITIVE);
+        let mut all: Vec<(f32, usize)> = self
+            .vecs
+            .chunks_exact(self.dim)
+            .enumerate()
+            .map(|(i, v)| (1.0 - v.iter().zip(q).map(|(a, b)| a * b).sum::<f32>() / qn, i))
+            .collect();
+        let n = n.min(all.len());
+        if n < all.len() {
+            all.select_nth_unstable_by(n - 1, |a, b| a.0.total_cmp(&b.0));
+            all.truncate(n);
+        }
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        all.into_iter().map(|(d, i)| (i, self.ts[i], d)).collect()
+    }
+}
+
+impl DayAnn {
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            DayAnn::Hnsw(i) => i.len(),
+            DayAnn::Flat(f) => f.len(),
+        }
+    }
+
+    /// The `n` nearest to `q`: (id, timestamp, distance), nearest first;
+    /// `ef` how wide HNSW looks (the flat search looks at every one).
+    pub fn search(&self, q: &[f32], n: usize, ef: usize) -> Vec<(usize, i64, f32)> {
+        match self {
+            DayAnn::Hnsw(i) => i
+                .search(q, n, ef)
+                .into_iter()
+                .map(|h| (h.id, *h.payload, h.distance))
+                .collect(),
+            DayAnn::Flat(f) => f.search(q, n),
+        }
+    }
 }
 
 /// List all valid `YYYYMMDD` sub-directories under `skill_dir`.
@@ -216,7 +301,9 @@ pub fn load_day_index_for(date: String, dir: PathBuf, model_backend: &str) -> Op
         path
     };
     if !path.exists() {
-        return None;
+        // No index written for the day (the engine saves its own as it goes,
+        // and may not have): one from the day's stored embeddings, in memory.
+        return index_from_store(date, dir, &path);
     }
     match LabeledIndex::load_mmap(&path, Cosine) {
         Ok(idx) => {
@@ -226,13 +313,141 @@ pub fn load_day_index_for(date: String, dir: PathBuf, model_backend: &str) -> Op
                 idx.len(),
                 model_backend
             );
-            Some(DayIndex { date, dir, index: idx })
+            Some(DayIndex {
+                date,
+                dir,
+                index: DayAnn::Hnsw(std::sync::Arc::new(idx)),
+            })
         }
         Err(e) => {
             eprintln!("[search] HNSW load {}: {e}", path.display());
             None
         }
     }
+}
+
+/// A day's index from the embeddings its store holds (`None` with none).
+/// Its HNSW index, once built from them, is kept between searches (made
+/// again once the day has more embeddings), and a past day's is saved as its
+/// index file at `path` (today's is the engine's to write, as it records).
+/// Until it is built (seconds: in the background, once), the embeddings are
+/// searched one by one, so results stream at once.
+fn index_from_store(date: String, dir: PathBuf, path: &Path) -> Option<DayIndex> {
+    type Key = (PathBuf, i64, i64);
+    type Built = (i64, i64, std::sync::Arc<LabeledIndex<Cosine, i64>>);
+    static BUILT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Built>>> =
+        std::sync::OnceLock::new();
+    static BUILDING: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Key>>> = std::sync::OnceLock::new();
+    let conn = skill_data::eeg_store::open_existing(&dir)?;
+    // (how many there are and the newest: changed, the kept one is stale)
+    let (count, newest): (i64, i64) = conn
+        .query_row(
+            "SELECT count(*), coalesce(max(timestamp), 0) FROM embeddings \
+             WHERE eeg_embedding IS NOT NULL AND octet_length(eeg_embedding) >= 4",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .ok()?;
+    if count == 0 {
+        return None;
+    }
+    let built = BUILT.get_or_init(Default::default);
+    if let Some((_, _, index)) = built
+        .lock()
+        .ok()
+        .and_then(|b| b.get(&dir).filter(|(c, n, _)| (*c, *n) == (count, newest)).cloned())
+    {
+        return Some(DayIndex {
+            date,
+            dir,
+            index: DayAnn::Hnsw(index),
+        });
+    }
+    let mut stmt = conn
+        .prepare(
+            "SELECT timestamp, eeg_embedding FROM embeddings \
+             WHERE eeg_embedding IS NOT NULL AND octet_length(eeg_embedding) >= 4 \
+             ORDER BY timestamp",
+        )
+        .ok()?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?)))
+        .ok()?;
+    let flat = std::sync::Arc::new(Flat::new(
+        rows.flatten()
+            .filter(|(_, blob)| blob.len() % 4 == 0)
+            .map(|(ts, blob)| (ts, skill_data::util::blob_to_f32(&blob))),
+    ));
+    if flat.len() == 0 {
+        return None;
+    }
+    // Its HNSW index, built once in the background (for the next search).
+    let key = (dir.clone(), count, newest);
+    let first = BUILDING
+        .get_or_init(Default::default)
+        .lock()
+        .is_ok_and(|mut b| b.insert(key.clone()));
+    if first {
+        let (from, date2, path) = (flat.clone(), date.clone(), path.to_path_buf());
+        let spawned = std::thread::Builder::new().name("hnsw-build".into()).spawn(move || {
+            let cfg = fast_hnsw::hnsw::Config {
+                m: skill_constants::HNSW_M,
+                ef_construction: skill_constants::HNSW_EF_CONSTRUCTION,
+                ..Default::default()
+            };
+            let mut index = LabeledIndex::new(cfg, Cosine);
+            for (i, &ts) in from.ts.iter().enumerate() {
+                index.insert(from.vecs[i * from.dim..(i + 1) * from.dim].to_vec(), ts);
+            }
+            eprintln!("[search] built HNSW {date2} from its store ({} vecs)", index.len());
+            if date2 != skill_data::util::yyyymmdd_utc() && !path.exists() {
+                match index.save(&path) {
+                    Ok(()) => eprintln!("[search] saved HNSW {}", path.display()),
+                    Err(e) => eprintln!("[search] saving HNSW {}: {e}", path.display()),
+                }
+            }
+            if let Ok(mut b) = BUILT.get_or_init(Default::default).lock() {
+                b.insert(key.0.clone(), (key.1, key.2, std::sync::Arc::new(index)));
+            }
+            if let Ok(mut b) = BUILDING.get_or_init(Default::default).lock() {
+                b.remove(&key);
+            }
+        });
+        if spawned.is_err() {
+            eprintln!("[search] could not start building HNSW {date}");
+        }
+    }
+    eprintln!(
+        "[search] searching {date} one by one while its HNSW builds ({} vecs)",
+        flat.len()
+    );
+    Some(DayIndex {
+        date,
+        dir,
+        index: DayAnn::Flat(flat),
+    })
+}
+
+/// The most query epochs a search makes (evenly spaced over the stretch): an
+/// epoch is a quarter second, so hours of them would be tens of thousands
+/// of searches, and as many results to show.
+pub const MOST_QUERIES: usize = 600;
+
+/// How many more neighbours than `k` are asked for, to have `k` left once
+/// the ones in the stretch searched are set aside.
+const OVER_ASK: usize = 16;
+
+/// How wide the index search looks (HNSW's `ef`), at the least: wider
+/// finds the true nearest more often, at a little more time a query.
+const MIN_EF: usize = 256;
+
+/// Neighbours closer together than this (ms) are one moment: the closest
+/// kept, so `k` neighbours are `k` moments, not one moment's epochs.
+const SAME_MOMENT_MS: i64 = 2_000;
+
+/// Of `found` (timestamp ms, best first), whether `ts` is another moment.
+fn another_moment(found: &[i64], ts: i64) -> bool {
+    found.iter().all(|t| (t - ts).abs() >= SAME_MOMENT_MS)
 }
 
 #[allow(dead_code)]
@@ -379,7 +594,11 @@ fn get_embedding_by_ts(db_path: &Path, timestamp: i64) -> Option<(i64, Option<St
     let Some(conn) = open_day(db_path) else {
         return Some((0, None, None));
     };
+    embedding_by_ts(&conn, timestamp)
+}
 
+/// [`get_embedding_by_ts`] on a day store already open.
+fn embedding_by_ts(conn: &skill_data::duck::Conn, timestamp: i64) -> Option<(i64, Option<String>, Option<String>)> {
     conn.query_row(
         "SELECT hnsw_id, device_id, device_name \
          FROM embeddings WHERE timestamp = ?1 LIMIT 1",
@@ -398,7 +617,62 @@ fn get_embedding_by_ts(db_path: &Path, timestamp: i64) -> Option<(i64, Option<St
 /// Fetch key EEG metrics for a row identified by its `YYYYMMDDHHmmss` timestamp.
 fn get_embedding_metrics_by_ts(db_path: &Path, timestamp: i64) -> Option<NeighborMetrics> {
     let conn = open_day(db_path)?;
+    embedding_metrics_by_ts(&conn, timestamp)
+}
 
+/// A neighbour's HNSW id, device id and name, and metrics.
+type NeighborRow = (i64, Option<String>, Option<String>, Option<NeighborMetrics>);
+
+/// A neighbour's row on a day store already open, in one query: its HNSW id,
+/// device, and metrics (the metrics' JSON read raw and parsed once here:
+/// `json_extract` in SQL parsed it again for each of 17 fields, most of a
+/// search's time). `None`: no such row (its recording deleted).
+fn neighbor_row(conn: &skill_data::duck::Conn, timestamp: i64) -> Option<NeighborRow> {
+    let (hid, did, dn, json): (i64, Option<String>, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT hnsw_id, device_id, device_name, metrics_json \
+             FROM embeddings WHERE timestamp = ?1 LIMIT 1",
+            params![timestamp],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .ok()?;
+    let metrics = json.as_deref().and_then(metrics_of_json);
+    Some((hid, did, dn, metrics))
+}
+
+/// The neighbour metrics in a row's `metrics_json` (as
+/// [`get_embedding_metrics_by_ts`] reads them: numbers, or numbers as text;
+/// `relaxation`/`engagement` also under their `_score` names).
+fn metrics_of_json(json: &str) -> Option<NeighborMetrics> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let num = |k: &str| match &v[k] {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    };
+    Some(NeighborMetrics {
+        relaxation: num("relaxation").or_else(|| num("relaxation_score")),
+        engagement: num("engagement").or_else(|| num("engagement_score")),
+        faa: num("faa"),
+        tar: num("tar"),
+        mood: num("mood"),
+        meditation: num("meditation"),
+        cognitive_load: num("cognitive_load"),
+        drowsiness: num("drowsiness"),
+        hr: num("hr"),
+        snr: num("snr"),
+        rel_alpha: num("rel_alpha"),
+        rel_beta: num("rel_beta"),
+        rel_theta: num("rel_theta"),
+        migraine_index: num("migraine_index"),
+        consciousness_lzc: num("consciousness_lzc"),
+        consciousness_wakefulness: num("consciousness_wakefulness"),
+        consciousness_integration: num("consciousness_integration"),
+    })
+}
+
+/// [`get_embedding_metrics_by_ts`] on a day store already open.
+fn embedding_metrics_by_ts(conn: &skill_data::duck::Conn, timestamp: i64) -> Option<NeighborMetrics> {
     conn.query_row(
         "SELECT TRY_CAST(COALESCE(json_extract_string(metrics_json, '$.relaxation'), json_extract_string(metrics_json, '$.relaxation_score')) AS DOUBLE),
                 TRY_CAST(COALESCE(json_extract_string(metrics_json, '$.engagement'), json_extract_string(metrics_json, '$.engagement_score')) AS DOUBLE),
@@ -450,7 +724,11 @@ pub fn get_labels_for(labels_db: &Path, ts_unix: u64) -> Vec<LabelEntry> {
     let Some(conn) = open_labels(labels_db) else {
         return vec![];
     };
+    labels_for(&conn, ts_unix)
+}
 
+/// [`get_labels_for`] on the label store already open.
+fn labels_for(conn: &skill_data::duck::Conn, ts_unix: u64) -> Vec<LabelEntry> {
     let Ok(mut stmt) = conn.prepare(
         "SELECT id, eeg_start, eeg_end, label_start, label_end, text
          FROM labels
@@ -580,9 +858,8 @@ pub fn search_embeddings_in_range_for(
                 if day.index.is_empty() {
                     continue;
                 }
-                let hits = day.index.search(&qemb.embedding, k, ef.max(k));
-                for hit in hits {
-                    raw_candidates.push((di, hit.id, *hit.payload, hit.distance));
+                for (id, ts, distance) in day.index.search(&qemb.embedding, k, ef.max(k)) {
+                    raw_candidates.push((di, id, ts, distance));
                 }
             }
             raw_candidates.sort_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
@@ -695,26 +972,6 @@ pub fn stream_search_inner_for(
     let labels_db = skill_dir.join(LABELS_FILE);
     let date_dirs = list_date_dirs(skill_dir);
 
-    // ── Decide backend ───────────────────────────────────────────────────
-    let global_guard = global_index.as_ref().map(|arc| arc.lock_or_recover());
-    let global_idx: Option<&LabeledIndex<Cosine, i64>> = global_guard.as_deref().and_then(|opt| opt.as_ref());
-    let global_ready = global_idx.map(|i| !i.is_empty()).unwrap_or(false);
-
-    let day_indices: Vec<DayIndex> = if global_ready {
-        Vec::new()
-    } else {
-        date_dirs
-            .iter()
-            .filter_map(|(date, dir)| load_day_index_for(date.clone(), dir.clone(), model_backend))
-            .collect()
-    };
-
-    let searched_days: Vec<String> = if global_ready {
-        date_dirs.iter().map(|(d, _)| d.clone()).collect()
-    } else {
-        day_indices.iter().map(|d| d.date.clone()).collect()
-    };
-
     // ── Collect query embeddings ─────────────────────────────────────────
     // Store index into `date_dirs` to avoid cloning String/PathBuf per embedding.
     let mut query_embs: Vec<(usize, RawEmb)> = Vec::new();
@@ -729,7 +986,39 @@ pub fn stream_search_inner_for(
             query_embs.push((dd_idx, emb));
         }
     }
+    // (evenly spaced, at most MOST_QUERIES)
+    let stride = query_embs.len().div_ceil(MOST_QUERIES).max(1);
+    if stride > 1 {
+        query_embs = query_embs.into_iter().step_by(stride).collect();
+    }
+    // ── Decide backend ───────────────────────────────────────────────────
+    let global_guard = global_index.as_ref().map(|arc| arc.lock_or_recover());
+    let global_idx: Option<&LabeledIndex<Cosine, i64>> = global_guard.as_deref().and_then(|opt| opt.as_ref());
+    let global_ready = global_idx.map(|i| !i.is_empty()).unwrap_or(false);
+
+    // (no moments to search, no indexes to make: they take seconds)
+    let day_indices: Vec<DayIndex> = if global_ready || query_embs.is_empty() {
+        Vec::new()
+    } else {
+        date_dirs
+            .iter()
+            .filter_map(|(date, dir)| load_day_index_for(date.clone(), dir.clone(), model_backend))
+            .collect()
+    };
+
+    let searched_days: Vec<String> = if global_ready {
+        date_dirs.iter().map(|(d, _)| d.clone()).collect()
+    } else {
+        day_indices.iter().map(|d| d.date.clone()).collect()
+    };
+
     let query_count = query_embs.len();
+    // A moment is like others elsewhere, not like itself and its neighbours
+    // in the stretch searched.
+    let outside = |ts: i64| {
+        let u = ts_ms_to_unix(ts);
+        u < start_utc || u > end_utc
+    };
 
     emit(SearchProgress {
         kind: "started".into(),
@@ -741,63 +1030,98 @@ pub fn stream_search_inner_for(
         done_count: None,
     });
 
+    // Opened once for the search (not for each neighbour: an open is costly),
+    // and each neighbour read once (near moments find the same ones).
+    type Hydrated = (
+        usize,
+        Option<String>,
+        Option<String>,
+        Option<NeighborMetrics>,
+        Vec<LabelEntry>,
+    );
+    let mut stores: std::collections::HashMap<PathBuf, Option<skill_data::duck::Conn>> = Default::default();
+    let labels_conn = if skill_data::label_store::LabelStore::exists(skill_dir) {
+        open_labels(&labels_db)
+    } else {
+        None
+    };
+    let mut hydrated: std::collections::HashMap<i64, Option<Hydrated>> = Default::default();
+    let ef = ef.max(MIN_EF).max(k * OVER_ASK);
+
     for (idx, (_dd_idx, qemb)) in query_embs.iter().enumerate() {
         let ts_unix = skill_data::util::epoch_ts_to_unix(qemb.timestamp);
 
         let mut candidates: Vec<(String, PathBuf, usize, i64, f32)> = Vec::new();
 
         if let Some(gidx) = global_idx {
-            let hits = gidx.search(&qemb.embedding, k, ef.max(k));
+            let hits = gidx.search(&qemb.embedding, k * OVER_ASK, ef);
+            let mut kept: Vec<i64> = Vec::with_capacity(k);
             for hit in hits {
                 let neighbor_ts = *hit.payload;
+                if kept.len() >= k || !outside(neighbor_ts) || !another_moment(&kept, neighbor_ts) {
+                    continue;
+                }
+                kept.push(neighbor_ts);
                 let date = date_from_ts(neighbor_ts);
                 let dir = skill_dir.join(&date);
                 candidates.push((date, dir, hit.id, neighbor_ts, hit.distance));
             }
         } else {
             // Collect with day-index reference; only materialize owned
-            // Strings for the top-k candidates that survive truncation.
+            // Strings for the top-k candidates that survive.
             let mut raw_candidates: Vec<(usize, usize, i64, f32)> = Vec::new();
             for (di, day) in day_indices.iter().enumerate() {
                 if day.index.is_empty() {
                     continue;
                 }
-                let hits = day.index.search(&qemb.embedding, k, ef.max(k));
-                for hit in hits {
-                    raw_candidates.push((di, hit.id, *hit.payload, hit.distance));
+                let hits = day.index.search(&qemb.embedding, k * OVER_ASK, ef);
+                for (id, ts, distance) in hits.into_iter().filter(|h| outside(h.1)) {
+                    raw_candidates.push((di, id, ts, distance));
                 }
             }
             raw_candidates.sort_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
-            raw_candidates.truncate(k);
-            candidates.reserve(raw_candidates.len());
+            // (one moment, one neighbour: the closest of its epochs)
+            let mut kept: Vec<i64> = Vec::with_capacity(k);
             for (di, hid, ts, dist) in raw_candidates {
-                candidates.push((day_indices[di].date.clone(), day_indices[di].dir.clone(), hid, ts, dist));
+                if kept.len() >= k {
+                    break;
+                }
+                if another_moment(&kept, ts) {
+                    kept.push(ts);
+                    candidates.push((day_indices[di].date.clone(), day_indices[di].dir.clone(), hid, ts, dist));
+                }
             }
         }
 
         let mut neighbors: Vec<NeighborEntry> = Vec::with_capacity(candidates.len());
         for (date, dir, candidate_hnsw_id, neighbor_ts, distance) in candidates {
             let neighbor_unix = ts_ms_to_unix(neighbor_ts);
-            let db_path = skill_data::eeg_store::db_path(&dir);
-
-            let (hnsw_id, device_id, device_name, metrics) = if skill_data::eeg_store::exists(&dir) {
-                // Always hydrate by timestamp to stay robust when a day index was
-                // rebuilt (internal HNSW ids can diverge from day-store ids).
-                // (gone from the store: its recording was deleted)
-                let Some((hid, did, dn)) = get_embedding_by_ts(&db_path, neighbor_ts) else {
-                    continue;
-                };
-                let m = get_embedding_metrics_by_ts(&db_path, neighbor_ts);
-                let resolved_hid = if hid > 0 { hid as usize } else { candidate_hnsw_id };
-                (resolved_hid, did, dn, m)
-            } else {
-                (candidate_hnsw_id, None, None, None)
-            };
-
-            let labels = if skill_data::label_store::LabelStore::exists(skill_dir) {
-                get_labels_for(&labels_db, neighbor_unix)
-            } else {
-                vec![]
+            let found = hydrated
+                .entry(neighbor_ts)
+                .or_insert_with(|| {
+                    let store = stores
+                        .entry(dir.clone())
+                        .or_insert_with(|| skill_data::eeg_store::open_existing(&dir));
+                    let (hnsw_id, device_id, device_name, metrics) = match store.as_ref() {
+                        // Always hydrate by timestamp to stay robust when a day
+                        // index was rebuilt (internal HNSW ids can diverge from
+                        // day-store ids). (gone from the store: its recording
+                        // was deleted)
+                        Some(conn) => {
+                            let (hid, did, dn, m) = neighbor_row(conn, neighbor_ts)?;
+                            (if hid > 0 { hid as usize } else { candidate_hnsw_id }, did, dn, m)
+                        }
+                        None => (candidate_hnsw_id, None, None, None),
+                    };
+                    let labels = labels_conn
+                        .as_ref()
+                        .map(|c| labels_for(c, neighbor_unix))
+                        .unwrap_or_default();
+                    Some((hnsw_id, device_id, device_name, metrics, labels))
+                })
+                .clone();
+            let Some((hnsw_id, device_id, device_name, metrics, labels)) = found else {
+                continue;
             };
             neighbors.push(NeighborEntry {
                 hnsw_id,
@@ -1530,6 +1854,45 @@ mod tests {
     }
 
     // ── ts_ms_to_unix ────────────────────────────────────────────────────
+
+    /// The metrics read in Rust are those SQL read: numbers or numbers as
+    /// text, the `_score` names as a fallback, nothing for the rest.
+    #[test]
+    fn neighbour_metrics_parse_as_sql_read_them() {
+        let m =
+            metrics_of_json(r#"{"relaxation_score": 61.5, "engagement": "40", "faa": 0.1, "hr": null, "snr": "x"}"#)
+                .unwrap();
+        assert_eq!((m.relaxation, m.engagement, m.faa), (Some(61.5), Some(40.0), Some(0.1)));
+        assert_eq!((m.hr, m.snr, m.mood), (None, None, None));
+        assert!(metrics_of_json("not json").is_none());
+    }
+
+    #[test]
+    fn the_flat_search_finds_the_nearest_exactly() {
+        let flat = Flat::new([
+            (1, vec![1.0, 0.0]),
+            (2, vec![0.0, 1.0]),
+            (3, vec![1.0, 1.0]),
+            (4, vec![1.0, 0.0, 0.0]), // another size: left out
+            (5, vec![-1.0, 0.1]),
+        ]);
+        assert_eq!(flat.len(), 4);
+        let got = flat.search(&[2.0, 0.1], 2);
+        assert_eq!(got.iter().map(|h| h.1).collect::<Vec<_>>(), vec![1, 3]);
+        assert!(got[0].2 < got[1].2 && got[0].2 >= 0.0);
+        assert!(flat.search(&[1.0, 0.0, 0.0], 2).is_empty(), "another size");
+        assert_eq!(flat.search(&[1.0, 0.0], 10).len(), 4);
+    }
+
+    #[test]
+    fn neighbours_within_two_seconds_are_one_moment() {
+        let kept = [10_000, 20_000];
+        assert!(!another_moment(&kept, 10_000), "the same epoch");
+        assert!(!another_moment(&kept, 11_999), "a second later");
+        assert!(another_moment(&kept, 12_000));
+        assert!(another_moment(&kept, 15_000));
+        assert!(another_moment(&[], 1));
+    }
 
     #[test]
     fn ts_ms_to_unix_unix_milliseconds() {

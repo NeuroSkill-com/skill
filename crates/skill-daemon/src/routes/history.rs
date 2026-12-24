@@ -22,6 +22,30 @@ pub struct SessionSummary {
     pub end_utc: Option<u64>,
     pub n_epochs: Option<u64>,
     pub day: Option<String>,
+    /// Its epochs with an EEG embedding (searchable; none when the EEG model
+    /// was not running as it recorded).
+    #[serde(default)]
+    pub embedded: u64,
+}
+
+/// How many epochs with an embedding each recording (start, end, unix
+/// seconds) of a day's folder has: the day's store opened once.
+fn embedded_counts(dir: &std::path::Path, ranges: &[(u64, u64)]) -> Vec<u64> {
+    let Some(conn) = skill_data::eeg_store::open_existing(dir) else {
+        return vec![0; ranges.len()];
+    };
+    ranges
+        .iter()
+        .map(|&(start, end)| {
+            conn.query_row(
+                "SELECT count(*) FROM embeddings \
+                 WHERE unix_ms BETWEEN ?1 AND ?2 AND octet_length(eeg_embedding) >= 4",
+                skill_data::duck::params![start as i64 * 1000, end as i64 * 1000 + 999],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_or(0, |n| n.max(0) as u64)
+        })
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -293,11 +317,19 @@ async fn sessions_post(State(state): State<AppState>, Json(req): Json<SessionsPo
         let sessions = tokio::task::spawn_blocking(move || {
             // (with each recording's labels: History shows them in its day)
             let labels = skill_data::label_store::LabelStore::open(&skill_dir);
-            skill_history::list_sessions_for_local_day(&local_key, tz, &skill_dir, labels.as_ref())
+            let list = skill_history::list_sessions_for_local_day(&local_key, tz, &skill_dir, labels.as_ref());
+            let mut v = serde_json::to_value(list).unwrap_or_default();
+            // …and how each went, at a glance (what tells a day's recordings apart).
+            for s in v.as_array_mut().into_iter().flatten() {
+                if let Some(summary) = recording_summary(&skill_dir, s) {
+                    s["summary"] = summary;
+                }
+            }
+            v
         })
         .await
         .unwrap_or_default();
-        Json(serde_json::to_value(sessions).unwrap_or_default())
+        Json(sessions)
     } else {
         // list_local_session_days
         let days = tokio::task::spawn_blocking(move || skill_history::list_local_session_days(&skill_dir, tz))
@@ -307,11 +339,77 @@ async fn sessions_post(State(state): State<AppState>, Json(req): Json<SessionsPo
     }
 }
 
+/// A finished recording's mean scores (engagement, relaxation, mood) and how
+/// many epochs they come from; kept per file (its path, end and size), so a
+/// day is read once. `None` while it records, or without EEG.
+fn recording_summary(skill_dir: &std::path::Path, s: &serde_json::Value) -> Option<serde_json::Value> {
+    type Key = (String, u64, u64);
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Key, serde_json::Value>>> =
+        std::sync::OnceLock::new();
+    if s["in_progress"].as_bool() == Some(true) {
+        return None;
+    }
+    let (start, end) = (s["session_start_utc"].as_u64()?, s["session_end_utc"].as_u64()?);
+    let key = (
+        s["csv_path"].as_str().unwrap_or("").to_string(),
+        end,
+        s["file_size_bytes"].as_u64().unwrap_or(0),
+    );
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(hit) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return (!hit.is_null()).then_some(hit);
+    }
+    let m = skill_history::get_session_metrics(skill_dir, start, end);
+    let summary = if m.n_epochs == 0 {
+        serde_json::Value::Null
+    } else {
+        serde_json::json!({
+            "n_epochs": m.n_epochs,
+            "engagement": m.engagement,
+            "relaxation": m.relaxation,
+            "mood": m.mood,
+        })
+    };
+    if let Ok(mut c) = cache.lock() {
+        if c.len() > 5000 {
+            c.clear();
+        }
+        c.insert(key, summary.clone());
+    }
+    (!summary.is_null()).then_some(summary)
+}
+
 async fn list_sessions(State(state): State<AppState>) -> Json<Vec<SessionSummary>> {
     let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
-    let sessions = tokio::task::spawn_blocking(move || skill_history::list_all_sessions(&skill_dir, None))
-        .await
-        .unwrap_or_default();
+    let sessions = tokio::task::spawn_blocking(move || {
+        let list = skill_history::list_all_sessions(&skill_dir, None);
+        // Each day's recordings' embedded epochs, a store opened per day.
+        let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<usize>> = Default::default();
+        for (i, s) in list.iter().enumerate() {
+            if let Some(dir) = std::path::Path::new(&s.csv_path).parent() {
+                by_dir.entry(dir.to_path_buf()).or_default().push(i);
+            }
+        }
+        let mut embedded = vec![0u64; list.len()];
+        for (dir, at) in by_dir {
+            let ranges: Vec<(u64, u64)> = at
+                .iter()
+                .map(|&i| {
+                    (
+                        list[i].session_start_utc.unwrap_or(0),
+                        list[i].session_end_utc.unwrap_or(0),
+                    )
+                })
+                .collect();
+            for (&i, n) in at.iter().zip(embedded_counts(&dir, &ranges)) {
+                embedded[i] = n;
+            }
+        }
+        (list, embedded)
+    })
+    .await
+    .unwrap_or_default();
+    let (sessions, embedded) = sessions;
 
     // Also load embedding sessions for compare page compatibility
     let skill_dir2 = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
@@ -325,7 +423,8 @@ async fn list_sessions(State(state): State<AppState>) -> Json<Vec<SessionSummary
     Json(
         sessions
             .into_iter()
-            .map(|s| {
+            .zip(embedded)
+            .map(|(s, embedded)| {
                 let emb = s.session_start_utc.and_then(|st| emb_map.get(&st));
                 SessionSummary {
                     start_utc: s.session_start_utc,
@@ -337,6 +436,7 @@ async fn list_sessions(State(state): State<AppState>) -> Json<Vec<SessionSummary
                     session_end_utc: s.session_end_utc,
                     device_name: s.device_name,
                     total_samples: s.total_samples,
+                    embedded,
                 }
             })
             .collect(),

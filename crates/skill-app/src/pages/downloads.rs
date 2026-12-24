@@ -75,12 +75,11 @@ pub fn view(m: &Model) -> Vec<El> {
                 [
                     text(tp("app.downloads.total", n as u64, &[])).bold(),
                     spacer(),
-                    text(if m.items.is_none() {
-                        t("downloads.loading")
+                    if m.items.is_none() {
+                        widgets::busy_el(t("downloads.loading"))
                     } else {
-                        crate::format::gb(total)
-                    })
-                    .bold(),
+                        text(crate::format::gb(total)).bold()
+                    },
                 ],
             )
             .fill_width()],

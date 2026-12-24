@@ -172,6 +172,13 @@ const BANDS: [(&str, &str); 5] = [
 /// The scores drawn as trends.
 const TRENDS: [&str; 2] = ["focus", "relaxation"];
 
+/// The scores averaged over the recording so far, on the Now card.
+const SO_FAR: [(&str, &str); 3] = [
+    ("focus", "app.dash.focus"),
+    ("relaxation", "dashboard.relaxation"),
+    ("mood", "dashboard.mood"),
+];
+
 /// How many readings a trend keeps (a poll each ~1.5 s: a few minutes).
 const TREND_LEN: usize = 160;
 
@@ -179,6 +186,8 @@ const TREND_LEN: usize = 160;
 #[derive(Debug, Default)]
 pub struct State {
     trends: [VecDeque<f32>; 2],
+    /// This recording's readings so far, summed, and how many: per [`SO_FAR`].
+    so_far: [(f64, u32); 3],
     last: Option<f64>,
     /// The device connected, and since when.
     since: Option<(String, std::time::Instant)>,
@@ -278,7 +287,10 @@ impl State {
         let name = on.map(|s| s.device_name.clone().unwrap_or_default());
         match (name, &self.since) {
             (Some(n), Some((was, _))) if *was == n => {}
-            (Some(n), _) => self.since = Some((n, std::time::Instant::now())),
+            (Some(n), _) => {
+                self.since = Some((n, std::time::Instant::now()));
+                self.so_far = Default::default();
+            }
             (None, _) => self.since = None,
         }
     }
@@ -297,6 +309,7 @@ impl State {
         const GAP: f64 = 15.0;
         if at.zip(self.last).is_some_and(|(a, b)| (a - b).abs() > GAP) {
             self.trends.iter_mut().for_each(|t| t.clear());
+            self.so_far = Default::default();
         }
         self.last = at;
         for (trend, key) in self.trends.iter_mut().zip(TRENDS) {
@@ -305,6 +318,12 @@ impl State {
                 if trend.len() > TREND_LEN {
                     trend.pop_front();
                 }
+            }
+        }
+        for ((sum, n), (key, _)) in self.so_far.iter_mut().zip(SO_FAR) {
+            if let Some(v) = b[key].as_f64().filter(|v| v.is_finite()) {
+                *sum += v;
+                *n += 1;
             }
         }
     }
@@ -393,6 +412,11 @@ pub fn model(s: &State, snap: &Snapshot, auto_off: &[String]) -> Model {
             if let Some(l) = &live {
                 now.mind = l.summary.clone();
                 now.focus = s.trends[0].iter().copied().collect();
+                // (a few readings in: an average of one is the reading)
+                now.so_far = (s.so_far.iter().zip(SO_FAR))
+                    .filter(|((_, n), _)| *n >= 5)
+                    .map(|((sum, n), (key, name))| (key, t(name), sum / f64::from(*n)))
+                    .collect();
             }
             now
         },
@@ -551,11 +575,13 @@ pub fn view(m: &Model) -> Vec<El> {
     let streaming = !live.is_empty();
     let mut cards = live;
     // The engine says it is fine in the title bar: its card is for when it is not.
-    for c in m
+    let shown: Vec<&Card> = m
         .cards
         .iter()
         .filter(|c| !(c.title == t("daemon.connection") && c.tone == Tone::Good))
-    {
+        .collect();
+    let others = shown.len();
+    for c in shown {
         let mut b = vec![hstack(
             widgets::Space::S,
             [dot_el(c.tone), text(c.headline.as_str()).css("font-size: 16px").bold()],
@@ -580,12 +606,13 @@ pub fn view(m: &Model) -> Vec<El> {
     let cards = match cards.len() {
         1 => cards.remove(0).fill_width(),
         // In two columns, each as long as it is: the scores beside all the
-        // rest, the engine's own last of the first.
+        // rest, the engine's own (when shown) last of the first.
         _ if streaming => {
-            let engine = cards.len() - m.cards.len();
-            let engine = cards.remove(engine);
             let mut rest = cards.split_off(1);
-            cards.push(engine);
+            if others > 0 {
+                let engine = rest.len() - others;
+                cards.push(rest.remove(engine));
+            }
             let column = |c: Vec<El>| {
                 vstack(widgets::Space::L, c)
                     .alignment(threers::ui::view::HorizontalAlignment::Leading)
@@ -618,7 +645,7 @@ pub fn view(m: &Model) -> Vec<El> {
                 .chain(
                     m.device
                         .as_ref()
-                        .map(|_| super::live_devices::new(&m.list, !m.now.first_run)),
+                        .map(|_| super::live_devices::new(&m.list, !m.now.first_run, streaming)),
                 ),
         )
         .alignment(threers::ui::view::HorizontalAlignment::Leading)
@@ -863,6 +890,23 @@ mod tests {
                     .collect::<Vec<_>>(),
             })),
         }
+    }
+
+    /// The recording's averages: from its fifth reading, each reading once,
+    /// and begun again for another recording.
+    #[test]
+    fn the_recording_is_averaged_so_far() {
+        let mut s = State::default();
+        for (i, f) in [10.0, 20.0, 30.0, 40.0, 50.0, 50.0].iter().enumerate() {
+            s.observe(Some(
+                &serde_json::json!({ "timestamp": i as f64, "focus": f, "mood": 60.0 }),
+            ));
+        }
+        s.observe(Some(&serde_json::json!({ "timestamp": 5.0, "focus": 99.0 })));
+        assert_eq!(s.so_far[0], (200.0, 6), "the same reading once");
+        assert_eq!(s.so_far[1].1, 0, "no relaxation read");
+        s.observe(Some(&serde_json::json!({ "timestamp": 500.0, "focus": 70.0 })));
+        assert_eq!(s.so_far[0], (70.0, 1), "another recording begins again");
     }
 
     /// The dropdown streams: the words' matches, then by meaning (which

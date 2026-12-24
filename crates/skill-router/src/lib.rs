@@ -454,8 +454,6 @@ pub fn umap_compute_inner(
         }));
     }
 
-    let ucfg = skill_settings::load_umap_config(skill_dir);
-
     let n_use = n;
 
     let mut data: Vec<Vec<f64>> = Vec::with_capacity(n_use);
@@ -465,6 +463,61 @@ pub fn umap_compute_inner(
         data.push(emb.iter().map(|&v| v as f64).collect());
         timestamps.push(*ts);
         labels.push(if timestamps.len() <= n_a { 0 } else { 1 });
+    }
+
+    let (embedding, backend) = umap_fit(skill_dir, data, on_progress)?;
+
+    let points: Vec<serde_json::Value> = (0..n_use)
+        .map(|i| {
+            let mut pt = serde_json::json!({
+                "x": embedding[i][0],
+                "y": embedding[i][1],
+                "z": embedding[i][2],
+                "session": labels[i],
+                "utc": timestamps[i],
+            });
+            if let Some(lbl) = find_label_for_epoch(&all_labels, timestamps[i]) {
+                if let Some(obj) = pt.as_object_mut() {
+                    obj.insert("label".into(), serde_json::Value::String(lbl));
+                }
+            }
+            pt
+        })
+        .collect();
+
+    let elapsed_ms = umap_start.elapsed().as_millis() as u64;
+    eprintln!("[umap] projection done in {elapsed_ms} ms ({n_use} embeddings, backend: {backend})");
+
+    let analysis = analyze_umap_points(&embedding, &labels, &timestamps, n_a);
+
+    let result = serde_json::json!({
+        "points":     points,
+        "n_a":        n_a,
+        "n_b":        n_b,
+        "dim":        dim,
+        "elapsed_ms": elapsed_ms,
+        "analysis":   analysis,
+        "backend":    backend,
+    });
+
+    umap_cache_store(&cache_path, &result);
+
+    Ok(result)
+}
+
+/// `data` laid out in 3D by UMAP, with the settings' parameters, on the
+/// chosen device (falling back down the chain): each row's (x, y, z), and
+/// what laid them out.
+pub fn umap_fit(
+    skill_dir: &Path,
+    data: Vec<Vec<f64>>,
+    on_progress: Option<Box<dyn Fn(rlx_umap::EpochProgress) + Send>>,
+) -> anyhow::Result<(Vec<Vec<f64>>, &'static str)> {
+    let ucfg = skill_settings::load_umap_config(skill_dir);
+
+    let n_use = data.len();
+    if n_use < 4 {
+        anyhow::bail!("too_few: {n_use} vectors");
     }
 
     let k = ucfg.n_neighbors.clamp(2, 50).min(n_use - 1).min(n_use / 2).max(2);
@@ -525,44 +578,14 @@ pub fn umap_compute_inner(
     let fitted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fit_on(rlx_umap::Device::Cpu)))
         .map_err(|_| anyhow::anyhow!("UMAP projection failed: panicked"))??;
 
-    let embedding = fitted.embedding;
-
-    let points: Vec<serde_json::Value> = (0..n_use)
-        .map(|i| {
-            let mut pt = serde_json::json!({
-                "x": embedding[i][0],
-                "y": embedding[i][1],
-                "z": embedding[i][2],
-                "session": labels[i],
-                "utc": timestamps[i],
-            });
-            if let Some(lbl) = find_label_for_epoch(&all_labels, timestamps[i]) {
-                if let Some(obj) = pt.as_object_mut() {
-                    obj.insert("label".into(), serde_json::Value::String(lbl));
-                }
-            }
-            pt
-        })
-        .collect();
-
-    let elapsed_ms = umap_start.elapsed().as_millis() as u64;
-    eprintln!("[umap] projection done in {elapsed_ms} ms ({n_use} embeddings, backend: {backend})");
-
-    let analysis = analyze_umap_points(&embedding, &labels, &timestamps, n_a);
-
-    let result = serde_json::json!({
-        "points":     points,
-        "n_a":        n_a,
-        "n_b":        n_b,
-        "dim":        dim,
-        "elapsed_ms": elapsed_ms,
-        "analysis":   analysis,
-        "backend":    backend,
-    });
-
-    umap_cache_store(&cache_path, &result);
-
-    Ok(result)
+    Ok((
+        fitted
+            .embedding
+            .into_iter()
+            .map(|r| r.into_iter().map(f64::from).collect())
+            .collect(),
+        backend,
+    ))
 }
 
 fn select_umap_device(pref: &str) -> (rlx_umap::Device, &'static str) {
