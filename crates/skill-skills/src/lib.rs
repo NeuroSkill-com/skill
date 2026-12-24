@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! `skill-skills` — Agent Skills discovery, parsing, and prompt injection.
 //!
 //! Discovers `SKILL.md` files from multiple locations and makes them available

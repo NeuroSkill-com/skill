@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -287,7 +287,7 @@ const ui: Record<string, string> = {
   "about.discord": "Discord",
   "about.tagline":
     "Echtzeit-EXG-State-of-Mind-System und Brain-State-Monitoring für Muse, OpenBCI, Emotiv, IDUN und andere BCI-Geräte.",
-  "about.copyright": "© 2025–2026 NeuroSkill.com",
+  "about.copyright": "© 2025–2027 NeuroSkill.com",
   "about.role.eugene": "Hauptentwickler & EEG-Signalverarbeitung",
   "about.role.nataliya": "Neurowissenschaft und Brain-Computer-Interfaces",
   "about.ack":
@@ -559,6 +559,14 @@ const ui: Record<string, string> = {
   "app.chosen": "Ausgewählt",
   "app.chat.tokens": "{prompt} + {completion} Tokens",
   "app.chat.readAloud": "Antworten vorlesen",
+  "app.chat.suggestModel": "Vorgeschlagenes Ende — Tab zum Übernehmen",
+  "app.chat.suggestHistory": "Schon gefragt",
+  "app.chat.suggestTab": "Tab",
+  "app.llm.suggest": "Vorschläge beim Fragen",
+  "app.llm.suggestDesc": "Beim Tippen einer Frage: der Rest davon. Sofort kommt aus deinen früheren Fragen und braucht kein Modell; das kleine Modell (0,3 GB Download) ergänzt mehr.",
+  "app.llm.suggestLocal": "Sofort",
+  "app.llm.suggestTiny": "+ Kleines Modell",
+  "app.llm.suggestFull": "+ Chat-Modell",
   "app.chat.dropImage": "Zieh ein Bild auf das Fenster, um es mit deiner nächsten Nachricht zu senden.",
   "app.chat.confirmDelete": "Dieses Gespräch löschen? Das lässt sich nicht rückgängig machen.",
   "app.step.decrease": "Verringern",

@@ -327,10 +327,7 @@ impl Shell {
             footer,
             crate::i18n::tf(
                 "disclaimer.copyright",
-                &[
-                    ("year", &chrono::Local::now().format("%Y").to_string()),
-                    ("app", crate::pages::help::APP_NAME),
-                ],
+                &[("year", &copyright_years()), ("app", crate::pages::help::APP_NAME)],
             ),
             style! { font-size: 11px; color: {widgets::color::MUTED()}; },
         );
@@ -927,6 +924,25 @@ impl Shell {
         Some((self.place_of(ui, f)?, input.focus_visible()))
     }
 
+    /// ⌘F / Ctrl+F: the page's search box (the first, as read) takes the
+    /// focus. False where the page has none.
+    pub fn focus_search(&mut self, ui: &mut Ui, input: &mut Input<Shell>) -> bool {
+        let mut stack = vec![ui.root()];
+        let mut found = None;
+        while let Some(id) = stack.pop() {
+            if ui.semantics(id).is_some_and(|s| s.role == Role::SearchBox && !s.hidden) {
+                found = Some(id);
+                break;
+            }
+            stack.extend(ui.children(id).iter().rev().copied());
+        }
+        let Some(n) = found else { return false };
+        input.set_focus(ui, self, Some(n));
+        input.show_focus();
+        ui.scroll_into_view(n);
+        true
+    }
+
     /// The focus back where [`Self::focus_place`] found it, its ring too.
     pub fn restore_focus(&mut self, ui: &mut Ui, input: &mut Input<Shell>, (place, ring): (Place, bool)) {
         if let Some(n) = self.at_place(ui, &place) {
@@ -1094,23 +1110,24 @@ impl Shell {
         let mode = appearance::mode(&self.app_info.theme);
         let themes = appearance::THEMES;
         let theme_icon = match themes[mode].0 {
-            "light" => icons::of(Tab::Appearance),
+            "light" => SUN_ICON,
             "dark" => MOON_ICON,
             _ => SYSTEM_ICON,
         };
         let left = vec![
             widgets::icon_button(TAG_ICON, &Route::Label.title(), Action::Navigate(Route::Label)),
-            menu(
-                t("appearance.theme"),
-                Some(theme_icon),
-                themes
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (_, name))| format!("{}{}", t(name), if i == mode { "  ✓" } else { "" }))
-                    .collect(),
-                move |s: &mut Shell, i| {
-                    s.perform(Action::Settings(S::Appearance(appearance::Msg::Theme(themes[i].0))));
-                },
+            // One click, the next theme (system → light → dark): no menu.
+            widgets::icon_button(
+                theme_icon,
+                &format!(
+                    "{}: {} → {}",
+                    t("appearance.theme"),
+                    t(themes[mode].1),
+                    t(themes[(mode + 1) % themes.len()].1)
+                ),
+                Action::Settings(S::Appearance(appearance::Msg::Theme(
+                    themes[(mode + 1) % themes.len()].0,
+                ))),
             ),
         ];
         let chosen = MAIN.iter().position(|&r| r == self.route);
@@ -1203,6 +1220,8 @@ const TAG_ICON: &str = r#"<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12
 /// Half light, half dark.
 const SYSTEM_ICON: &str =
     r#"<circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7l4.9-1.8M12 11l8-3M12 15l8.6-3.2M12 19l7.4-2.8"/>"#;
+/// Light: a sun (the Appearance tab's half disc reads as "system").
+const SUN_ICON: &str = r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>"#;
 const MOON_ICON: &str = r#"<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>"#;
 const MORE_ICON: &str =
     r#"<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>"#;
@@ -1533,6 +1552,29 @@ mod tests {
 
     /// As the Tauri app opens its What's new window: once per version, at
     /// launch, and only from the dashboard.
+    #[test]
+    fn find_focuses_the_pages_search_box() {
+        for route in [Route::WhatsNew, Route::Help, Route::Labels] {
+            let mut h = Harness::new(route);
+            assert!(
+                h.shell.focus_search(&mut h.ui, &mut h.input),
+                "{route:?} has a search box"
+            );
+            let focused = h.input.focused().expect("focused");
+            assert_eq!(
+                h.ui.semantics(focused).map(|s| s.role),
+                Some(Role::SearchBox),
+                "{route:?}"
+            );
+        }
+        // In its own window too.
+        let mut h = Harness::satellite(Route::WhatsNew);
+        assert!(h.shell.focus_search(&mut h.ui, &mut h.input));
+        // A page without one: nothing happens.
+        let mut h = Harness::new(Route::Dashboard);
+        assert!(!h.shell.focus_search(&mut h.ui, &mut h.input));
+    }
+
     #[test]
     fn whats_new_opens_for_an_unseen_version() {
         let seen = |v: &str| Snapshot {
@@ -2960,4 +3002,12 @@ mod tests {
             bad.join("\n")
         );
     }
+}
+
+/// "2026–2027" for the footer, as in the source headers; the end follows the
+/// clock once it passes 2027.
+fn copyright_years() -> String {
+    use chrono::Datelike;
+    let end = chrono::Local::now().year().max(2027);
+    format!("2026–{end}")
 }

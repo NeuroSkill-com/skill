@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -284,7 +284,7 @@ const ui: Record<string, string> = {
   "about.discord": "Discord",
   "about.tagline":
     "Muse、OpenBCI、Emotiv、IDUN、その他のBCIデバイス向けリアルタイムEXG精神状態システムおよび脳状態モニタリング。",
-  "about.copyright": "© 2025–2026 NeuroSkill.com",
+  "about.copyright": "© 2025–2027 NeuroSkill.com",
   "about.role.eugene": "リード開発者＆EEG信号処理",
   "about.role.nataliya": "神経科学およびブレインコンピューターインターフェース",
   "about.ack":
@@ -548,6 +548,14 @@ const ui: Record<string, string> = {
   "app.chosen": "選択中",
   "app.chat.tokens": "{prompt} + {completion} トークン",
   "app.chat.readAloud": "返答を読み上げる",
+  "app.chat.suggestModel": "候補の続き — Tab で使用",
+  "app.chat.suggestHistory": "以前の質問",
+  "app.chat.suggestTab": "Tab",
+  "app.llm.suggest": "質問の候補",
+  "app.llm.suggestDesc": "質問を入力すると続きを提案します。即時は過去の質問から作られモデル不要、小さなモデル(0.3 GB のダウンロード)はさらに補います。",
+  "app.llm.suggestLocal": "即時",
+  "app.llm.suggestTiny": "+ 小さなモデル",
+  "app.llm.suggestFull": "+ チャットモデル",
   "app.chat.dropImage": "画像をウィンドウにドロップすると、次のメッセージと一緒に送信されます。",
   "app.chat.confirmDelete": "この会話を削除しますか？元に戻せません。",
   "app.step.decrease": "減らす",

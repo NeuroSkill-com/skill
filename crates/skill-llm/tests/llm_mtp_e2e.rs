@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //!
 //! End-to-end MTP (Multi-Token Prediction) integration test.
 //!

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! OpenAI-compatible LLM inference server — RLX runtime backend.
 //!
 //! # Sub-modules
@@ -57,6 +57,9 @@ pub use state::{cell_status, new_state_cell, shutdown_cell, LlmServerState, LlmS
 
 pub use images::extract_images_from_messages;
 
-pub use tool_orchestration::{run_chat_with_builtin_tools, AfterToolCallFn, BeforeToolCallFn, ToolEvent};
+pub use tool_orchestration::{
+    complete_text, run_chat_with_builtin_tools, run_chat_with_client_tools, AfterToolCallFn, BeforeToolCallFn,
+    ClientToolTurn, ToolEvent,
+};
 
 pub use init::{init, try_init};

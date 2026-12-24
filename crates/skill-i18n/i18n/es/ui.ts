@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -305,7 +305,7 @@ const ui: Record<string, string> = {
   "about.discord": "Discord",
   "about.tagline":
     "Sistema EXG State of Mind en tiempo real y monitorización del estado cerebral para Muse, OpenBCI, Emotiv, IDUN y otros dispositivos BCI.",
-  "about.copyright": "© 2025–2026 NeuroSkill.com",
+  "about.copyright": "© 2025–2027 NeuroSkill.com",
   "about.role.eugene": "Desarrollador principal y procesamiento de señales EEG",
   "about.role.nataliya": "Neurociencia e interfaces cerebro-computadora",
   "about.ack":
@@ -577,6 +577,14 @@ const ui: Record<string, string> = {
   "app.chosen": "Elegido",
   "app.chat.tokens": "{prompt} + {completion} tokens",
   "app.chat.readAloud": "Leer respuestas en voz alta",
+  "app.chat.suggestModel": "Final sugerido — Tab para usarlo",
+  "app.chat.suggestHistory": "Preguntado antes",
+  "app.chat.suggestTab": "Tab",
+  "app.llm.suggest": "Sugerencias al preguntar",
+  "app.llm.suggestDesc": "Al escribir una pregunta: el resto. Instantáneo usa tus preguntas anteriores y no necesita modelo; el modelo pequeño (descarga de 0,3 GB) sugiere más.",
+  "app.llm.suggestLocal": "Instantáneo",
+  "app.llm.suggestTiny": "+ Modelo pequeño",
+  "app.llm.suggestFull": "+ Modelo de chat",
   "app.chat.dropImage": "Arrastra una imagen a la ventana para enviarla con tu próximo mensaje.",
   "app.chat.confirmDelete": "¿Eliminar esta conversación? No se puede deshacer.",
   "app.step.decrease": "Disminuir",

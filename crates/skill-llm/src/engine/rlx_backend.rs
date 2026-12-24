@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! RLX text-generation backend.
 //!
 //! Routes through [`rlx_models::run::auto_runner_with_mmproj`] for the
@@ -1073,7 +1073,18 @@ fn resolve_gemma_tokenizer(weights: &Path) -> Option<PathBuf> {
             return Some(p);
         }
     }
-    rlx_gemma::resolve_tokenizer_path(weights, None)
+    rlx_gemma::resolve_tokenizer_path(weights, None).or_else(gemma_tokenizer_in_cache)
+}
+
+/// Gemma's `tokenizer.json`, which the GGUF repos don't carry: the one
+/// fetched from [`crate::GEMMA_TOKENIZER_REPO`] (every Gemma 3 size shares it).
+fn gemma_tokenizer_in_cache() -> Option<PathBuf> {
+    let snapshots = skill_data::util::hf_model_dir(crate::GEMMA_TOKENIZER_REPO).join("snapshots");
+    std::fs::read_dir(snapshots)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|d| d.path().join("tokenizer.json"))
+        .find(|p| p.is_file())
 }
 
 fn resolve_minicpm5_tokenizer(weights: &Path) -> Option<PathBuf> {

@@ -304,7 +304,7 @@ impl Driver {
     /// As the window takes them: what is drawn in them is drawn anew.
     fn look(&mut self, p: Prefs) -> Result<(), String> {
         use crate::widgets::color;
-        if let Some(t) = p.theme {
+        if let Some(t) = &p.theme {
             color::set_light(t == "light");
         }
         if let Some(a) = p.accent {
@@ -316,6 +316,12 @@ impl Driver {
         if let Some(l) = p.language.filter(|l| !crate::i18n::set_language(l)) {
             return Err(format!("no translation for {l:?}"));
         }
+        // What the app knows goes on, with the new theme in it (the bar's
+        // theme button reads it, as the window's does).
+        let mut info = self.shell.app_info.clone();
+        if let Some(t) = &p.theme {
+            info.theme = t.clone();
+        }
         let (route, tab, worker) = (self.shell.route, self.shell.settings.tab, self.shell.worker());
         let snapshot = self.shell.snapshot().clone();
         // (as the window: the focus and the scroll where they were)
@@ -324,6 +330,7 @@ impl Driver {
         (self.ui, self.input) = (Ui::new(), Input::new());
         self.shell = Shell::build(&mut self.ui, &mut self.input, route, worker);
         self.shell.settings_msg(crate::pages::settings::Msg::Tab(tab));
+        self.shell.set_info(&mut self.ui, &mut self.input, info);
         self.shell.apply(&mut self.ui, &mut self.input, snapshot);
         if let Some(f) = focus {
             self.shell.restore_focus(&mut self.ui, &mut self.input, f);

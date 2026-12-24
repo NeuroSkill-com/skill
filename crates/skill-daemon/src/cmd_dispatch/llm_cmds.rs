@@ -416,10 +416,8 @@ pub(super) async fn cmd_llm_chat(state: &AppState, msg: &Value) -> Result<Value,
 
     #[cfg(feature = "llm")]
     {
-        let srv_opt = state.llm_state_cell.lock().ok().and_then(|g| g.clone());
-        let Some(srv) = srv_opt else {
-            return Err("LLM server not running".into());
-        };
+        // No model running: download and load it first (ask → answer).
+        let srv = crate::routes::settings_llm_runtime::ensure_llm_ready(state, |_| {}).await?;
         let messages_vec: Vec<Value> = serde_json::from_value(messages).unwrap_or_default();
         let gen_params: skill_llm::GenParams = serde_json::from_value(params).unwrap_or_default();
 
@@ -458,11 +456,24 @@ pub async fn dispatch_llm_chat_streaming(
     let messages = msg.get("messages").cloned().unwrap_or(Value::Array(Vec::new()));
     let params = msg.get("params").cloned().unwrap_or(Value::Object(Default::default()));
 
-    let srv_opt = state.llm_state_cell.lock().ok().and_then(|g| g.clone());
-    let Some(srv) = srv_opt else {
-        let err = json!({ "command": "llm_chat", "ok": false, "type": "error", "error": "LLM server not running" });
-        let _ = ws_tx.send(serde_json::to_string(&err).unwrap_or_default()).await;
-        return true;
+    // No model running: download and load it first, each step sent as a
+    // `prep` message (`phase` download / loading, with progress).
+    let tx_for_prep = ws_tx.clone();
+    let prep = crate::routes::settings_llm_runtime::ensure_llm_ready(&state, move |p| {
+        let mut msg = json!({ "command": "llm_chat", "type": "prep" });
+        if let (Some(m), Ok(Value::Object(fields))) = (msg.as_object_mut(), serde_json::to_value(&p)) {
+            m.extend(fields);
+        }
+        let _ = tx_for_prep.try_send(msg.to_string());
+    })
+    .await;
+    let srv = match prep {
+        Ok(srv) => srv,
+        Err(why) => {
+            let err = json!({ "command": "llm_chat", "ok": false, "type": "error", "error": why });
+            let _ = ws_tx.send(serde_json::to_string(&err).unwrap_or_default()).await;
+            return true;
+        }
     };
 
     let messages_vec: Vec<Value> = serde_json::from_value(messages).unwrap_or_default();

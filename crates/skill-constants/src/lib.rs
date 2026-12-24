@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Single source of truth for every constant shared across the NeuroSkill
 //! workspace.
 //!
@@ -1000,7 +1000,7 @@ pub const APP_DISCORD_URL: &str = "https://discord.gg/Rcvb8Cx4cZ";
 pub const APP_LICENSE: &str = "GPL-3.0-only";
 pub const APP_LICENSE_NAME: &str = "GNU General Public License v3";
 pub const APP_LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
-pub const APP_COPYRIGHT: &str = "© 2025–2026 NeuroSkill.com";
+pub const APP_COPYRIGHT: &str = "© 2025–2027 NeuroSkill.com";
 
 /// Ordered list of contributors.
 pub const APP_AUTHORS: &[(&str, &str)] = &[

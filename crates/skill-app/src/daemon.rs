@@ -32,6 +32,9 @@ pub fn action_timeout(path: &str) -> Duration {
         "/v1/settings/screenshot/rebuild-embeddings" | "/v1/labels/reembed" => 600,
         "/v1/labels/index/benchmark" | "/v1/models/text-embedding" | "/v1/skills/sync-now" => 120,
         "/v1/history/export/bids" => 3600,
+        // On a thread of its own (over ACTION_TIMEOUT), not holding up the
+        // rest: it waits for a pause in typing, then for the model.
+        "/v1/llm/suggest-question" => 90,
         _ => return ACTION_TIMEOUT,
     };
     Duration::from_secs(secs)

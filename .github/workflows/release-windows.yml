@@ -586,8 +586,11 @@ jobs:
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           if (Test-Path $sigPath) { Remove-Item $sigPath -Force }
 
-          # Deflate (CompressionLevel.Optimal): what both the app's updater and
-          # the Tauri builds' (which older installs still run) unpack.
+          # Stored (CompressionLevel.NoCompression, method 0), not Deflate: the
+          # Tauri builds up to v0.0.129 have an updater built without Deflate
+          # ("Compression method not supported", #114), and every zip reader
+          # handles Stored. The NSIS installer is already compressed, so
+          # Deflate saved only ~0.4%.
           Add-Type -AssemblyName System.IO.Compression
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = [System.IO.Compression.ZipFile]::Open(
@@ -598,10 +601,10 @@ jobs:
             $zip,
             $installer.FullName,
             $installer.Name,
-            [System.IO.Compression.CompressionLevel]::Optimal
+            [System.IO.Compression.CompressionLevel]::NoCompression
           ) | Out-Null
           $zip.Dispose()
-          Write-Host "[ok] created updater zip (Deflate): $zipPath"
+          Write-Host "[ok] created updater zip (Stored): $zipPath"
 
           & cargo run --locked -q -p skill-sign -- $zipPath
           if ($LASTEXITCODE -ne 0) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Persistent LLM chat history — `~/.skill/chats/chat_history.duckdb`.
 //!
 //! Schema
@@ -438,6 +438,31 @@ impl ChatStore {
         }
     }
 
+    /// Questions asked before, in every conversation (archived too): each
+    /// once, newest first, those starting with `filter` before those only
+    /// containing it (case-insensitive; empty = all). Long pastes are left
+    /// out — a question is what is offered again.
+    pub fn recent_questions(&mut self, filter: &str, limit: usize) -> Vec<String> {
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT content FROM (
+                 SELECT TRIM(content) AS content, MAX(id) AS last
+                 FROM chat_messages
+                 WHERE role = 'user'
+                   AND LENGTH(TRIM(content)) BETWEEN 2 AND 300
+                   AND (?1 = '' OR STRPOS(LOWER(content), LOWER(?1)) > 0)
+                 GROUP BY TRIM(content)
+             )
+             ORDER BY STARTS_WITH(LOWER(content), LOWER(?1)) DESC, last DESC
+             LIMIT ?2",
+        ) else {
+            return Vec::new();
+        };
+        let limit = i64::try_from(limit.min(500)).unwrap_or(500);
+        stmt.query_map(params![filter.trim(), limit], |row| row.get::<_, String>(0))
+            .map(|rows| rows.filter_map(std::result::Result::ok).collect())
+            .unwrap_or_default()
+    }
+
     /// Load all messages for a session in insertion order, including tool calls.
     pub fn load_session(&mut self, session_id: i64) -> Vec<StoredMessage> {
         let Ok(mut stmt) = self.conn.prepare(
@@ -513,6 +538,39 @@ fn unix_ms() -> i64 {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn recent_questions_are_distinct_newest_first_prefix_first() {
+        let tmp = std::env::temp_dir().join(format!("skill_chat_questions_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::create_dir_all(&tmp);
+        let mut store = ChatStore::open(&tmp).expect("store");
+        let a = store.new_session();
+        store.save_message(a, "user", "How focused am I?", None);
+        store.save_message(a, "assistant", "How focused: 80", None);
+        store.save_message(a, "user", "Why am I tired?", None);
+        let b = store.new_session();
+        store.save_message(b, "user", "  How focused am I?  ", None); // again, later
+        store.save_message(b, "user", "Am I focused now?", None);
+        store.save_message(b, "user", &"x".repeat(400), None); // a paste
+
+        assert_eq!(
+            store.recent_questions("", 10),
+            ["Am I focused now?", "How focused am I?", "Why am I tired?"]
+        );
+        // Starting with the text first, then containing it; any case.
+        assert_eq!(store.recent_questions("how foc", 10), ["How focused am I?"]);
+        assert_eq!(
+            store.recent_questions("FOCUSED", 10),
+            ["Am I focused now?", "How focused am I?"]
+        );
+        assert_eq!(
+            store.recent_questions("am", 10),
+            ["Am I focused now?", "How focused am I?", "Why am I tired?"]
+        );
+        assert_eq!(store.recent_questions("", 1).len(), 1);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn test_save_and_load_messages() {

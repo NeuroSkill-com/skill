@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Discover GGUF **and** mlx-community safetensors models that **other local
 //! apps** already downloaded and turn them into catalog entries the engine can
 //! load directly.

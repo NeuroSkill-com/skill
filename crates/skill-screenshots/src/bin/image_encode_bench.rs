@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 #![allow(clippy::unwrap_used)]
 //! Quick benchmark comparing image encoding strategies used in the screenshot
 //! pipeline.  Run via `scripts/cli.sh bench screenshot` or directly with

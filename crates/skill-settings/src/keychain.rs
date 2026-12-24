@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! System keychain helpers for storing secrets securely.
 //!
 //! Uses the OS credential store via the `keyring` crate:

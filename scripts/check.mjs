@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // check.mjs — the one list of project checks. The git hooks, `scripts/cli.sh test`,
 // `scripts/cli.sh bump --check` and CI's frontend job all run steps from here, so a

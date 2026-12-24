@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Advanced EEG metric computation helpers (SEF, Hjorth, entropy, DFA, etc.).
 //!
 //! Pure functions called by [`super::eeg_bands::BandAnalyzer`] during snapshot

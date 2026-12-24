@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // Text in an image, read by the Apple Vision framework (through objc2).
 // On non-macOS platforms, `recognize_text` is a no-op that returns `None`.

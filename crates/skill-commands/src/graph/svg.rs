@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! 2-D layered SVG graph generation for interactive search results.
 
 use crate::{fmt_unix_utc, InteractiveGraphEdge, InteractiveGraphNode};

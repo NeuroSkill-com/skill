@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! TTS engine catalog for the UI / daemon.
 //!
 //! Single source of metadata (`ENGINE_META`) plus ids from

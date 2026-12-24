@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // Build / refresh the HuggingFace downloads cache used to sort the LLM
 // catalog (and surface mlx-community popularity) offline.

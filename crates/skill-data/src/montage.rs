@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 //! Montages: what the channels of a recording are — their labels, what kind
 //! of signal each carries, where its electrode sits, which ones are bad.

@@ -175,6 +175,17 @@ pub(crate) struct ChatCompletionsRequest {
     pub(crate) stream: Option<bool>,
     #[serde(default)]
     pub(crate) stop: Option<serde_json::Value>,
+    /// OpenAI `tools`: the caller's own. Their calls come back unrun
+    /// (`finish_reason: "tool_calls"`) and the app's built-in tools stay out.
+    #[serde(default)]
+    pub(crate) tools: Option<Vec<serde_json::Value>>,
+    /// OpenAI's `tool_choice`; `"none"` = plain generation: no tools, no
+    /// skills or device notes in the prompt (fast, for code completion).
+    #[serde(default)]
+    pub(crate) tool_choice: Option<serde_json::Value>,
+    /// OpenAI's `reasoning_effort`; `"none"` / `"minimal"` skip thinking.
+    #[serde(default)]
+    pub(crate) reasoning_effort: Option<String>,
 }
 
 #[allow(dead_code)]
@@ -609,6 +620,7 @@ fn exg_routes() -> Router<AppState> {
 fn llm_routes() -> Router<AppState> {
     Router::new()
         .route("/llm/server/start", post(llm_server_start))
+        .route("/llm/ensure", post(llm_ensure))
         .route("/llm/server/stop", post(llm_server_stop))
         .route("/llm/server/status", get(llm_server_status))
         .route("/llm/server/logs", get(llm_server_logs))
@@ -632,6 +644,10 @@ fn llm_routes() -> Router<AppState> {
         .route("/llm/chat/last-session", post(chat_last_session))
         .route("/llm/chat/load-session", post(chat_load_session))
         .route("/llm/chat/sessions", get(chat_list_sessions))
+        .route("/llm/chat/questions", post(chat_questions))
+        .route("/llm/suggest-question", post(suggest_question))
+        .route("/suggest/code", post(suggest_code))
+        .route("/suggest/learn", post(suggest_learn))
         .route("/llm/chat/rename", post(chat_rename_session))
         .route("/llm/chat/delete", post(chat_delete_session))
         .route("/llm/chat/archive", post(chat_archive_session))
@@ -1773,6 +1789,16 @@ async fn llm_server_start(state: State<AppState>) -> Json<serde_json::Value> {
     settings_llm_runtime::llm_server_start_impl(state).await
 }
 
+#[cfg(feature = "llm")]
+async fn llm_ensure(state: State<AppState>, headers: axum::http::HeaderMap) -> axum::response::Response {
+    settings_llm_runtime::llm_ensure_impl(state, headers).await
+}
+
+#[cfg(not(feature = "llm"))]
+async fn llm_ensure() -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "ok": false, "error": "LLM unavailable (compiled without llm feature)" }))
+}
+
 async fn llm_server_stop(state: State<AppState>) -> Json<serde_json::Value> {
     settings_llm_runtime::llm_server_stop_impl(state).await
 }
@@ -1803,6 +1829,28 @@ async fn chat_load_session(state: State<AppState>, req: Json<ChatIdRequest>) -> 
 
 async fn chat_list_sessions(state: State<AppState>) -> Json<Vec<skill_llm::chat_store::SessionSummary>> {
     settings_llm_chat::chat_list_sessions_impl(state).await
+}
+
+async fn chat_questions(
+    state: State<AppState>,
+    req: Json<settings_llm_chat::QuestionsRequest>,
+) -> Json<serde_json::Value> {
+    settings_llm_chat::chat_questions_impl(state, req).await
+}
+
+async fn suggest_question(
+    state: State<AppState>,
+    req: Json<super::suggest::SuggestRequest>,
+) -> Json<serde_json::Value> {
+    super::suggest::suggest_question_impl(state, req).await
+}
+
+async fn suggest_code(state: State<AppState>, req: Json<super::suggest::CodeRequest>) -> Json<serde_json::Value> {
+    super::suggest::suggest_code_impl(state, req).await
+}
+
+async fn suggest_learn(req: Json<super::suggest::LearnRequest>) -> Json<serde_json::Value> {
+    super::suggest::suggest_learn_impl(req).await
 }
 
 async fn chat_rename_session(state: State<AppState>, req: Json<ChatRenameRequest>) -> Json<serde_json::Value> {

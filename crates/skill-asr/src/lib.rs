@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! `skill-asr` — voice input for the LLM chat: streaming **VAD** (`rlx-vad`,
 //! Silero) gates the microphone and **ASR** (`rlx-whisper`) transcribes each
 //! utterance.

@@ -26,6 +26,7 @@ pub(crate) mod settings_lsl;
 pub(crate) mod settings_screenshots;
 pub(crate) mod settings_ui;
 pub mod ssvep;
+pub(crate) mod suggest;
 #[cfg(debug_assertions)]
 pub(crate) mod test_mode;
 pub mod tts_runtime;

@@ -627,6 +627,19 @@
       "mtp": false,
       "params_b": 26.4,
       "max_context_length": 1048576
+    },
+    "qwen25-coder-0.5b-instruct": {
+      "name": "Qwen2.5 Coder 0.5B",
+      "description": "Qwen's smallest code model, with fill-in-the-middle: completions in code editors (the VS Code extension's opt-in model). Apache-2.0.",
+      "repo": "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF",
+      "tags": [
+        "code",
+        "tiny"
+      ],
+      "is_mmproj": false,
+      "mtp": false,
+      "params_b": 0.49,
+      "max_context_length": 32768
     }
   },
   "models": [
@@ -6310,6 +6323,22 @@
       "quant": "F32",
       "size_gb": 1.19,
       "description": "Vision projector — FP32 — not used yet: the app runs Inkling 2 as text only",
+      "advanced": true
+    },
+    {
+      "family": "qwen25-coder-0.5b-instruct",
+      "filename": "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+      "quant": "Q4_K_M",
+      "size_gb": 0.4,
+      "description": "Recommended — code completion",
+      "recommended": true
+    },
+    {
+      "family": "qwen25-coder-0.5b-instruct",
+      "filename": "qwen2.5-coder-0.5b-instruct-q8_0.gguf",
+      "quant": "Q8_0",
+      "size_gb": 0.53,
+      "description": "Near-lossless",
       "advanced": true
     }
   ]

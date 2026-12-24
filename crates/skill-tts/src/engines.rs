@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Pluggable RLX TTS engines behind a single dedicated worker thread.
 //!
 //! A worker thread, a command channel and rodio playback, dispatching

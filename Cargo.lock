@@ -13569,6 +13569,7 @@ dependencies = [
  "skill-screenshots",
  "skill-settings",
  "skill-skills",
+ "skill-suggest",
  "skill-time",
  "skill-tools",
  "skill-tts",
@@ -14054,6 +14055,10 @@ dependencies = [
  "tar",
  "ureq 3.5.2",
 ]
+
+[[package]]
+name = "skill-suggest"
+version = "0.1.0"
 
 [[package]]
 name = "skill-time"
@@ -14962,6 +14967,7 @@ name = "threers"
 version = "0.1.8"
 source = "git+https://github.com/eugenehp/threers.git?branch=main#deecd11459e16c705447a863572253ec6f6b1665"
 dependencies = [
+ "arboard",
  "bytemuck",
  "console_error_panic_hook",
  "futures-channel",

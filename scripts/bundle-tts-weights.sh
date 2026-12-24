@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Copyright (C) 2026 NeuroSkill.com
+# Copyright (C) 2026–2027 NeuroSkill.com
 #
 # Stage the pre-exported Inflect-Nano and TinyTTS bundles into
 # app/resources/tts/<engine>/ so the app bundles ship them

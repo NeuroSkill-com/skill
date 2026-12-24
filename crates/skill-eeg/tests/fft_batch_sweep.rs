@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Measurement (not a gate; `--ignored`): per-backend forward / inverse FFT
 //! time across batch sizes (channels × length), to find where a GPU backend
 //! overtakes Accelerate. Feeds the size-based choice in `fft` (`auto`).

@@ -287,6 +287,12 @@ fn main() {
     startup("arguments, language");
     let event_loop = EventLoop::<AppEvent>::with_user_event().build().expect("an event loop");
     let proxy = event_loop.create_proxy();
+    // Text fields copy to and paste from the system clipboard (⌘C / ⌘V
+    // with other apps), not only between the app's own fields. On the UI
+    // thread, which this is.
+    if let Err(e) = threers::ui::system_clipboard::install() {
+        log::warn!("{e}; copy and paste stay within the app");
+    }
     // macOS opens the app with links as Apple Events: take them from the start.
     #[cfg(target_os = "macos")]
     {
@@ -369,6 +375,7 @@ fn main() {
         relaunch: false,
         installer: None,
         lang_given: args.lang_given,
+        close_window: false,
         session_state: None,
         link: args.link.clone(),
     };
@@ -459,6 +466,9 @@ fn snapshot(
 }
 
 struct App {
+    /// ⌘W / Ctrl+W was pressed in the window being handled: it closes once
+    /// its event is done (see `window_event`).
+    close_window: bool,
     route: Route,
     /// The session's state as last polled (the widgets reload on a change).
     session_state: Option<String>,
@@ -1340,7 +1350,12 @@ impl ApplicationHandler<AppEvent> for App {
     fn window_event(&mut self, target: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let satellite = self.satellites.iter().position(|w| w.window.id() == id);
         let Some(i) = satellite else {
-            return self.event_of_window(target, event);
+            self.event_of_window(target, event);
+            // ⌘W in the main window: as its close button.
+            if std::mem::take(&mut self.close_window) {
+                self.close_main(target);
+            }
+            return;
         };
         match event {
             WindowEvent::CloseRequested => self.close_satellite(i),
@@ -1353,12 +1368,28 @@ impl ApplicationHandler<AppEvent> for App {
                 self.event_of_window(target, event);
                 std::mem::swap(&mut self.window, &mut one);
                 self.satellites.extend(one);
+                // ⌘W in it: as its close button (it went back in last).
+                if std::mem::take(&mut self.close_window) {
+                    self.close_satellite(self.satellites.len() - 1);
+                }
             }
         }
     }
 }
 
 impl App {
+    /// The main window's close: with a tray icon the app lives on in the
+    /// menu bar, as the Tauri app does (Quit is in the tray menu); else it quits.
+    fn close_main(&mut self, target: &ActiveEventLoop) {
+        if self.desktop.as_ref().is_some_and(Desktop::has_tray) {
+            if let Some(w) = self.window.as_ref() {
+                w.window.set_visible(false);
+            }
+        } else {
+            target.exit();
+        }
+    }
+
     fn event_of_window(&mut self, target: &ActiveEventLoop, event: WindowEvent) {
         // The window's buttons kept in the bar, and the bar round them.
         if let Some(w) = self.window.as_mut()
@@ -1395,19 +1426,12 @@ impl App {
             }
             return;
         }
-        let has_tray = self.desktop.as_ref().is_some_and(Desktop::has_tray);
         let Some(w) = self.window.as_mut() else { return };
         w.access.process_event(&w.window, &event);
         let scale = w.scale();
         let ui_event = match event {
             WindowEvent::CloseRequested => {
-                // With a tray icon the app lives on in the menu bar, as the
-                // Tauri app does; Quit is in the tray menu.
-                if has_tray {
-                    w.window.set_visible(false);
-                } else {
-                    target.exit();
-                }
+                self.close_main(target);
                 return;
             }
             WindowEvent::Resized(size) => {
@@ -1516,6 +1540,18 @@ impl App {
                     return;
                 }
                 let command = w.modifiers.super_key() || w.modifiers.control_key();
+                // ⌘W / Ctrl+W: this window closes, as with its button.
+                if closes_window(&event.logical_key, event.physical_key, w.modifiers) && !event.repeat {
+                    self.close_window = true;
+                    return;
+                }
+                if opens_find(&event.logical_key, event.physical_key, w.modifiers)
+                    && w.shell.focus_search(&mut w.ui, &mut w.input)
+                {
+                    w.shell.update(&mut w.ui, &mut w.input);
+                    w.window.request_redraw();
+                    return;
+                }
                 if opens_palette(&event.logical_key, event.physical_key, w.modifiers) {
                     w.shell.toggle_palette();
                     w.shell.update(&mut w.ui, &mut w.input);
@@ -1578,14 +1614,31 @@ impl App {
 /// deletes to the line's end), Ctrl+K elsewhere, alone with its modifier. By
 /// its letter or, where the keyboard types another script, by its place.
 fn opens_palette(logical: &Key, physical: PhysicalKey, m: ModifiersState) -> bool {
+    command_chord(logical, physical, m, "k", KeyCode::KeyK)
+}
+
+/// Whether a key pressed is Find's: ⌘F on a Mac (⌃F there moves the caret
+/// forward), Ctrl+F elsewhere — the page's search box takes the focus.
+fn opens_find(logical: &Key, physical: PhysicalKey, m: ModifiersState) -> bool {
+    command_chord(logical, physical, m, "f", KeyCode::KeyF)
+}
+
+/// Whether a key pressed closes the window: ⌘W on a Mac, Ctrl+W elsewhere.
+fn closes_window(logical: &Key, physical: PhysicalKey, m: ModifiersState) -> bool {
+    command_chord(logical, physical, m, "w", KeyCode::KeyW)
+}
+
+/// `letter` with the platform's command modifier alone: by the letter or,
+/// where the keyboard types another script, by its place (`code`).
+fn command_chord(logical: &Key, physical: PhysicalKey, m: ModifiersState, letter: &str, code: KeyCode) -> bool {
     let command = if cfg!(target_os = "macos") {
         ModifiersState::SUPER
     } else {
         ModifiersState::CONTROL
     };
     let k = match logical {
-        Key::Character(c) if c.is_ascii() => c.eq_ignore_ascii_case("k"),
-        _ => physical == PhysicalKey::Code(KeyCode::KeyK),
+        Key::Character(c) if c.is_ascii() => c.eq_ignore_ascii_case(letter),
+        _ => physical == PhysicalKey::Code(code),
     };
     k && m == command
 }
@@ -1719,6 +1772,36 @@ mod tests {
             code(KeyCode::KeyK),
             cmd | ModifiersState::SHIFT
         ));
+    }
+
+    #[test]
+    fn find_opens_by_its_chord_only() {
+        use super::{Key, KeyCode, ModifiersState, PhysicalKey, opens_find, opens_palette};
+        let (cmd, other) = if cfg!(target_os = "macos") {
+            (ModifiersState::SUPER, ModifiersState::CONTROL)
+        } else {
+            (ModifiersState::CONTROL, ModifiersState::SUPER)
+        };
+        let key = |c: &str| Key::Character(c.into());
+        let code = |k| PhysicalKey::Code(k);
+        assert!(opens_find(&key("f"), code(KeyCode::KeyF), cmd));
+        assert!(opens_find(&key("F"), code(KeyCode::KeyF), cmd));
+        // A Hebrew keyboard: by the key's place.
+        assert!(opens_find(&key("כ"), code(KeyCode::KeyF), cmd));
+        assert!(!opens_find(&key("f"), code(KeyCode::KeyF), ModifiersState::empty()));
+        assert!(!opens_find(&key("f"), code(KeyCode::KeyF), other));
+        assert!(!opens_find(&key("f"), code(KeyCode::KeyF), cmd | ModifiersState::SHIFT));
+        assert!(!opens_palette(&key("f"), code(KeyCode::KeyF), cmd));
+        // ⌘W / Ctrl+W closes; not with Shift, not the other modifier.
+        assert!(super::closes_window(&key("w"), code(KeyCode::KeyW), cmd));
+        assert!(super::closes_window(&key("ц"), code(KeyCode::KeyW), cmd));
+        assert!(!super::closes_window(&key("w"), code(KeyCode::KeyW), other));
+        assert!(!super::closes_window(
+            &key("w"),
+            code(KeyCode::KeyW),
+            cmd | ModifiersState::SHIFT
+        ));
+        assert!(!opens_find(&key("w"), code(KeyCode::KeyW), cmd));
     }
 
     #[test]

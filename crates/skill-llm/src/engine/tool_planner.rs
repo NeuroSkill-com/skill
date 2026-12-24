@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Which built-in tools a chat request needs, and keeping each round to it.
 //!
 //! The planning itself is rlx-text's `tool_plan`; this file supplies the

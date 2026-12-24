@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 #![cfg(feature = "sync")]
 
 use skill_skills::sync::{last_sync_ts, sync_skills, SyncOutcome, DEFAULT_SKILLS_REFRESH_SECS};

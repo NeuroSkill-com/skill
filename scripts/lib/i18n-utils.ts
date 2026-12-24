@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -295,7 +295,7 @@ export const EXEMPT_KEYS = new Set([
   "settings.deviceApi.ouraTitle", // brand name "Oura Ring" — same in all locales
   "settings.supportedDevices.company.oura", // brand name "Ōura"
   "settings.supportedDevices.device.ouraRing", // product name "Oura Ring (Gen 3 / Gen 4)"
-  "about.copyright", // "© 2025–2026 NeuroSkill.com" — same in all locales
+  "about.copyright", // "© 2025–2027 NeuroSkill.com" — same in all locales
   "about.rcMarker", // "(RC · {commit})" — release-candidate marker template
   "dashboard.rec", // "● REC" — universal recording indicator
   "ttsTab.apiExampleWs", // API code example — language-neutral

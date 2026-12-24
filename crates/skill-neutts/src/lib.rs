@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Workspace wrapper around [`rlx_neutts`] — adds NPY I/O, reference-code cache,
 //! HuggingFace download helpers, espeak phonemisation, and text preprocessing
 //! that `rlx_neutts 0.2.0` does not yet ship.

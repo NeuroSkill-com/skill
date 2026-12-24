@@ -220,6 +220,7 @@ zuna-rs             = { version = "0.2.0", default-features = false, features = 
 luna-rs             = { version = "0.1.0", default-features = false, features = ["rlx-cpu"], optional = true }
 tribev2             = { version = "0.1.0", default-features = false, features = ["rlx-cpu"], optional = true }
 skill-location      = { path = "../skill-location" }
+skill-suggest       = { path = "../skill-suggest" }
 skill-llm           = { path = "../skill-llm" }
 skill-tts            = { path = "../skill-tts" }
 skill-asr            = { path = "../skill-asr" }

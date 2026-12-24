@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Property-based tests for EEG signal processing primitives.
 
 #[cfg(all(test, not(feature = "rlx-fft")))]

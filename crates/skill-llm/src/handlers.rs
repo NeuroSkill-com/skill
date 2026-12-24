@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! HTTP/REST handlers for the LLM inference server.
 //!
 //! Mounted by `super::engine::router` under `/v1/*` paths.

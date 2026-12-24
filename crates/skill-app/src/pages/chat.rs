@@ -17,6 +17,7 @@
 
 use serde_json::{Value, json};
 use threers::ui::binding::Binding;
+use threers::ui::chrome::{self, SplitColumn};
 use threers::ui::components::ButtonKind;
 use threers::ui::environment::Token;
 use threers::ui::input::{Event, Input, Phase};
@@ -41,6 +42,10 @@ const T_LOADED: &str = "chat.loaded";
 const T_NEW: &str = "chat.new";
 const T_ARCHIVED: &str = "chat.archived";
 const T_PARAMS: &str = "chat.params";
+const T_HISTORY: &str = "chat.history";
+const T_SUGGEST: &str = "chat.suggest";
+/// Past questions kept for suggesting and Up/Down (`/v1/llm/chat/questions`).
+const HISTORY_LEN: usize = 200;
 const SESSIONS: &str = "/v1/llm/chat/sessions";
 const ARCHIVED: &str = "/v1/llm/chat/archived-sessions";
 
@@ -115,6 +120,18 @@ pub struct State {
     /// A new conversation begun from elsewhere (a question drafted): the
     /// last one, loaded as Ask opens, does not take its place.
     pub keep_new: bool,
+    /// Questions asked before, newest first (every conversation).
+    pub history: Vec<String>,
+    /// The model's ending of the question being typed: the whole question.
+    pub suggestion: Option<String>,
+    /// Up/Down walking the history: the one in the box.
+    pub recall: Option<usize>,
+    /// Escape put the suggestions away (until the next keystroke).
+    pub hide_suggestions: bool,
+    /// The chats' sidebar hidden (the toolbar's button).
+    pub sidebar_hidden: bool,
+    /// In a narrow window, which column shows: the chats or the conversation.
+    pub column: SplitColumn,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -154,10 +171,22 @@ pub enum Msg {
     Voice(bool),
     /// Drop an attachment, by its index.
     Unattach(usize),
+    /// The box changed (typing): suggestions follow it.
+    Draft(String),
+    /// A suggestion into the box.
+    UseSuggestion(String),
+    /// Tab: the first suggestion into the box. Whether there was one.
+    AcceptSuggestion,
+    /// Up (`-1`) / Down (`1`): an earlier / later question into the box.
+    Recall(i32),
+    HideSuggestions,
+    /// Show or hide the chats (in a narrow window: go to them).
+    ToggleSidebar,
 }
 
 pub fn on_enter() -> Vec<Request> {
     vec![
+        Request::post("/v1/llm/chat/questions", json!({ "q": "", "limit": HISTORY_LEN })).tagged(T_HISTORY),
         Request::Fetch(Fetch::get(SESSIONS, T_SESSIONS)),
         Request::Fetch(Fetch::get(ARCHIVED, T_ARCHIVED)),
         // The last conversation, as the web page opens on it.
@@ -288,6 +317,7 @@ impl State {
                 if self.generating {
                     return vec![];
                 }
+                self.column = SplitColumn::Content;
                 self.session = None;
                 self.messages.clear();
                 self.usage = None;
@@ -298,6 +328,8 @@ impl State {
                 if self.generating {
                     return vec![];
                 }
+                // Narrow: from the chats to the conversation.
+                self.column = SplitColumn::Content;
                 self.keep_new = false;
                 vec![
                     Request::post("/v1/llm/chat/load-session", json!({ "id": id })).tagged(T_LOADED),
@@ -410,12 +442,82 @@ impl State {
                 self.messages.truncate(i);
                 vec![]
             }
+            Msg::Draft(v) => {
+                self.recall = None;
+                self.hide_suggestions = false;
+                // The ending still fits while typing along it.
+                if self
+                    .suggestion
+                    .as_ref()
+                    .is_some_and(|full| !full.starts_with(v.as_str()) || full.len() <= v.len())
+                {
+                    self.suggestion = None;
+                }
+                self.draft = v;
+                // The model is asked on each keystroke; the daemon waits for a
+                // pause and answers only the last (none while it answers here).
+                if self.generating || self.draft.trim().chars().count() < 2 || self.suggestion.is_some() {
+                    return vec![];
+                }
+                vec![Request::post("/v1/llm/suggest-question", json!({ "draft": self.draft })).tagged(T_SUGGEST)]
+            }
+            Msg::UseSuggestion(text) => {
+                self.draft = text;
+                self.suggestion = None;
+                self.recall = None;
+                vec![]
+            }
+            Msg::AcceptSuggestion => {
+                let first = suggestions(self).into_iter().next();
+                match first {
+                    Some((text, _)) => self.update(Msg::UseSuggestion(text)),
+                    None => vec![],
+                }
+            }
+            Msg::Recall(step) => {
+                if self.history.is_empty() {
+                    return vec![];
+                }
+                let next = match (self.recall, step < 0) {
+                    (None, true) => Some(0),
+                    (None, false) => None,
+                    (Some(i), true) => Some((i + 1).min(self.history.len() - 1)),
+                    (Some(0), false) => None,
+                    (Some(i), false) => Some(i - 1),
+                };
+                self.recall = next;
+                self.suggestion = None;
+                self.draft = next.map(|i| self.history[i].clone()).unwrap_or_default();
+                vec![]
+            }
+            Msg::HideSuggestions => {
+                self.hide_suggestions = true;
+                vec![]
+            }
+            Msg::ToggleSidebar => {
+                self.sidebar_hidden = !self.sidebar_hidden;
+                // Narrow, it is one column at a time: the chats, or back.
+                self.column = if self.column == SplitColumn::Sidebar {
+                    SplitColumn::Content
+                } else {
+                    SplitColumn::Sidebar
+                };
+                vec![]
+            }
             Msg::Send => {
                 let text = self.draft.trim().to_string();
                 if (text.is_empty() && self.attachments.is_empty()) || self.generating {
                     return vec![];
                 }
                 self.draft.clear();
+                self.suggestion = None;
+                self.recall = None;
+                // Asked now: first in the history.
+                if !text.is_empty() {
+                    self.history.retain(|q| q != &text);
+                    self.history.insert(0, text.clone());
+                    self.history.truncate(HISTORY_LEN);
+                }
                 self.panel = Panel::None;
                 self.messages.push(Message {
                     role: "user".into(),
@@ -521,6 +623,26 @@ impl State {
             match f {
                 Fetched::Json { tag: T_SESSIONS, value } => self.sessions = value.as_array().cloned(),
                 Fetched::Json { tag: T_ARCHIVED, value } => self.archived = value.as_array().cloned(),
+                Fetched::Called {
+                    tag: T_HISTORY,
+                    response,
+                } => {
+                    self.history = response["questions"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|q| q.as_str().map(str::to_string)).collect())
+                        .unwrap_or_default();
+                }
+                // The ending for what is in the box now (an older one is dropped).
+                Fetched::Called {
+                    tag: T_SUGGEST,
+                    response,
+                } => {
+                    if response["draft"].as_str() == Some(self.draft.as_str())
+                        && let Some(rest) = response["completion"].as_str().filter(|c| !c.trim().is_empty())
+                    {
+                        self.suggestion = Some(format!("{}{rest}", self.draft));
+                    }
+                }
                 // The opened conversation's settings; one without, the defaults.
                 Fetched::Called {
                     tag: T_PARAMS,
@@ -591,6 +713,65 @@ pub struct Model {
     pub attachments: Vec<String>,
     /// There is a live brain state to put into the prompt.
     pub has_eeg: bool,
+    /// Under the box: the model's ending, then questions asked before.
+    pub suggestions: Vec<(String, Suggested)>,
+    pub sidebar_hidden: bool,
+    /// What is typed, to show the rest of a suggestion apart.
+    pub draft: String,
+}
+
+/// Where a suggestion comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Suggested {
+    /// The model's ending of the question being typed.
+    Model,
+    /// A question asked before.
+    History,
+}
+
+/// What to offer under the box: the model's ending of what is typed, then
+/// earlier questions that start with it (then those containing it); with
+/// nothing typed in a new conversation, the latest questions.
+fn suggestions(s: &State) -> Vec<(String, Suggested)> {
+    if s.hide_suggestions || s.generating || s.recall.is_some() {
+        return Vec::new();
+    }
+    let typed = s.draft.trim();
+    let mut out: Vec<(String, Suggested)> = Vec::new();
+    if let Some(full) = s
+        .suggestion
+        .as_ref()
+        .filter(|f| !typed.is_empty() && f.starts_with(s.draft.as_str()))
+    {
+        out.push((full.clone(), Suggested::Model));
+    }
+    if typed.is_empty() {
+        if s.messages.is_empty() {
+            out.extend(s.history.iter().take(4).map(|q| (q.clone(), Suggested::History)));
+        }
+        return out;
+    }
+    let low = typed.to_lowercase();
+    let (mut first, mut then): (Vec<&String>, Vec<&String>) = (Vec::new(), Vec::new());
+    for q in &s.history {
+        let ql = q.to_lowercase();
+        if ql == low || out.iter().any(|(o, _)| o == q) {
+            continue;
+        }
+        if ql.starts_with(&low) {
+            first.push(q);
+        } else if ql.contains(&low) {
+            then.push(q);
+        }
+    }
+    out.extend(
+        first
+            .into_iter()
+            .chain(then)
+            .take(4)
+            .map(|q| (q.clone(), Suggested::History)),
+    );
+    out
 }
 
 /// A conversation list as (id, name): its title, else how it starts.
@@ -632,6 +813,9 @@ pub fn model(s: &State, llm: Option<&Value>) -> Model {
         voice: s.voice.clone(),
         attachments: s.attachments.iter().map(|(n, _)| n.clone()).collect(),
         has_eeg: s.bands.is_some(),
+        suggestions: suggestions(s),
+        sidebar_hidden: s.sidebar_hidden,
+        draft: s.draft.clone(),
     }
 }
 
@@ -643,29 +827,58 @@ fn msg(m: Msg) -> Action {
 /// sends, Shift+Enter starts a new line. Returns the box the body goes in.
 pub fn frame(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeId) -> NodeId {
     use crate::widgets::color;
-    // As the web app's: the chats down the left; on the right the
-    // conversation scrolling, the composer kept at the bottom under it.
-    let page = ui.add_box(
+    // threers' split view: the chats in a sidebar beside the conversation,
+    // hidden and shown from the toolbar; in a narrow window one at a time,
+    // the conversation first, a Back button (and Alt+←) to the chats.
+    let split = chrome::split_view(
+        ui,
+        input,
+        shell,
         parent,
-        threers::style! { display: flex; flex-direction: row; flex: 1; min-height: 0; },
+        false,
+        240.0,
+        620.0,
+        Binding::new(|s: &Shell| s.chat.column, |s: &mut Shell, c| s.chat.column = c),
+        Binding::new(
+            |s: &Shell| !s.chat.sidebar_hidden,
+            |s: &mut Shell, on| s.chat.sidebar_hidden = !on,
+        ),
     );
-    let side = ui.add_box(
-        page,
-        threers::style! { display: flex; flex-direction: column; width: 230px; flex-shrink: 0; overflow: auto; padding: 0 12px 0 0; border: 0 1px 0 0; border-color: {color::BORDER()}; },
+    if let Some(&label) = ui.children(split.back).first() {
+        ui.set_text(label, format!("‹ {}", t("chat.sidebar.chats")));
+    }
+    ui.set_semantics(split.back, Semantics::new(Role::Button).label(t("chat.sidebar.chats")));
+    // The chats go in here (`side_of` finds it as the sidebar's first child).
+    ui.add_box(
+        split.sidebar,
+        threers::style! { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 8px 10px; },
     );
     let right = ui.add_box(
-        page,
-        threers::style! { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 0 0 0 20px; gap: 10px; },
+        split.content,
+        threers::style! { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; padding: 0 0 0 16px; gap: 10px; },
     );
-    // In a narrow window the chats go over the conversation, a few at a time.
-    let narrow = widgets::narrower_than(560.0);
-    ui.when_style(page, narrow.clone(), "flex-direction: column");
-    ui.when_style(
-        side,
-        narrow.clone(),
-        "width: 100%; max-height: 112px; padding: 0 0 8px 0; border-width: 0 0 1px 0",
+    ui.when_style(right, widgets::narrower_than(620.0), "padding: 8px 0 0 0");
+    // threers' inspector, at the trailing edge: the conversation's settings
+    // or the prompt templates; resized from its edge, closed with ✕ or
+    // Escape, a sheet over the lower half in a narrow window.
+    let row = ui.parent(split.content).unwrap_or(split.container);
+    let panel = chrome::inspector(
+        ui,
+        input,
+        shell,
+        row,
+        &t("chat.btn.params"),
+        Binding::new(
+            |s: &Shell| s.chat.panel != Panel::None,
+            |s: &mut Shell, on| {
+                if !on {
+                    s.chat.panel = Panel::None;
+                }
+            },
+        ),
+        320.0,
     );
-    ui.when_style(right, narrow, "padding: 10px 0 0 0; min-height: 0");
+    ui.set_semantics(panel.close, Semantics::new(Role::Button).label(t("common.close")));
     let body = ui.add_box(
         right,
         threers::style! { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; gap: 16px; },
@@ -683,7 +896,10 @@ pub fn frame(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeI
         right,
         threers::style! { display: flex; flex-direction: row; align-items: flex-end; gap: 8px; padding: 8px; border-radius: 16px; border: 1px 1px 1px 1px; border-color: {color::ACCENT()}; background: {color::TRACK()}; },
     );
-    let draft = Binding::new(|s: &Shell| s.chat.draft.clone(), |s: &mut Shell, v| s.chat.draft = v);
+    let draft = Binding::new(
+        |s: &Shell| s.chat.draft.clone(),
+        |s: &mut Shell, v| s.chat_msg(Msg::Draft(v)),
+    );
     let composer = text_editor(t("chat.inputPlaceholder"), draft, 2).after_build(|ui, input, _, node| {
         // The box round it is outlined already: no second ring in it.
         if let Some(&field) = ui.children(node).first() {
@@ -691,11 +907,24 @@ pub fn frame(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeI
         }
         input.on(node, Phase::Capture, |s: &mut Shell, _, e, cx| {
             let Event::Key { key, modifiers } = e else { return };
+            let one_line = !s.chat.draft.contains('\n');
             if key == "Enter" && !modifiers.shift {
                 s.chat_msg(Msg::Send);
             } else if key == "Escape" && s.chat.generating {
                 // Escape stops an answer that is coming.
                 s.chat_msg(Msg::Stop);
+            } else if key == "Escape" && !suggestions(&s.chat).is_empty() {
+                s.chat_msg(Msg::HideSuggestions);
+            } else if key == "Tab" && !modifiers.shift && !suggestions(&s.chat).is_empty() {
+                // Tab takes the first suggestion.
+                s.chat_msg(Msg::AcceptSuggestion);
+            } else if (key == "ArrowUp" || key == "ArrowDown")
+                && one_line
+                && (s.chat.draft.is_empty() || s.chat.recall.is_some())
+                && !s.chat.generating
+            {
+                // Up / Down: earlier questions, as in a shell.
+                s.chat_msg(Msg::Recall(if key == "ArrowUp" { -1 } else { 1 }));
             } else {
                 return;
             }
@@ -710,14 +939,86 @@ pub fn frame(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeI
     );
     field.update_with(ui, input, shell, vec![composer]);
     ui.add_box(bar, threers::style! { display: flex; flex-direction: row; gap: 8px; });
+    // Under the box: suggestions as one types (see `suggestions_el`).
+    ui.add_box(right, threers::style! { display: flex; flex-direction: column; });
     body
 }
 
-/// The chats' column, beside the conversation (see [`frame`]).
-fn side_of(ui: &Ui, body: NodeId) -> Option<NodeId> {
+/// The suggestions' slot `frame` put under the composer.
+fn suggestions_slot(ui: &Ui, body: NodeId) -> Option<NodeId> {
     let right = ui.parent(body)?;
-    let page = ui.parent(right)?;
-    ui.children(page).first().copied()
+    ui.children(right).get(3).copied()
+}
+
+/// Suggestions under the box, a row each: what is typed, then the rest
+/// dimmed; the first takes Tab. Clicked, it goes into the box.
+fn suggestions_el(m: &Model) -> Vec<El> {
+    m.suggestions
+        .iter()
+        .enumerate()
+        .map(|(i, (q, kind))| {
+            let (icon, help) = match kind {
+                Suggested::Model => (
+                    r#"<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/>"#,
+                    t("app.chat.suggestModel"),
+                ),
+                Suggested::History => (
+                    r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#,
+                    t("app.chat.suggestHistory"),
+                ),
+            };
+            // The typed part as typed, the rest dimmed (a model ending).
+            let typed = (*kind == Suggested::Model)
+                .then_some(m.draft.as_str())
+                .filter(|d| q.starts_with(d));
+            let words = match typed {
+                Some(d) => hstack(
+                    0.0,
+                    vec![
+                        text(d.to_string()).css("white-space: pre"),
+                        text(q[d.len()..].to_string())
+                            .foreground(Token::SecondaryText)
+                            .css("white-space: pre"),
+                    ],
+                ),
+                None => hstack(0.0, vec![text(q.clone())]),
+            };
+            let mut row = vec![
+                threers::ui::view::icon(icon, 13.0, 2.0)
+                    .foreground(Token::SecondaryText)
+                    .css("flex-shrink: 0"),
+                words.css("overflow: hidden; min-width: 0; flex: 1"),
+            ];
+            if i == 0 {
+                row.push(small_el(t("app.chat.suggestTab")).css("flex-shrink: 0"));
+            }
+            let pick = q.clone();
+            hstack(widgets::Space::XS, row)
+                .vertical_alignment(VerticalAlignment::Center)
+                .css("padding: 4px 10px; border-radius: 8px; cursor: pointer; font-size: 13px")
+                .hover("background: rgba(127,127,127,0.14)")
+                .help(help.clone())
+                .semantics(Semantics::new(Role::Button).label(format!("{help}: {q}")))
+                .on_click(move |s: &mut Shell, _| s.perform(msg(Msg::UseSuggestion(pick.clone()))))
+        })
+        .collect()
+}
+
+/// The chats' column, beside the conversation (see [`frame`]): the split
+/// view's row holds the sidebar, the content and the inspector.
+fn side_of(ui: &Ui, body: NodeId) -> Option<NodeId> {
+    let row = ui.parent(ui.parent(ui.parent(body)?)?)?;
+    let sidebar = *ui.children(row).first()?;
+    ui.children(sidebar).first().copied()
+}
+
+/// The inspector's (title, body), at the end of that row.
+fn panel_of(ui: &Ui, body: NodeId) -> Option<(NodeId, NodeId)> {
+    let row = ui.parent(ui.parent(ui.parent(body)?)?)?;
+    let panel = *ui.children(row).get(2)?;
+    let head = *ui.children(panel).first()?;
+    let title = *ui.children(head).first()?;
+    Some((title, *ui.children(panel).get(1)?))
 }
 
 /// The message box's field.
@@ -791,8 +1092,22 @@ fn phase_label(p: &str) -> String {
 
 pub fn render(ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell, parent: NodeId, m: &Model) {
     send_buttons(ui, input, shell, parent, m);
+    if let Some(slot) = suggestions_slot(ui, parent) {
+        widgets::mount(ui, input, shell, slot, suggestions_el(m));
+    }
     if let Some(side) = side_of(ui, parent) {
         widgets::mount(ui, input, shell, side, vec![sidebar(m)]);
+    }
+    if let Some((title, panel)) = panel_of(ui, parent) {
+        let (name, els) = match m.panel {
+            Panel::Settings => (t("chat.btn.params"), vec![settings_panel(m)]),
+            Panel::Templates => (t("chat.prompts.btn"), vec![templates_panel()]),
+            Panel::None => (String::new(), vec![]),
+        };
+        if !name.is_empty() {
+            ui.set_text(title, name);
+        }
+        widgets::mount(ui, input, shell, panel, els);
     }
     widgets::mount(ui, input, shell, parent, view(m));
 }
@@ -969,11 +1284,6 @@ fn conversation(m: &Model) -> El {
         els.push(hint);
     }
     els.extend(main);
-    match m.panel {
-        Panel::Settings => els.push(settings_panel(m)),
-        Panel::Templates => els.push(templates_panel()),
-        Panel::None => {}
-    }
     if m.messages.is_empty() {
         let stopped = m.server.as_ref().is_some_and(|(status, ..)| status == "stopped");
         els.push(muted_el(t(if stopped {
@@ -1077,6 +1387,13 @@ fn tools(m: &Model) -> (El, El) {
         |icon: &str, label: String, on: bool, m: Msg| threers::ui::view::toolbar_button(icon, label, on, act(msg(m)));
     let listening = matches!(m.voice, Voice::Listening | Voice::Starting);
     let mut row = vec![
+        // The chats' sidebar, shown and hidden.
+        tool(
+            r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>"#,
+            t("chat.sidebar.chats"),
+            !m.sidebar_hidden,
+            Msg::ToggleSidebar,
+        ),
         tool(
             r#"<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>"#,
             t("chat.btn.params"),
@@ -1218,6 +1535,74 @@ fn templates_panel() -> El {
     }
     c.push(small_el(t("chat.prompts.hint")));
     inset_group("", c)
+}
+
+#[cfg(test)]
+mod suggestion_tests {
+    use super::*;
+
+    fn with_history(qs: &[&str]) -> State {
+        let mut s = State::default();
+        s.receive(&[Fetched::Called {
+            tag: T_HISTORY,
+            response: json!({ "questions": qs }),
+        }]);
+        s
+    }
+
+    #[test]
+    fn earlier_questions_match_what_is_typed_prefix_first() {
+        let mut s = with_history(&["Why am I tired?", "How focused am I?", "Was I focused today?"]);
+        s.update(Msg::Draft("focus".into()));
+        let got: Vec<_> = suggestions(&s).into_iter().map(|(q, _)| q).collect();
+        assert_eq!(got, ["How focused am I?", "Was I focused today?"]);
+        s.update(Msg::Draft("how F".into()));
+        assert_eq!(suggestions(&s)[0].0, "How focused am I?");
+        // A new conversation, nothing typed: the latest questions.
+        s.update(Msg::Draft(String::new()));
+        assert_eq!(suggestions(&s).len(), 3);
+    }
+
+    #[test]
+    fn typing_asks_the_model_and_a_stale_answer_is_dropped() {
+        let mut s = with_history(&[]);
+        assert!(s.update(Msg::Draft("H".into())).is_empty(), "too short to ask");
+        let asked = s.update(Msg::Draft("How foc".into()));
+        assert!(matches!(&asked[..], [Request::Call { path, .. }] if path == "/v1/llm/suggest-question"));
+        // The answer for an older draft is not shown.
+        s.update(Msg::Draft("How focu".into()));
+        s.receive(&[Fetched::Called {
+            tag: T_SUGGEST,
+            response: json!({ "draft": "How foc", "completion": "used am I?" }),
+        }]);
+        assert!(s.suggestion.is_none());
+        s.receive(&[Fetched::Called {
+            tag: T_SUGGEST,
+            response: json!({ "draft": "How focu", "completion": "sed am I?" }),
+        }]);
+        assert_eq!(suggestions(&s)[0], ("How focused am I?".to_string(), Suggested::Model));
+        // Typing along it keeps it (and asks nothing); Tab takes it.
+        assert!(s.update(Msg::Draft("How focus".into())).is_empty());
+        s.update(Msg::AcceptSuggestion);
+        assert_eq!(s.draft, "How focused am I?");
+    }
+
+    #[test]
+    fn up_and_down_walk_the_history_and_sending_adds_to_it() {
+        let mut s = with_history(&["second", "first"]);
+        s.update(Msg::Recall(-1));
+        assert_eq!(s.draft, "second");
+        s.update(Msg::Recall(-1));
+        assert_eq!(s.draft, "first");
+        s.update(Msg::Recall(-1));
+        assert_eq!(s.draft, "first", "stays at the oldest");
+        s.update(Msg::Recall(1));
+        s.update(Msg::Recall(1));
+        assert_eq!(s.draft, "", "past the newest: back to an empty box");
+        s.update(Msg::Draft("first".into()));
+        s.update(Msg::Send);
+        assert_eq!(s.history, ["first", "second"], "asked again: first, once");
+    }
 }
 
 #[cfg(test)]

@@ -667,10 +667,16 @@ pub(crate) async fn activity_vscode_events_impl(
                     let removed = event.get("lines_removed").and_then(|v| v.as_u64()).unwrap_or(0);
                     let is_undo = event.get("undo").and_then(|v| v.as_bool()).unwrap_or(false);
                     if !path.is_empty() && (added > 0 || removed > 0) {
-                        let recent = store.get_recent_files(1, None);
-                        if let Some(fi) = recent.first().filter(|f| f.file_path == path) {
+                        // The file's own latest session (others may have come
+                        // since); one is started if the editor's focus event
+                        // came before the app did.
+                        let (focus, mood) = (eeg_focus.map(|f| f as f32), eeg_mood.map(|m| m as f32));
+                        let id = store.latest_interaction_id(path).or_else(|| {
+                            store.insert_file_interaction(path, "Visual Studio Code", "", language, "", "", now, focus, mood)
+                        });
+                        if let Some(id) = id {
                             let undo_est = if is_undo { added.max(removed) } else { 0 };
-                            store.insert_edit_chunk(fi.id, now, added, removed, 0, undo_est);
+                            store.insert_edit_chunk(id, now, added, removed, 0, undo_est);
                         }
                     }
                 }
@@ -747,9 +753,8 @@ pub(crate) async fn activity_vscode_events_impl(
                     store.insert_ai_event("suggestion_accepted", "copilot", path, language, now, eeg_focus, eeg_mood);
                     // Also record edit chunk if we have a recent file interaction.
                     let lines = (chars / 40).max(1);
-                    let recent = store.get_recent_files(1, None);
-                    if let Some(fi) = recent.first().filter(|f| f.file_path == path) {
-                        store.insert_edit_chunk(fi.id, now, lines, 0, 0, 0);
+                    if let Some(id) = store.latest_interaction_id(path) {
+                        store.insert_edit_chunk(id, now, lines, 0, 0, 0);
                     }
                 }
                 // AI code lifecycle events.
@@ -768,10 +773,15 @@ pub(crate) async fn activity_vscode_events_impl(
                 // File dwell time: how long developer spent in a file.
                 "file_dwell" => {
                     let dwell = event.get("dwell_secs").and_then(|v| v.as_u64()).unwrap_or(0);
+                    // The file's own latest session; the editor sends the time
+                    // so far as it goes, and only a longer one is kept.
                     if !path.is_empty() && dwell > 5 {
-                        let recent = store.get_recent_files(1, None);
-                        if let Some(fi) = recent.first().filter(|f| f.file_path == path) {
-                            store.update_file_interaction_duration(fi.id, dwell);
+                        let (focus, mood) = (eeg_focus.map(|f| f as f32), eeg_mood.map(|m| m as f32));
+                        let id = store.latest_interaction_id(path).or_else(|| {
+                            store.insert_file_interaction(path, "Visual Studio Code", "", language, "", "", now, focus, mood)
+                        });
+                        if let Some(id) = id {
+                            store.update_file_interaction_duration(id, dwell);
                         }
                     }
                 }

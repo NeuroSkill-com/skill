@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Copyright (C) 2026 NeuroSkill.com
+# Copyright (C) 2026–2027 NeuroSkill.com
 #
 # cli.sh — the project's commands in one place (run, test, release, package,
 # sync, clean). Runs from any working directory.
@@ -69,7 +69,7 @@ dist linux|Package the Linux distribution
 dist linux-system|Package the Linux system bundles
 brew cask|Generate the Homebrew cask
 # Git, across every submodule
-git [-n] <git args...>|Run in each submodule (deepest first), then here; -n prints only
+git [-n] <git args...>|Run in each submodule (deepest first), scripts/cli.repos, then here; -n prints only
 git add -A|Stage everything, everywhere
 git commit -am "..."|Commit each repo with changes; copies (neuroloop/skills) follow skills first
 git push|Push each repo, submodules before the repos that point at them
@@ -138,7 +138,25 @@ repos() {
       seen+="$dir "
     fi
   done < <(submodules | awk -F/ '{print NF"\t"$0}' | sort -rn -s -k1,1 | cut -f2-)
+  extra_repos
   echo "."
+}
+
+# Repositories beside this one that are not its submodules (scripts/cli.repos:
+# one path per line, relative to the repo; # starts a comment).
+extra_repos() {
+  local list="$ROOT/scripts/cli.repos" line
+  [ -f "$list" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%#*}"
+    line="$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    [ -n "$line" ] || continue
+    if git -C "$line" rev-parse --git-dir >/dev/null 2>&1; then
+      echo "$line"
+    else
+      echo "   (skipped $line: not a git repository)" >&2
+    fi
+  done < "$list"
 }
 
 # Fast-forward a copy (neuroloop/skills) to its primary checkout's HEAD, so the
@@ -205,7 +223,7 @@ git_all() {
   [ $# -gt 0 ] || { echo "usage: scripts/cli.sh git [-n] <git args…>" >&2; exit 2; }
   local sub="$1" dir primary failed=() skipped=0
   while IFS= read -r dir; do
-    echo "== ${dir/#./(skill)}"
+    if [ "$dir" = "." ]; then echo "== (skill)"; else echo "== $dir"; fi
     primary=""
     [ "$dir" = "." ] || primary="$(primary_of "$dir")"
     if [ "$dry" = 1 ]; then

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Rust target triple constants and Apple Mac hardware profiles.
 //!
 //! Build scripts resolve aliases like `mac-neo` to [`AARCH64_APPLE_DARWIN`] and

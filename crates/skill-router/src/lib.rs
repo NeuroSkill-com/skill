@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Pure-logic core of the WebSocket / HTTP command router.
 //!
 //! This crate contains everything that does **not** depend on the app's

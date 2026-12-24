@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 //! `skill-db` — DuckDB storage foundation: one shared instance per database file, and
 //! the one-time import of the SQLite stores that preceded it.

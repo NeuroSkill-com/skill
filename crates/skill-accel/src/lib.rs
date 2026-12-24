@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! One device-fallback policy for every model the daemon loads (LLM, TTS,
 //! speech recognition, text / EXG / screenshot embeddings, OCR, UMAP).
 //!

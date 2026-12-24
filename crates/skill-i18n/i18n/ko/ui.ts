@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -281,7 +281,7 @@ const ui: Record<string, string> = {
   "about.discord": "Discord",
   "about.tagline":
     "Muse, OpenBCI, Emotiv, IDUN 및 기타 BCI 기기를 위한 실시간 EXG 정신 상태 시스템 및 뇌 상태 모니터링.",
-  "about.copyright": "© 2025–2026 NeuroSkill.com",
+  "about.copyright": "© 2025–2027 NeuroSkill.com",
   "about.role.eugene": "수석 개발자 & EEG 신호 처리",
   "about.role.nataliya": "신경과학 및 뇌-컴퓨터 인터페이스",
   "about.ack":
@@ -545,6 +545,14 @@ const ui: Record<string, string> = {
   "app.chosen": "선택됨",
   "app.chat.tokens": "{prompt} + {completion} 토큰",
   "app.chat.readAloud": "답변 읽어 주기",
+  "app.chat.suggestModel": "추천 끝맺음 — Tab으로 사용",
+  "app.chat.suggestHistory": "이전에 한 질문",
+  "app.chat.suggestTab": "Tab",
+  "app.llm.suggest": "질문 추천",
+  "app.llm.suggestDesc": "질문을 입력하는 동안 나머지를 추천합니다. 즉시는 이전 질문에서 가져오며 모델이 필요 없습니다. 작은 모델(0.3GB 다운로드)은 더 많이 채워 줍니다.",
+  "app.llm.suggestLocal": "즉시",
+  "app.llm.suggestTiny": "+ 작은 모델",
+  "app.llm.suggestFull": "+ 채팅 모델",
   "app.chat.dropImage": "창에 이미지를 끌어다 놓으면 다음 메시지와 함께 보냅니다.",
   "app.chat.confirmDelete": "이 대화를 삭제할까요? 되돌릴 수 없습니다.",
   "app.step.decrease": "줄이기",

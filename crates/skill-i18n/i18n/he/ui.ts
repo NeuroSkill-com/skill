@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -279,7 +279,7 @@ const ui: Record<string, string> = {
   "about.discord": "Discord",
   "about.tagline":
     "מערכת EXG State of Mind בזמן אמת וניטור מצב מוחי עבור Muse, OpenBCI, Emotiv, IDUN ומכשירי BCI אחרים.",
-  "about.copyright": "© 2025–2026 NeuroSkill.com",
+  "about.copyright": "© 2025–2027 NeuroSkill.com",
   "about.role.eugene": "מפתח ראשי ועיבוד אותות EEG",
   "about.role.nataliya": "מדעי המוח וממשקי מוח-מחשב",
   "about.ack":
@@ -546,6 +546,14 @@ const ui: Record<string, string> = {
   "app.chosen": "נבחר",
   "app.chat.tokens": "{prompt} + {completion} טוקנים",
   "app.chat.readAloud": "הקרא תשובות בקול",
+  "app.chat.suggestModel": "סיום מוצע — Tab לשימוש",
+  "app.chat.suggestHistory": "נשאל בעבר",
+  "app.chat.suggestTab": "Tab",
+  "app.llm.suggest": "הצעות בשאלה",
+  "app.llm.suggestDesc": "בזמן הקלדת שאלה: ההמשך שלה. מיידי מגיע מהשאלות הקודמות שלכם ולא צריך מודל; המודל הקטן (הורדה של 0.3 GB) משלים יותר.",
+  "app.llm.suggestLocal": "מיידי",
+  "app.llm.suggestTiny": "+ מודל קטן",
+  "app.llm.suggestFull": "+ מודל הצ׳אט",
   "app.chat.dropImage": "גרור תמונה לחלון כדי לשלוח אותה עם ההודעה הבאה.",
   "app.chat.confirmDelete": "למחוק את השיחה? לא ניתן לבטל פעולה זו.",
   "app.step.decrease": "הקטן",

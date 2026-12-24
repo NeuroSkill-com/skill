@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -276,7 +276,7 @@ const ui: Record<string, string> = {
   "about.acknowledgements": "致谢",
   "about.discord": "Discord",
   "about.tagline": "实时 EXG 脑状态监测系统，支持 Muse、OpenBCI、Emotiv、IDUN 及其他 BCI 设备。",
-  "about.copyright": "© 2025–2026 NeuroSkill.com",
+  "about.copyright": "© 2025–2027 NeuroSkill.com",
   "about.role.eugene": "首席开发者 & EEG 信号处理",
   "about.role.nataliya": "神经科学与脑机接口",
   "about.ack":
@@ -538,6 +538,14 @@ const ui: Record<string, string> = {
   "app.chosen": "已选择",
   "app.chat.tokens": "{prompt} + {completion} 个令牌",
   "app.chat.readAloud": "朗读回复",
+  "app.chat.suggestModel": "建议的结尾 — 按 Tab 使用",
+  "app.chat.suggestHistory": "以前问过",
+  "app.chat.suggestTab": "Tab",
+  "app.llm.suggest": "提问建议",
+  "app.llm.suggestDesc": "输入问题时补全其余部分。即时来自你以前的问题,无需模型;小模型(需下载 0.3 GB)可补全更多。",
+  "app.llm.suggestLocal": "即时",
+  "app.llm.suggestTiny": "+ 小模型",
+  "app.llm.suggestFull": "+ 聊天模型",
   "app.chat.dropImage": "将图片拖到窗口上，即可随下一条消息一起发送。",
   "app.chat.confirmDelete": "删除此对话？此操作无法撤销。",
   "app.step.decrease": "减少",

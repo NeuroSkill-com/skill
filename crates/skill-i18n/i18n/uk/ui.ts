@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -273,7 +273,7 @@ const ui: Record<string, string> = {
   "about.discord": "Discord",
   "about.tagline":
     "EXG State of Mind система реального часу та моніторинг стану мозку для Muse, OpenBCI, Emotiv, IDUN та інших BCI-пристроїв.",
-  "about.copyright": "© 2025–2026 NeuroSkill.com",
+  "about.copyright": "© 2025–2027 NeuroSkill.com",
   "about.role.eugene": "Провідний розробник та обробка сигналів ЕЕГ",
   "about.role.nataliya": "Нейронаука та інтерфейси мозок-комп'ютер",
   "about.ack":
@@ -565,6 +565,14 @@ const ui: Record<string, string> = {
   "app.chosen": "Вибрано",
   "app.chat.tokens": "{prompt} + {completion} токенів",
   "app.chat.readAloud": "Читати відповіді вголос",
+  "app.chat.suggestModel": "Запропоноване закінчення — Tab, щоб узяти",
+  "app.chat.suggestHistory": "Питали раніше",
+  "app.chat.suggestTab": "Tab",
+  "app.llm.suggest": "Підказки в запитаннях",
+  "app.llm.suggestDesc": "Поки ви пишете запитання — його продовження. Миттєво — з ваших попередніх запитань, без моделі; мала модель (0,3 ГБ) підказує більше.",
+  "app.llm.suggestLocal": "Миттєво",
+  "app.llm.suggestTiny": "+ Мала модель",
+  "app.llm.suggestFull": "+ Модель чату",
   "app.chat.dropImage": "Перетягніть зображення у вікно, щоб надіслати його з наступним повідомленням.",
   "app.chat.confirmDelete": "Видалити цю розмову? Це не можна скасувати.",
   "app.step.decrease": "Зменшити",

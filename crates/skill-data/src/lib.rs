@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! `skill-data` — pure data, storage, and utility modules for NeuroSkill.
 //!
 //! This crate contains modules with zero AppState coupling:

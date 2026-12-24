@@ -1046,6 +1046,212 @@ fn wire_download_state(s: &skill_llm::catalog::DownloadState) -> skill_daemon_co
     }
 }
 
+/// Where getting a model ready for a chat stands (sent to a streaming client).
+#[cfg(feature = "llm")]
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub(crate) enum LlmPrep {
+    /// Fetching the weights.
+    Download {
+        model: String,
+        progress: f32,
+        done_mb: u64,
+        total_mb: u64,
+    },
+    /// Loading them.
+    Loading { model: String, elapsed_secs: u64 },
+}
+
+/// One at a time: two chats arriving together load one model, not two.
+#[cfg(feature = "llm")]
+static PREP_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A running model for a chat, whatever it takes: the weights downloaded if
+/// they are not on disk (resumed if paused), then loaded. `on` hears each
+/// step; the error is one a user can act on.
+#[cfg(feature = "llm")]
+pub(crate) async fn ensure_llm_ready(
+    state: &AppState,
+    mut on: impl FnMut(LlmPrep),
+) -> Result<std::sync::Arc<skill_llm::LlmServerState>, String> {
+    use skill_llm::catalog::DownloadState;
+    let running = || state.llm_state_cell.lock().ok().and_then(|g| g.clone());
+    if let Some(srv) = running() {
+        return Ok(srv);
+    }
+    let _one = PREP_LOCK.lock().await;
+    if let Some(srv) = running() {
+        return Ok(srv);
+    }
+
+    // The model: the one chosen, else one on disk, else the recommended one.
+    let (filename, size_gb, local_path) = {
+        let cat = state
+            .llm_catalog
+            .lock()
+            .map_err(|_| "the model catalog is unavailable".to_string())?;
+        let models: Vec<_> = cat.entries.iter().filter(|e| !e.is_mmproj).collect();
+        let pick = models
+            .iter()
+            .find(|e| e.filename == cat.active_model)
+            .or_else(|| models.iter().find(|e| matches!(e.state, DownloadState::Downloaded)))
+            .or_else(|| models.iter().find(|e| e.recommended))
+            .or_else(|| models.iter().min_by(|a, b| a.size_gb.total_cmp(&b.size_gb)))
+            .ok_or_else(|| "there is no language model in the catalog".to_string())?;
+        (pick.filename.clone(), pick.size_gb, pick.local_path.clone())
+    };
+    let model = filename.trim_end_matches(".gguf").to_string();
+    let total_mb = (size_gb * 1024.0).round().max(0.0) as u64;
+
+    // Marked downloaded, but the file is gone (deleted by hand): fetch it again.
+    if matches!(
+        current_download_state(state, &filename),
+        Some(DownloadState::Downloaded)
+    ) && !local_path.as_deref().is_some_and(std::path::Path::exists)
+    {
+        set_download_state(
+            state,
+            &filename,
+            DownloadState::NotDownloaded,
+            Some("File missing; downloading again".into()),
+        );
+    }
+
+    // Download (or resume) until on disk.
+    if !matches!(
+        current_download_state(state, &filename),
+        Some(DownloadState::Downloaded)
+    ) {
+        let req = Json(LlmFilenameRequest {
+            filename: filename.clone(),
+        });
+        if matches!(current_download_state(state, &filename), Some(DownloadState::Paused)) {
+            let _ = llm_download_resume_impl(State(state.clone()), req).await;
+        } else {
+            let _ = llm_download_start_impl(State(state.clone()), req).await;
+        }
+        loop {
+            // Done only once the download task has finished and written the
+            // catalog: the live progress says "downloaded" a moment before the
+            // catalog has the file, and the start reads the catalog.
+            let task_running = state.llm_downloads.contains_key(&filename);
+            let catalog_state = state.llm_catalog.lock().ok().and_then(|c| {
+                c.entries
+                    .iter()
+                    .find(|e| e.filename == filename)
+                    .map(|e| e.state.clone())
+            });
+            let settled = if task_running { None } else { catalog_state };
+            match settled.or_else(|| {
+                current_download_state(state, &filename).filter(|s| !matches!(s, DownloadState::Downloaded))
+            }) {
+                Some(DownloadState::Downloaded) => break,
+                Some(DownloadState::Failed) | Some(DownloadState::Cancelled) => {
+                    let why = state
+                        .llm_catalog
+                        .lock()
+                        .ok()
+                        .and_then(|c| {
+                            c.entries
+                                .iter()
+                                .find(|e| e.filename == filename)
+                                .and_then(|e| e.status_msg.clone())
+                        })
+                        .unwrap_or_default();
+                    return Err(format!(
+                        "downloading {model} did not finish{}",
+                        if why.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {why}")
+                        }
+                    ));
+                }
+                _ => {}
+            }
+            let progress = state
+                .llm_downloads
+                .get_cloned(&filename)
+                .and_then(|p| p.lock().ok().map(|g| g.progress))
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0);
+            on(LlmPrep::Download {
+                model: model.clone(),
+                progress,
+                done_mb: (progress as f64 * total_mb as f64) as u64,
+                total_mb,
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    }
+
+    // Load: the start returns once loaded; report the time as it goes.
+    let started = std::time::Instant::now();
+    // Said at once: a quick start still has the first generation to warm up.
+    on(LlmPrep::Loading {
+        model: model.clone(),
+        elapsed_secs: 0,
+    });
+    let st = state.clone();
+    let mut start = tokio::spawn(async move { llm_server_start_impl(State(st)).await });
+    let result = loop {
+        tokio::select! {
+            r = &mut start => break r.map_err(|e| e.to_string())?,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {
+                on(LlmPrep::Loading { model: model.clone(), elapsed_secs: started.elapsed().as_secs() });
+            }
+        }
+    };
+    if let Some(srv) = running() {
+        return Ok(srv);
+    }
+    let why = result.0.get("error").and_then(|e| e.as_str()).map(str::to_string);
+    Err(why.unwrap_or_else(|| format!("{model} did not start")))
+}
+
+/// `POST /v1/llm/ensure`: get a model running (download and load it if
+/// need be) for a client that wants to show the wait before it asks. With
+/// `Accept: text/event-stream`, the steps stream as `data: {"phase": …}`
+/// events, ending with `{"phase":"ready","model":…}` or `{"error":…}`;
+/// otherwise the answer comes once ready: `{"ok":true,"model":…}`.
+#[cfg(feature = "llm")]
+pub(crate) async fn llm_ensure_impl(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let wants_stream = headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("text/event-stream"));
+    if !wants_stream {
+        return match ensure_llm_ready(&state, |_| {}).await {
+            Ok(srv) => Json(serde_json::json!({ "ok": true, "model": srv.model_name })).into_response(),
+            Err(why) => Json(serde_json::json!({ "ok": false, "error": why })).into_response(),
+        };
+    }
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<axum::body::Bytes, std::io::Error>>();
+    tokio::spawn(async move {
+        let progress = tx.clone();
+        let end = match ensure_llm_ready(&state, move |p| {
+            let _ = progress.send(Ok(format!("data: {}\n\n", serde_json::json!(p)).into()));
+        })
+        .await
+        {
+            Ok(srv) => serde_json::json!({ "phase": "ready", "model": srv.model_name }),
+            Err(why) => serde_json::json!({ "error": why }),
+        };
+        let _ = tx.send(Ok(format!("data: {end}\n\n").into()));
+    });
+    axum::response::Response::builder()
+        .header("Content-Type", "text/event-stream")
+        .header("Cache-Control", "no-cache")
+        .body(axum::body::Body::from_stream(
+            tokio_stream::wrappers::UnboundedReceiverStream::new(rx),
+        ))
+        .unwrap_or_else(|_| Json(serde_json::json!({ "ok": false, "error": "stream setup failed" })).into_response())
+}
+
 pub(crate) async fn llm_download_start_impl(
     State(state): State<AppState>,
     Json(req): Json<LlmFilenameRequest>,

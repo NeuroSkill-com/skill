@@ -5,12 +5,9 @@
 //! per version. A port of src/routes/whats-new.
 
 use serde_json::json;
-use threers::ui::binding::Binding;
 use threers::ui::components::ButtonKind;
-use threers::ui::environment::Token;
-use threers::ui::input::Input;
+use threers::ui::prelude::*;
 use threers::ui::view::{button, hstack, inset_group, search_field, text, title_bar};
-use threers::ui::{NodeId, Ui};
 
 use crate::daemon::Request;
 use crate::i18n::{t, tf};

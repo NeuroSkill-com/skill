@@ -26,7 +26,7 @@ skill-i18n = { path = "../skill-i18n" }
 # Its GitHub main, pinned in Cargo.lock (as rlx is): the window, present and
 # UI fixes the app needs are past the crates.io 0.1.0 release. Locally,
 # .cargo/threers-local.toml can point it at ../threers.
-threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel"] }
+threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel", "clipboard"] }
 winit = "0.30"
 # Screen readers: threers' accessibility tree told to the system.
 accesskit_winit = "0.34"

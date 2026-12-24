@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! GPU-accelerated FFT via RLX — Metal on macOS, CUDA → wgpu → CPU elsewhere.
 //!
 //! Provides the same `fft_batch` / `ifft_batch` / `psd` surface as `cpu_fft`

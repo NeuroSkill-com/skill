@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Measurement (not a gate; `--ignored`): which FFT backends this build can
 //! use here, and how fast each is on the live DSP's batch (32 ch × 1024,
 //! forward + inverse). A backend only counts if `fft::set_backend` accepts it,

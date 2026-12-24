@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Measurement (not a gate; `--ignored`), kept as the evidence for running the
 //! live DSP on CPU: EEG FFT latency on Metal while another thread
 //! keeps the shared rlx command queue busy, as the TTS warm-up does.

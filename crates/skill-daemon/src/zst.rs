@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 //! zstd for the terminal logs, in pure Rust (`structured-zstd`). The frames
 //! are standard: logs the C library wrote before decode the same.

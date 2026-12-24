@@ -485,6 +485,13 @@ fn models(m: &Model) -> Vec<El> {
     els
 }
 
+/// The suggestion modes (`LlmConfig::suggest`), with their labels.
+const SUGGEST: [(&str, &str); 3] = [
+    ("local", "app.llm.suggestLocal"),
+    ("tiny", "app.llm.suggestTiny"),
+    ("full", "app.llm.suggestFull"),
+];
+
 fn inference(m: &Model, cfg: &Value) -> El {
     let i = |k: &str| cfg.get(k).and_then(Value::as_i64);
     let s = |k: &str| cfg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -544,6 +551,16 @@ fn inference(m: &Model, cfg: &Value) -> El {
                     .map(|(v, l)| (l, set("ctx_size", v.map_or(Value::Null, |n| json!(n)))))
                     .collect(),
                 ctx_at,
+            ),
+        ),
+        // The Ask box's suggestions: the local model always; the models opt-in.
+        setting_el(
+            &t("app.llm.suggest"),
+            None,
+            &t("app.llm.suggestDesc"),
+            choices_el(
+                SUGGEST.iter().map(|(v, l)| (t(l), set("suggest", json!(v)))).collect(),
+                SUGGEST.iter().position(|(v, _)| *v == s("suggest")).or(Some(0)),
             ),
         ),
         setting_el(

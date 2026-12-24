@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! SSVEP settings: detector tuning and the layouts a run can show.
 //!
 //! A *layout* is one or more *pages* of targets. Target `i` of every page

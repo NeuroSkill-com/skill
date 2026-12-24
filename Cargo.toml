@@ -34,6 +34,7 @@ members = [
     "crates/skill-lsl",
     "crates/skill-llm",
     "crates/skill-location",
+    "crates/skill-suggest",
     "crates/skill-permissions",
     "crates/skill-extensions",
     "crates/skill-sign",

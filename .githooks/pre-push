@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Copyright (C) 2026 NeuroSkill.com
+# Copyright (C) 2026–2027 NeuroSkill.com
 #
 # Pre-push: the `push` tier of scripts/check.mjs — the full check list, scoped
 # to what this push changes. PREPUSH_FULL=1 runs the unscoped `full` tier.

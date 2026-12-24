@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Wall-clock time, time zones and date parsing for the workspace.
 //!
 //! The rest of the workspace asks for times here, in its own terms (Unix
