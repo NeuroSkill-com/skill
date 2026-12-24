@@ -121,6 +121,7 @@ pub fn router() -> Router<AppState> {
         .route("/search/eeg", post(search_eeg))
         .route("/search/eeg/stream", post(search_eeg_stream))
         .route("/analysis/umap-all/stream", post(super::umap_all::umap_all_stream))
+        .route("/analysis/map-thumb", post(super::umap_all::map_thumb))
         .route("/search/compare", post(compare_search))
         .route("/search/commands", post(search_commands))
         .route("/search/body", post(search_body))

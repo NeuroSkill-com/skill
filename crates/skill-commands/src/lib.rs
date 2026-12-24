@@ -34,6 +34,7 @@ use skill_data::duck::params;
 
 use skill_constants::{hnsw_index_file_for, HNSW_INDEX_FILE, LABELS_FILE};
 
+pub mod align;
 pub mod graph;
 pub use graph::{dot_edge_label, dot_esc, dot_node_label, generate_dot, generate_svg, generate_svg_3d, SvgLabels};
 

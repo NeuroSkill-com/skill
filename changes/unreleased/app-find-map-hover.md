@@ -1,0 +1,5 @@
+### Features
+
+- **Find's map tells what a point is**: hovering a point rings it in white and shows a card under the map: its kind, when (to the second; a label's whole stretch), whether the search found it, the label's text or the screenshot's app and window, and its EEG cluster. A screenshot's card shows its thumbnail (the engine's new `POST /v1/analysis/map-thumb`, 160 px PNG, read only from the screenshots folder). The 3D view finds the point under the pointer with the picture's own projection, and tells the page only when it changes (`scatter3d::view_hovered`).
+- **The map shows the EEG's clusters**: the engine clusters the EEG points in the shared space (k-means, the number of clusters from 2 to 8 picked by silhouette) and gives every point, of any kind, the cluster of the EEG centre it is nearest. "Colour by EEG cluster" in the legend colours the map by them, with each cluster's colour and size; "Colour by kind" goes back.
+- **The snapshot driver can hover**: `--do hover:X,Y` moves the pointer without a press.

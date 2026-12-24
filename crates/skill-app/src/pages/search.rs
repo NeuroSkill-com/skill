@@ -39,6 +39,8 @@ const T_UMAP: &str = "search.umap";
 const T_RECORDINGS: &str = "search.recordings";
 /// The map of everything searched (`/v1/analysis/umap-all/stream`).
 pub const MAP_TAG: &str = "search.map";
+/// A screenshot's thumbnail for the map's hover card.
+const T_THUMB: &str = "search.thumb";
 /// The map's kinds, in the order they stand (left to right).
 const MAP_KINDS: [&str; 4] = ["text", "images", "body", "eeg"];
 /// The windows offered, in minutes: the last this many (every kind of
@@ -103,6 +105,12 @@ pub struct State {
     /// The map's edges (see [`links`]), and whether they are hidden.
     pub map_links: Vec<Link>,
     pub hide_links: bool,
+    /// The point the pointer is over (kind, point), and a screenshot's
+    /// thumbnail (its file, the picture once read).
+    pub hover: Option<(&'static str, usize)>,
+    pub thumb: Option<(String, Option<threers::ui::image::ImageRef>)>,
+    /// The map coloured by EEG cluster, not by kind.
+    pub by_cluster: bool,
     /// Labels, screenshots, the body: asked for, not yet answered.
     pub text_pending: bool,
     pub images_pending: bool,
@@ -127,6 +135,15 @@ pub struct MapCloud {
     pub points: Vec<([f32; 3], bool)>,
     /// Each point's time (from, to: unix seconds; a label's its stretch).
     pub times: Vec<(f64, f64)>,
+    /// Laid out in the one space every kind shares (aligned to the EEG by
+    /// `pairs` moments; the EEG's own: none), not on its own.
+    pub shared: bool,
+    pub pairs: Option<u64>,
+    /// Each point's label (a label's text, a screenshot's app and window),
+    /// file (a screenshot's, for its thumbnail) and EEG cluster.
+    pub labels: Vec<String>,
+    pub files: Vec<String>,
+    pub clusters: Vec<Option<usize>>,
     /// Why it has none (`too_few`, an error).
     pub reason: Option<String>,
 }
@@ -271,6 +288,10 @@ pub enum Msg {
     ToggleEach,
     /// Show (or not) the map's edges.
     ToggleLinks,
+    /// The pointer moved onto a point of the map (kind, point), or off.
+    Hover(Option<(&'static str, usize)>),
+    /// Colour the map by EEG cluster, or by kind.
+    ToggleClusters,
     Search,
 }
 
@@ -344,6 +365,31 @@ impl State {
             Msg::ToggleLinks => {
                 self.hide_links = !self.hide_links;
                 vec![]
+            }
+            Msg::ToggleClusters => {
+                self.by_cluster = !self.by_cluster;
+                vec![]
+            }
+            Msg::Hover(at) => {
+                if at == self.hover {
+                    return vec![];
+                }
+                self.hover = at;
+                // A screenshot: its thumbnail, once.
+                let file = at
+                    .and_then(|(k, i)| self.map.get(k).and_then(|c| c.files.get(i)).cloned())
+                    .filter(|f| !f.is_empty());
+                match file {
+                    Some(f) if self.thumb.as_ref().is_none_or(|(had, _)| *had != f) => {
+                        self.thumb = Some((f.clone(), None));
+                        vec![Request::Fetch(Fetch::post(
+                            "/v1/analysis/map-thumb",
+                            json!({ "file": f }),
+                            T_THUMB,
+                        ))]
+                    }
+                    _ => vec![],
+                }
             }
         }
     }
@@ -483,22 +529,23 @@ impl State {
             match &s.event {
                 StreamEvent::Data(v) => {
                     if let Some(kind) = v["kind"].as_str() {
-                        let (points, times) = v["points"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|p| {
-                                let c = |k: &str| p[k].as_f64().filter(|x| x.is_finite()).map(|x| x as f32);
-                                let t0 = p["t0"].as_f64().unwrap_or(f64::NAN);
-                                let t1 = p["t1"].as_f64().unwrap_or(t0);
-                                Some((
-                                    ([c("x")?, c("y")?, c("z")?], p["hit"].as_bool().unwrap_or(false)),
-                                    (t0, t1),
-                                ))
-                            })
-                            .unzip();
-                        let reason = v["reason"].as_str().map(str::to_string);
-                        self.map.insert(kind.to_string(), MapCloud { points, times, reason });
+                        let mut cloud = MapCloud::default();
+                        for p in v["points"].as_array().into_iter().flatten() {
+                            let c = |k: &str| p[k].as_f64().filter(|x| x.is_finite()).map(|x| x as f32);
+                            let (Some(x), Some(y), Some(z)) = (c("x"), c("y"), c("z")) else {
+                                continue;
+                            };
+                            let t0 = p["t0"].as_f64().unwrap_or(f64::NAN);
+                            cloud.points.push(([x, y, z], p["hit"].as_bool().unwrap_or(false)));
+                            cloud.times.push((t0, p["t1"].as_f64().unwrap_or(t0)));
+                            cloud.labels.push(p["label"].as_str().unwrap_or("").to_string());
+                            cloud.files.push(p["file"].as_str().unwrap_or("").to_string());
+                            cloud.clusters.push(p["cluster"].as_u64().map(|c| c as usize));
+                        }
+                        cloud.reason = v["reason"].as_str().map(str::to_string);
+                        cloud.shared = v["shared"].as_bool().unwrap_or(false);
+                        cloud.pairs = v["pairs"].as_u64();
+                        self.map.insert(kind.to_string(), cloud);
                         self.map_links = links(&self.map, &self.eeg);
                     }
                 }
@@ -556,6 +603,7 @@ impl State {
         self.map_of = id;
         self.map.clear();
         self.map_links.clear();
+        self.hover = None;
         self.map_pending = true;
         let mut found: Vec<i64> = self.moments.values().map(|m| m.at).collect();
         found.sort_unstable();
@@ -686,6 +734,18 @@ impl State {
                     self.body_pending = false;
                     self.body.results = Some(value["results"].as_array().cloned().unwrap_or_default());
                 }
+                // (a small PNG: read here, as it arrives)
+                T_THUMB => {
+                    use base64::Engine as _;
+                    let picture = value["png"]
+                        .as_str()
+                        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+                        .and_then(|b| threers::decode_png(&b).ok())
+                        .and_then(|p| threers::ui::image::Image::new(p.width, p.height, p.rgba).ok());
+                    if let Some((_, slot)) = self.thumb.as_mut() {
+                        *slot = picture;
+                    }
+                }
                 T_IMAGES => {
                     self.images_pending = false;
                     self.images = Some(value.as_array().cloned().unwrap_or_default());
@@ -710,6 +770,9 @@ pub struct Model {
     pub map: Vec<(&'static str, MapCloud)>,
     pub map_links: Vec<Link>,
     pub hide_links: bool,
+    pub hover: Option<(&'static str, usize)>,
+    pub thumb: Option<(String, Option<threers::ui::image::ImageRef>)>,
+    pub by_cluster: bool,
     pub map_pending: bool,
     pub map_angle: crate::pages::compare::Angle,
     pub moments: Vec<(Moment, Option<String>)>,
@@ -762,6 +825,9 @@ pub fn model(s: &State) -> Model {
         map_angle: s.map_angle.clone(),
         map_links: if s.hide_links { vec![] } else { s.map_links.clone() },
         hide_links: s.hide_links,
+        hover: s.hover,
+        thumb: s.thumb.clone(),
+        by_cluster: s.by_cluster,
         moments,
         show_each: s.show_each,
         text_pending: s.text_pending,
@@ -1073,9 +1139,29 @@ fn map_kind(kind: &str) -> (threers::ui::Rgba, String) {
 /// their spaces are not one), found points bright, the rest dim; under it
 /// each kind's colour, name, count, and why one has none.
 fn map_el(m: &Model) -> Vec<El> {
-    let shown: Vec<&(&str, MapCloud)> = m.map.iter().filter(|(_, c)| !c.points.is_empty()).collect();
+    let shown: Vec<&(&'static str, MapCloud)> = m.map.iter().filter(|(_, c)| !c.points.is_empty()).collect();
     let mut clouds = vec![];
+    // Which (kind, point) each drawn point is, cloud by cloud (for hover).
+    let mut index: Vec<Vec<(&'static str, usize)>> = vec![];
+    // Coloured by EEG cluster: a cloud a cluster (every kind's points in it).
+    let by_cluster = m.by_cluster && shown.iter().any(|(_, c)| c.clusters.iter().any(Option::is_some));
+    // (a cluster's points, and which (kind, point) each is)
+    type Members = (Vec<[f32; 3]>, Vec<(&'static str, usize)>);
+    let mut cluster_clouds: std::collections::BTreeMap<usize, Members> = Default::default();
     let mut placed_of: std::collections::HashMap<&str, Vec<[f32; 3]>> = Default::default();
+    // In one space (aligned): fitted together, round the middle; else each
+    // on its own, side by side.
+    let shared = !shown.is_empty() && shown.iter().all(|(_, c)| c.shared);
+    let together: Vec<([f32; 3], bool)> = if shared {
+        fit_cloud(
+            &shown.iter().flat_map(|(_, c)| c.points.clone()).collect::<Vec<_>>(),
+            0.0,
+            0.85,
+        )
+    } else {
+        vec![]
+    };
+    let mut offset = 0;
     for (i, (kind, cloud)) in shown.iter().enumerate() {
         let (colour, _) = map_kind(kind);
         // (spread along x, each in a box of its own)
@@ -1089,13 +1175,50 @@ fn map_el(m: &Model) -> Vec<El> {
         } else {
             0.9 / shown.len() as f32
         };
-        let placed = fit_cloud(&cloud.points, centre, radius);
+        let placed = if shared {
+            let mine = together[offset..offset + cloud.points.len()].to_vec();
+            offset += cloud.points.len();
+            mine
+        } else {
+            fit_cloud(&cloud.points, centre, radius)
+        };
         placed_of.insert(*kind, placed.iter().map(|p| p.0).collect());
-        let (hits, rest): (Vec<_>, Vec<_>) = placed.into_iter().partition(|p| p.1);
+        if by_cluster {
+            for (i, p) in placed.iter().enumerate() {
+                if let Some(c) = cloud.clusters.get(i).copied().flatten() {
+                    let e = cluster_clouds.entry(c).or_default();
+                    e.0.push(p.0);
+                    e.1.push((*kind, i));
+                }
+            }
+            continue;
+        }
+        let (mut hits, mut rest) = (vec![], vec![]);
+        for (i, p) in placed.iter().enumerate() {
+            if p.1 {
+                hits.push((p.0, (*kind, i)));
+            } else {
+                rest.push((p.0, (*kind, i)));
+            }
+        }
         let dim = [colour[0], colour[1], colour[2], 0.45];
+        index.push(rest.iter().map(|r| r.1).collect());
         clouds.push((rest.into_iter().map(|p| p.0).collect::<Vec<_>>(), dim));
         // (found: bright, drawn last, on top)
+        index.push(hits.iter().map(|r| r.1).collect());
         clouds.push((hits.into_iter().map(|p| p.0).collect(), [1.0, 0.85, 0.3, 1.0]));
+    }
+    for (c, (points, who)) in cluster_clouds {
+        clouds.push((points, cluster_colour(c)));
+        index.push(who);
+    }
+    // The point hovered, ringed in white, on top.
+    let hovered = m
+        .hover
+        .and_then(|(k, i)| placed_of.get(k).and_then(|p| p.get(i)).copied().map(|p| (p, (k, i))));
+    if let Some((p, who)) = hovered {
+        clouds.push((vec![p], [1.0, 1.0, 1.0, 1.0]));
+        index.push(vec![who]);
     }
     // The edges: the same moment across kinds (in the two kinds' colours'
     // mean), a searched moment to one it found (yellow).
@@ -1121,14 +1244,21 @@ fn map_el(m: &Model) -> Vec<El> {
         .collect();
     let mut out = vec![];
     if !clouds.is_empty() {
-        out.push(super::scatter3d::view_with_edges(
+        // (a drawn point is told back as the (kind, point) it is)
+        let on_hover: super::scatter3d::OnHover = std::rc::Rc::new(move |s: &mut Shell, at: Option<(usize, usize)>| {
+            let who = at.and_then(|(c, i)| index.get(c).and_then(|v| v.get(i)).copied());
+            s.perform(msg(Msg::Hover(who)));
+        });
+        out.push(super::scatter3d::view_hovered(
             t("app.search.map"),
             clouds,
             edges,
             widgets::color::MUTED(),
             m.map_angle.0.clone(),
+            Some(on_hover),
         ));
     }
+    out.extend(hover_card(m));
     let legend = MAP_KINDS.iter().map(|kind| {
         let (colour, name) = map_kind(kind);
         let cloud = m.map.iter().find(|(k, _)| k == kind).map(|(_, c)| c);
@@ -1137,14 +1267,22 @@ fn map_el(m: &Model) -> Vec<El> {
             None => String::new(),
             Some(c) if c.points.is_empty() => match c.reason.as_deref() {
                 Some("too_few") | None => t("app.search.mapNone"),
+                Some(r) if r.starts_with("unaligned") => tf(
+                    "app.search.mapUnaligned",
+                    &[("n", r.trim_start_matches("unaligned:").trim())],
+                ),
                 Some(r) => r.to_string(),
             },
             Some(c) => {
                 let hits = c.points.iter().filter(|p| p.1).count();
-                tf(
+                let count = tf(
                     "app.search.mapCount",
                     &[("n", &c.points.len().to_string()), ("hits", &hits.to_string())],
-                )
+                );
+                match c.pairs {
+                    Some(n) => format!("{count} · {}", tf("app.search.mapAligned", &[("n", &n.to_string())])),
+                    None => count,
+                }
             }
         };
         hstack(
@@ -1168,6 +1306,49 @@ fn map_el(m: &Model) -> Vec<El> {
         ],
     )
     .vertical_alignment(threers::ui::view::VerticalAlignment::Center);
+    // (colour by EEG cluster: its toggle, once there are clusters, and each
+    // cluster's colour and size)
+    let has_clusters = m.map.iter().any(|(_, c)| c.clusters.iter().any(Option::is_some));
+    let cluster_toggle = has_clusters.then(|| {
+        button(
+            if m.by_cluster {
+                t("app.search.byKind")
+            } else {
+                t("app.search.byCluster")
+            },
+            act(msg(Msg::ToggleClusters)),
+        )
+        .button_style(ButtonKind::Plain)
+    });
+    let cluster_legend: Vec<El> = if m.by_cluster {
+        let mut sizes: std::collections::BTreeMap<usize, usize> = Default::default();
+        for (_, c) in &m.map {
+            for k in c.clusters.iter().flatten() {
+                *sizes.entry(*k).or_default() += 1;
+            }
+        }
+        sizes
+            .into_iter()
+            .map(|(k, n)| {
+                hstack(
+                    widgets::Space::XS,
+                    [
+                        text(String::new()).css(&format!(
+                            "width: 9px; height: 9px; border-radius: 5px; background: {}",
+                            widgets::css_rgba(cluster_colour(k))
+                        )),
+                        small_el(tf(
+                            "app.search.cluster",
+                            &[("n", &(k + 1).to_string()), ("size", &n.to_string())],
+                        )),
+                    ],
+                )
+                .vertical_alignment(threers::ui::view::VerticalAlignment::Center)
+            })
+            .collect()
+    } else {
+        vec![]
+    };
     // (the edges' toggle, once there are some)
     let toggle = (!m.map_links.is_empty() || m.hide_links).then(|| {
         button(
@@ -1181,16 +1362,95 @@ fn map_el(m: &Model) -> Vec<El> {
         .button_style(ButtonKind::Plain)
     });
     out.push(
-        hstack(widgets::Space::L, legend.chain([found]).chain(toggle))
-            .vertical_alignment(threers::ui::view::VerticalAlignment::Center)
-            .css("flex-wrap: wrap; row-gap: 4px"),
+        hstack(
+            widgets::Space::L,
+            legend.chain([found]).chain(toggle).chain(cluster_toggle),
+        )
+        .vertical_alignment(threers::ui::view::VerticalAlignment::Center)
+        // (as wide as the page: it wraps, rather than running off the edge)
+        .css("flex-wrap: wrap; row-gap: 4px")
+        .fill_width(),
     );
-    out.push(muted_el(format!(
-        "{} {}",
-        t("app.search.mapNote"),
-        t("app.search.linksNote")
-    )));
+    if !cluster_legend.is_empty() {
+        out.push(hstack(widgets::Space::M, cluster_legend).css("flex-wrap: wrap; row-gap: 4px"));
+    }
+    let note = if shared {
+        t("app.search.mapSharedNote")
+    } else {
+        t("app.search.mapNote")
+    };
+    out.push(muted_el(format!("{note} {}", t("app.search.linksNote"))));
     out
+}
+
+/// An EEG cluster's colour (a fixed wheel, so cluster 1 is always the same).
+fn cluster_colour(k: usize) -> threers::ui::Rgba {
+    const WHEEL: [[f32; 3]; 8] = [
+        [0.31, 0.62, 1.0],
+        [1.0, 0.55, 0.25],
+        [0.35, 0.82, 0.5],
+        [0.93, 0.36, 0.55],
+        [0.7, 0.5, 1.0],
+        [0.95, 0.82, 0.3],
+        [0.3, 0.8, 0.85],
+        [0.75, 0.75, 0.75],
+    ];
+    let c = WHEEL[k % WHEEL.len()];
+    [c[0], c[1], c[2], 0.8]
+}
+
+/// The hovered point, said: its kind (in its colour), when, whether the
+/// search found it, its label or app, its EEG cluster, a screenshot's
+/// thumbnail.
+fn hover_card(m: &Model) -> Option<El> {
+    let (kind, i) = m.hover?;
+    let cloud = m.map.iter().find(|(k, _)| *k == kind).map(|(_, c)| c)?;
+    let (colour, name) = map_kind(kind);
+    let (t0, t1) = cloud.times.get(i).copied()?;
+    let when = if t1 > t0 + 1.0 {
+        format!("{} – {}", crate::format::when_exact(t0), crate::format::when_exact(t1))
+    } else {
+        crate::format::when_exact(t0)
+    };
+    let mut head = vec![
+        text(String::new()).css(&format!(
+            "width: 9px; height: 9px; border-radius: 5px; background: {}",
+            widgets::css_rgba(colour)
+        )),
+        text(name).css("font-size: 13px; font-weight: 600"),
+        small_el(when),
+    ];
+    if cloud.points.get(i).is_some_and(|p| p.1) {
+        head.push(small_el(t("app.search.mapFound")).modify(widgets::accent_text));
+    }
+    if let Some(c) = cloud.clusters.get(i).copied().flatten() {
+        head.push(small_el(tf("app.search.clusterOf", &[("n", &(c + 1).to_string())])));
+    }
+    let mut body = vec![
+        hstack(widgets::Space::S, head)
+            .vertical_alignment(threers::ui::view::VerticalAlignment::Center)
+            .css("flex-wrap: wrap; row-gap: 2px"),
+    ];
+    if let Some(label) = cloud.labels.get(i).filter(|l| !l.is_empty()) {
+        body.push(text(label.clone()).wraps().css("font-size: 13px"));
+    }
+    let file = cloud.files.get(i).filter(|f| !f.is_empty());
+    if let Some(f) = file {
+        match m.thumb.as_ref().filter(|(had, _)| had == f) {
+            Some((_, Some(picture))) => body.push(threers::ui::view::image(
+                format!("thumb:{f}"),
+                picture.clone(),
+                "max-width: 240px; max-height: 160px; border-radius: 6px",
+            )),
+            _ => body.push(widgets::spinner_el(t("app.search.mapPreview"), 14.0)),
+        }
+    }
+    Some(
+        threers::ui::view::vstack(widgets::Space::XS, body)
+            .alignment(threers::ui::view::HorizontalAlignment::Leading)
+            .css("padding: 8px 12px; border-radius: 10px; background: rgba(127,127,127,0.12)")
+            .fill_width(),
+    )
 }
 
 /// A cloud centred and scaled into a box of `radius` round (`centre`, 0, 0)
@@ -1818,6 +2078,11 @@ mod tests {
         let cloud = |pts: &[(bool, (f64, f64))]| MapCloud {
             points: pts.iter().map(|(h, _)| ([0.0; 3], *h)).collect(),
             times: pts.iter().map(|(_, t)| *t).collect(),
+            shared: false,
+            pairs: None,
+            labels: vec![],
+            files: vec![],
+            clusters: vec![],
             reason: None,
         };
         let mut map = std::collections::HashMap::new();
@@ -1840,6 +2105,55 @@ mod tests {
         assert!(!l.iter().any(|x| x.to == ("body", 1)), "500 is no moment of these");
         assert!(has(("eeg", 1), ("eeg", 2), false), "searched to found");
         assert!(l.len() <= MOST_LINKS);
+    }
+
+    /// Hovering a screenshot asks for its thumbnail once and keeps it;
+    /// hovering a label asks for nothing; the card says what the point is.
+    #[test]
+    fn hovering_a_point_says_what_it_is() {
+        let mut s = State::default();
+        let cloud = |label: &str, file: &str| MapCloud {
+            points: vec![([0.0; 3], true)],
+            times: vec![(100.0, 100.0)],
+            labels: vec![label.into()],
+            files: vec![file.into()],
+            clusters: vec![Some(2)],
+            ..MapCloud::default()
+        };
+        s.map
+            .insert("images".into(), cloud("Editor — notes.md", "20261223/a.webp"));
+        s.map.insert("text".into(), cloud("deep focus", ""));
+        let sent = s.update(Msg::Hover(Some(("images", 0))));
+        assert!(format!("{sent:?}").contains("map-thumb"), "{sent:?}");
+        assert!(s.update(Msg::Hover(Some(("images", 0)))).is_empty(), "the same point");
+        assert!(
+            s.update(Msg::Hover(Some(("text", 0)))).is_empty(),
+            "a label has no picture"
+        );
+        s.update(Msg::Hover(Some(("images", 0))));
+        // (a 1x1 PNG)
+        let png = {
+            let mut out = std::io::Cursor::new(vec![]);
+            let img = threers::encode_png(1, 1, &[255, 0, 0, 255]);
+            out.get_mut().extend(img);
+            out.into_inner()
+        };
+        use base64::Engine as _;
+        s.receive(
+            &[Fetched::Json {
+                tag: T_THUMB,
+                value: json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }),
+            }],
+            None,
+        );
+        assert!(
+            s.thumb
+                .as_ref()
+                .is_some_and(|(f, p)| f == "20261223/a.webp" && p.is_some())
+        );
+        assert!(hover_card(&model(&s)).is_some());
+        s.update(Msg::Hover(None));
+        assert!(hover_card(&model(&s)).is_none());
     }
 
     /// Clouds are fitted into their own box, round their centre.

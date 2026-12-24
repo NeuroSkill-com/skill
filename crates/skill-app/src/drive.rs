@@ -26,6 +26,8 @@ const FRAME: Duration = Duration::from_millis(30);
 pub enum Step {
     /// Press what has this name (its accessible name, else its text); the
     /// n-th of them, from 1.
+    /// The pointer moved to (x, y), no button down.
+    Hover(f32, f32),
     Click(String, usize),
     /// Press at a point.
     At(f32, f32),
@@ -73,7 +75,7 @@ pub enum Step {
     Check,
 }
 
-pub const USAGE: &str = "--do click:NAME[#N] | at:X,Y | type:TEXT | key:NAME | scroll:X,Y,DY | \
+pub const USAGE: &str = "--do click:NAME[#N] | at:X,Y | hover:X,Y | type:TEXT | key:NAME | scroll:X,Y,DY | \
                          wait:SECS | steady:SECS | drag:X,Y,DX,DY | settle[:SECS] | until:TEXT[@SECS] | open:ROUTE[/TAB] | size:WxH | theme:light|dark | accent:ID | contrast:on|off | lang:CODE | shot:OUT.png | \
                          full:OUT.png | crop:NAME[#N]@OUT.png | cpu:OUT.png | sweep:DIR | list | focus | check | light";
 
@@ -143,6 +145,10 @@ impl Step {
             "sweep" => Step::Sweep(rest.into()),
             "at" => match numbers()?[..] {
                 [x, y] => Step::At(x, y),
+                _ => return Err(bad()),
+            },
+            "hover" => match numbers()?[..] {
+                [x, y] => Step::Hover(x, y),
                 _ => return Err(bad()),
             },
             "drag" => match numbers()?[..] {
@@ -391,6 +397,10 @@ impl Driver {
                 self.press(x, y);
             }
             Step::At(x, y) => self.press(*x, *y),
+            // (the pointer moved there, nothing pressed)
+            Step::Hover(x, y) => {
+                self.dispatch(Event::PointerMove { x: *x, y: *y });
+            }
             Step::Drag(x, y, dx, dy) => {
                 let button = PointerButton::Primary;
                 self.dispatch(Event::PointerMove { x: *x, y: *y });

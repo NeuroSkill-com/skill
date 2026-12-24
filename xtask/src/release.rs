@@ -535,7 +535,9 @@ Usage: scripts/cli.sh release rc     [--dry-run] [--check] [--cross-check] [--fo
             patch if there is no open RC. Asks you to type the version first.
   status    Show VERSION, its tag, the release.yml build and the GitHub release.
 
-Run from main, or from a release/* branch to patch an older line. A cut bumps the
+Run from main, or from a release/* branch to patch an older line (a version of
+another line goes on its own release/<version> branch, made from where you are,
+and that branch is pushed). A cut bumps the
 version, compiles changes/unreleased into the changelog, commits "<version>",
 pushes the branch and the tag. CI builds all platforms from the tag and publishes
 the release only once every platform succeeded.
@@ -628,6 +630,15 @@ fn decide(kind: &str, current: &str, committed: &str, tagged: bool, pending: boo
         next: plan(kind, current)?,
         commit_pending: pending,
     })
+}
+
+/// The branch `next` belongs on when cut from `branch`: `release/<base>` if
+/// `branch` is another line's release branch (`None`: stay where it is; main
+/// stays main).
+fn line_branch(branch: &str, next: &str) -> Option<String> {
+    let base = Version::parse(next).ok()?.base();
+    let line = format!("release/{base}");
+    (branch.starts_with("release/") && branch != line).then_some(line)
 }
 
 /// What is not committed (untracked files too; a submodule's own unsaved
@@ -743,6 +754,27 @@ fn cut(kind: &str, o: CutOpts) -> Result<()> {
             "{tag} already exists, and a published tag is never moved."
         )));
     }
+
+    // Each version line has its own branch (release/0.1.5): a version of
+    // another line cut from a release branch goes on its own, made from HEAD
+    // (what is not committed comes along), not on the branch it was cut from.
+    let (branch, upstream) = match line_branch(&branch, &next) {
+        Some(line) => {
+            let here = !git(&["rev-parse", "--verify", "--quiet", &format!("refs/heads/{line}")]).is_empty();
+            let there = !git(&["ls-remote", "--heads", "origin", &line]).is_empty();
+            if here || there {
+                return Err(fail(format!(
+                    "{next} belongs on {line}, which already exists. Switch to it (git checkout {line}) and cut from there."
+                )));
+            }
+            log(format!("{next} goes on its own branch, {line} (made from {branch})"));
+            if !o.dry_run {
+                run(&["git", "switch", "-c", &line])?;
+            }
+            (line, String::new())
+        }
+        None => (branch, upstream),
+    };
 
     // A run that died between its bump commit and its tag left VERSION
     // untagged; bump refuses to go past that, so finish the tag first.
@@ -1045,5 +1077,22 @@ mod tests {
         // (moved to a stable while cutting an RC, or to one already tagged)
         assert!(decide("rc", "0.1.5", "0.1.4", false, true).is_err());
         assert!(decide("rc", "0.1.5-rc.1", "0.1.4", true, true).is_err());
+    }
+
+    /// A version goes on its line's branch: 0.1.5's on release/0.1.5, even
+    /// cut from release/0.1.4; main stays main.
+    #[test]
+    fn a_version_goes_on_its_lines_branch() {
+        assert_eq!(
+            line_branch("release/0.1.4", "0.1.5-rc.1").as_deref(),
+            Some("release/0.1.5")
+        );
+        assert_eq!(
+            line_branch("release/0.1.4", "0.1.4-rc.7"),
+            None,
+            "a hotfix on its own line"
+        );
+        assert_eq!(line_branch("release/0.1.5", "0.1.5"), None);
+        assert_eq!(line_branch("main", "0.1.6-rc.1"), None);
     }
 }

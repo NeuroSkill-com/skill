@@ -158,6 +158,9 @@ pub struct Shell {
     palette_asked: bool,
     /// Stream events taken in since the page was last updated for them.
     streamed_since: bool,
+    /// Quitting: a card over the window says what the engine is doing.
+    pub quitting: bool,
+    quit_card: Option<(NodeId, Option<skill_daemon::ShutdownStep>)>,
     /// The 3D pictures drawn for this window, off its thread (see `paint`).
     pub paints: crate::paint::Outbox,
     palette: Option<NodeId>,
@@ -378,6 +381,8 @@ impl Shell {
             onboarding_needed: false,
             palette_asked: false,
             streamed_since: false,
+            quitting: false,
+            quit_card: None,
             paints: Default::default(),
             palette: None,
             settings: settings::State::default(),
@@ -756,6 +761,21 @@ impl Shell {
     pub fn update(&mut self, ui: &mut Ui, input: &mut Input<Shell>) -> bool {
         // (the 3D pictures drawn since, on their thread)
         let mut changed = crate::paint::apply(&self.paints, ui);
+        // Quitting: the card over the window, its step as the engine's.
+        if self.quitting {
+            let step = skill_daemon::shutdown_step();
+            if self.quit_card.is_none_or(|(n, was)| was != step || !ui.contains(n)) {
+                if let Some((n, _)) = self.quit_card.take()
+                    && ui.contains(n)
+                {
+                    ui.remove(n);
+                }
+                let root = ui.root();
+                let card = widgets::mount(ui, input, self, root, vec![quit_card_el(step)]);
+                self.quit_card = Some((card, step));
+                changed = true;
+            }
+        }
         if std::mem::take(&mut self.palette_asked) {
             match self.palette.take().filter(|&p| ui.contains(p)) {
                 Some(open) => ui.remove(open),
@@ -1360,6 +1380,41 @@ const SUN_ICON: &str = r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v
 const MOON_ICON: &str = r#"<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>"#;
 const MORE_ICON: &str =
     r#"<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>"#;
+
+/// The card over the window while the app quits: a spinner, what the engine
+/// is doing, and that Cmd-Q again quits at once.
+fn quit_card_el(step: Option<skill_daemon::ShutdownStep>) -> widgets::El {
+    use skill_daemon::ShutdownStep::*;
+    use threers::ui::view::{HorizontalAlignment, text, vstack};
+    let doing = t(match step {
+        None | Some(Requests) => "app.quit.requests",
+        Some(Model) => "app.quit.model",
+        Some(Recording) => "app.quit.recording",
+        Some(Data) => "app.quit.data",
+        Some(Done) => "app.quit.done",
+    });
+    let card = vstack(
+        widgets::Space::S,
+        [
+            widgets::spinner_el(t("app.quit.title"), 22.0),
+            text(t("app.quit.title")).css("font-size: 16px; font-weight: 700"),
+            widgets::muted_el(doing),
+            widgets::small_el(t("app.quit.again")),
+        ],
+    )
+    .alignment(HorizontalAlignment::Center)
+    .css("padding: 22px 28px; border-radius: 14px; min-width: 260px")
+    .background(threers::ui::environment::Token::Surface)
+    .semantics(
+        threers::ui::Semantics::new(threers::ui::Role::Status)
+            .label(t("app.quit.title"))
+            .live(),
+    );
+    vstack(0.0, [card]).alignment(HorizontalAlignment::Center).css(
+        "position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; \
+             justify-content: center; background: rgba(0,0,0,0.45)",
+    )
+}
 
 #[cfg(test)]
 mod tests {
@@ -2631,6 +2686,31 @@ mod tests {
 
     /// Find through the UI: Text mode, a query typed, Enter searches; the
     /// labels found are listed with how alike they are.
+    #[test]
+    fn quitting_shows_what_the_engine_is_doing() {
+        let mut h = Harness::new(Route::Dashboard);
+        h.apply(connected());
+        h.shell.quitting = true;
+        h.shell.update(&mut h.ui, &mut h.input);
+        h.layout();
+        // (the card is over the window, not in the page)
+        fn walk(ui: &Ui, id: NodeId, out: &mut Vec<String>) {
+            out.extend(ui.text_lines_of(id));
+            for &c in ui.children(id) {
+                walk(ui, c, out);
+            }
+        }
+        let mut all = vec![];
+        walk(&h.ui, h.ui.root(), &mut all);
+        assert!(all.iter().any(|l| l.contains(&t("app.quit.title"))), "{all:?}");
+        assert!(
+            all.iter().any(|l| l.contains(&t("app.quit.requests"))),
+            "no shutdown asked yet: the first step"
+        );
+        // Updated again with nothing new: the card stays as it is.
+        assert!(!h.shell.update(&mut h.ui, &mut h.input), "nothing changed");
+    }
+
     #[test]
     fn a_text_search_lists_the_labels_found() {
         let mut h = Harness::new(Route::Search);

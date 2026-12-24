@@ -61,7 +61,7 @@ jobs:
       # Required for the espeak-ng static library build (lib.exe) and for
       # Tauri's Windows code-signing step (signtool.exe).
       - name: Set up MSVC developer environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ./.github/actions/msvc-env
 
       - name: Validate Windows app manifest with mt.exe
         shell: powershell
@@ -338,9 +338,9 @@ jobs:
       # and also provides lld-link for faster linking.
       #
       - name: Install LLVM 19
-        uses: KyleMayes/install-llvm-action@v2.0.9
+        uses: ./.github/actions/llvm-windows
         with:
-          version: "19"
+          version: "19.1.7"
           directory: C:\LLVM
 
       - name: Export LLVM env vars

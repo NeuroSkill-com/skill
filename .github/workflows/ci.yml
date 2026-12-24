@@ -35,10 +35,9 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# Opt into Node.js 24 now so we surface any action incompatibilities before
-# GitHub forces the switch on June 2, 2026.
-# ilammy/msvc-dev-cmd, KyleMayes/install-llvm-action and
-# releases — update these pins when node24 builds ship.
+# Every action here runs on Node.js 24 (the two that never shipped one,
+# msvc-dev-cmd and install-llvm-action, are local composite actions now); this
+# keeps any third-party pin that falls behind on it too.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -531,7 +530,7 @@ jobs:
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
       # Required for the espeak-ng static library build (lib.exe).
       - name: Set up MSVC developer environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ./.github/actions/msvc-env
 
       - name: Validate Windows app manifest with mt.exe
         shell: powershell
@@ -639,24 +638,24 @@ jobs:
       #
       # Fix: standalone LLVM 19 (non-MSVC-compat) implements all those builtins
       # AND its headers match the same version VS2022 ships, so there is no
-      # version mismatch.  KyleMayes/install-llvm-action downloads directly
-      # from the LLVM GitHub releases (no Chocolatey dependency), has its own
-      # built-in cache keyed on the version string, and installs to C:\LLVM
+      # version mismatch.  .github/actions/llvm-windows downloads directly
+      # from the LLVM GitHub releases (no Chocolatey dependency), caches it
+      # keyed on the version string, and installs to C:\LLVM
       # (a path without spaces, which avoids quoting issues in env vars).
       #
       # clang-sys checks LIBCLANG_PATH before PATH, so the explicit export
       # below guarantees bindgen finds standalone LLVM's libclang.dll even
-      # when ilammy/msvc-dev-cmd has already put VS's clang-cl on PATH.
+      # when the MSVC environment has already put VS's clang-cl on PATH.
       - name: Install LLVM 19
-        uses: KyleMayes/install-llvm-action@v2.0.9
+        uses: ./.github/actions/llvm-windows
         with:
-          version: "19"
+          version: "19.1.7"
           directory: C:\LLVM
 
       - name: Export LIBCLANG_PATH
         shell: powershell
         run: |
-          # KyleMayes/install-llvm-action sets LLVM_PATH to the install root.
+          # .github/actions/llvm-windows sets LLVM_PATH to the install root.
           # libclang.dll lives in the bin/ subdirectory for Windows builds
           # downloaded from LLVM GitHub releases.
           $dll = Get-ChildItem "C:\LLVM" -Recurse -Filter "libclang.dll" `

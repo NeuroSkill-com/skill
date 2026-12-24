@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Everything a search looks in, laid out in 3D: `POST /v1/analysis/umap-all/stream`.
 //!
-//! One kind at a time (labels' text, screenshots, the body's signals, the
-//! brain's EEG), each laid out by UMAP on its own (their vectors come from
-//! different models, or none: they share no space), streamed as each is
-//! done so the scene fills cluster by cluster. Each point says whether the
-//! search found it (`hit`); the app places the clusters side by side.
+//! In one space: each kind (labels' text, screenshots, the body's signals,
+//! the brain's EEG) is brought to the same few dimensions by its own
+//! principal components (each at unit spread), then turned onto the EEG's
+//! space by the orthogonal map that best carries its points onto the EEG
+//! epochs of the same moments ([`skill_commands::align`]); one UMAP lays
+//! them all out, so the same moment in different kinds lands together. A
+//! kind with too few moments shared with the EEG is left out (said why).
+//! Without enough EEG, each kind is laid out on its own instead (the app
+//! sets those side by side). Each point says whether the search found it
+//! (`hit`) and when it was (`t0`, `t1`).
 //!
 //! The body has no embedding model: its vectors are each epoch's body
 //! readings (heart rate, its variability, breathing, oxygen, stress), each
@@ -57,10 +62,31 @@ pub(crate) struct UmapAllRequest {
 /// One kind's vectors: (vector, found by the search, when: from, to in unix
 /// seconds, the same for a moment; a label's its stretch). The time is what
 /// lines the kinds up with each other.
-type Rows = Vec<(Vec<f64>, bool, (f64, f64))>;
+type Rows = Vec<(Vec<f64>, bool, (f64, f64), Info)>;
+
+/// What a point is, to say when it is hovered: a label's text, a
+/// screenshot's app and window and its file (for its thumbnail).
+#[derive(Debug, Clone, Default)]
+struct Info {
+    label: String,
+    file: String,
+}
+
+/// The most clusters the EEG is split into.
+const MOST_CLUSTERS: usize = 8;
 
 /// What reads one kind's vectors.
 type Gather<'a> = Box<dyn Fn() -> Rows + Send + Sync + 'a>;
+
+/// The dimensions every kind is brought to before they are aligned.
+const SHARED_DIMS: usize = 12;
+
+/// Fewer moments shared with the EEG than this and a kind is not aligned
+/// (twice the dimensions: a rotation from fewer says little).
+const LEAST_PAIRS: usize = 2 * SHARED_DIMS;
+
+/// How far (seconds) from a point's time its EEG epoch may be.
+const PAIR_SLACK: f64 = 5.0;
 
 pub(crate) async fn umap_all_stream(
     State(state): State<AppState>,
@@ -68,31 +94,185 @@ pub(crate) async fn umap_all_stream(
 ) -> Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>> {
     let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
     let (tx, rx) = tokio::sync::mpsc::channel::<Event>(8);
-    // Each kind on a thread of its own, sent as soon as it is laid out
-    // (in parallel: the map takes the slowest kind's time, not their sum).
     tokio::task::spawn_blocking(move || {
         let req = &req;
         let skill_dir = &skill_dir;
+        // Every kind's vectors, read at once (each on a thread of its own).
+        let kinds: [(&'static str, Gather); 4] = [
+            ("text", Box::new(|| text_rows(skill_dir, &req.label_hits))),
+            ("images", Box::new(|| image_rows(skill_dir, &req.image_hits))),
+            ("body", Box::new(|| body_rows(skill_dir, req))),
+            ("eeg", Box::new(|| eeg_rows(skill_dir, req))),
+        ];
+        let read: Vec<(&'static str, Rows)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = kinds
+                .iter()
+                .map(|(kind, rows)| (*kind, scope.spawn(|| thin(rows()))))
+                .collect();
+            handles
+                .into_iter()
+                .map(|(k, h)| (k, h.join().unwrap_or_default()))
+                .collect()
+        });
+        if tx.is_closed() {
+            return;
+        }
+        let send = |event: Value| {
+            let data = serde_json::to_string(&event).unwrap_or_default();
+            // (gone: the app left Find, or searched again)
+            let _ = tx.blocking_send(Event::default().data(data));
+        };
+        let eeg_n = read.iter().find(|(k, _)| *k == "eeg").map_or(0, |(_, r)| r.len());
+        if eeg_n >= LEAST {
+            for event in aligned(skill_dir, read) {
+                send(event);
+            }
+            return;
+        }
+        // Too little EEG to align to: each kind on its own, side by side.
         std::thread::scope(|scope| {
-            let kinds: [(&str, Gather); 4] = [
-                ("text", Box::new(|| text_rows(skill_dir, &req.label_hits))),
-                ("images", Box::new(|| image_rows(skill_dir, &req.image_hits))),
-                ("body", Box::new(|| body_rows(skill_dir, req))),
-                ("eeg", Box::new(|| eeg_rows(skill_dir, req))),
-            ];
-            for (kind, rows) in kinds {
-                let tx = tx.clone();
-                scope.spawn(move || {
-                    let event = layout(skill_dir, kind, rows());
-                    let data = serde_json::to_string(&event).unwrap_or_default();
-                    // (gone: the app left Find, or searched again)
-                    let _ = tx.blocking_send(Event::default().data(data));
-                });
+            for (kind, rows) in read {
+                let send = &send;
+                scope.spawn(move || send(layout(skill_dir, kind, rows)));
             }
         });
     });
     let stream = tokio_stream::wrappers::ReceiverStream::new(rx).map(Ok);
     Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(15)))
+}
+
+/// Every kind in one space (see the module's head), laid out by one UMAP:
+/// an event a kind, its points marked `shared`, or why it has none.
+fn aligned(skill_dir: &std::path::Path, read: Vec<(&'static str, Rows)>) -> Vec<Value> {
+    use skill_commands::align::{apply, procrustes, Pca};
+    let started = std::time::Instant::now();
+    let Some((_, eeg)) = read.iter().find(|(k, _)| *k == "eeg") else {
+        return vec![];
+    };
+    let eeg_vecs: Vec<Vec<f64>> = eeg.iter().map(|r| r.0.clone()).collect();
+    let Some(eeg_pca) = Pca::fit(&eeg_vecs, SHARED_DIMS) else {
+        return vec![];
+    };
+    let mut near = EegNear::new(skill_dir);
+    let mut out = vec![];
+    // Each kind's points in the shared space: (kind, coords, hit, time).
+    type Placed = (&'static str, Vec<f64>, bool, (f64, f64), Info);
+    let mut placed: Vec<Placed> = vec![];
+    let mut pairs_of: std::collections::HashMap<&str, usize> = Default::default();
+    for (kind, rows) in &read {
+        if rows.len() < LEAST {
+            out.push(json!({ "kind": kind, "points": [], "n": rows.len(), "reason": "too_few" }));
+            continue;
+        }
+        if *kind == "eeg" {
+            for r in rows {
+                placed.push((kind, eeg_pca.project(&r.0), r.1, r.2, r.3.clone()));
+            }
+            continue;
+        }
+        let vecs: Vec<Vec<f64>> = rows.iter().map(|r| r.0.clone()).collect();
+        let Some(pca) = Pca::fit(&vecs, SHARED_DIMS) else {
+            out.push(json!({ "kind": kind, "points": [], "reason": "too_few" }));
+            continue;
+        };
+        // Its points beside the EEG epochs of the same moments.
+        let (mut x, mut y) = (vec![], vec![]);
+        for r in rows {
+            if let Some(e) = near.at(r.2) {
+                x.push(pca.project(&r.0));
+                y.push(eeg_pca.project(&e));
+            }
+        }
+        pairs_of.insert(kind, x.len());
+        let turn = (x.len() >= LEAST_PAIRS).then(|| procrustes(&x, &y)).flatten();
+        let Some(turn) = turn else {
+            out.push(json!({ "kind": kind, "points": [], "reason": format!("unaligned: {}", x.len()) }));
+            continue;
+        };
+        for r in rows {
+            placed.push((kind, apply(&turn, &pca.project(&r.0)), r.1, r.2, r.3.clone()));
+        }
+    }
+    let data: Vec<Vec<f64>> = placed.iter().map(|p| p.1.clone()).collect();
+    // The EEG's clusters (in the shared space), and every point's: the
+    // cluster of the EEG centre it is nearest.
+    let eeg_points: Vec<Vec<f64>> = placed.iter().filter(|p| p.0 == "eeg").map(|p| p.1.clone()).collect();
+    let (_, centres) = skill_commands::align::clusters(&eeg_points, MOST_CLUSTERS);
+    let cluster: Vec<Option<usize>> = data
+        .iter()
+        .map(|v| (!centres.is_empty()).then(|| skill_commands::align::nearest(&centres, v)))
+        .collect();
+    match skill_router::umap_fit(skill_dir, data, None) {
+        Ok((xyz, backend)) => {
+            let ms = started.elapsed().as_millis() as u64;
+            for (kind, _) in &read {
+                let points: Vec<Value> = placed
+                    .iter()
+                    .zip(&xyz)
+                    .zip(&cluster)
+                    .filter(|((p, _), _)| p.0 == *kind)
+                    .map(|((p, q), c)| {
+                        json!({
+                            "x": q[0], "y": q[1], "z": q[2], "hit": p.2, "t0": p.3 .0, "t1": p.3 .1,
+                            "label": p.4.label, "file": p.4.file, "cluster": c,
+                        })
+                    })
+                    .collect();
+                if points.is_empty() {
+                    continue;
+                }
+                let hits = points.iter().filter(|p| p["hit"] == true).count();
+                out.push(json!({
+                    "kind": kind, "points": points, "n": points.len(), "hits": hits, "shared": true,
+                    "pairs": pairs_of.get(kind).copied(), "backend": backend, "elapsed_ms": ms,
+                }));
+            }
+        }
+        Err(e) => out.push(json!({ "kind": "eeg", "points": [], "reason": e.to_string() })),
+    }
+    out
+}
+
+/// The EEG embedding nearest a time (within its stretch, or [`PAIR_SLACK`]
+/// of it), from the day stores (each opened once).
+struct EegNear<'a> {
+    skill_dir: &'a std::path::Path,
+    stores: std::collections::HashMap<std::path::PathBuf, Option<skill_data::duck::Conn>>,
+}
+
+impl<'a> EegNear<'a> {
+    fn new(skill_dir: &'a std::path::Path) -> Self {
+        Self {
+            skill_dir,
+            stores: Default::default(),
+        }
+    }
+
+    fn at(&mut self, (t0, t1): (f64, f64)) -> Option<Vec<f64>> {
+        if !t0.is_finite() || t0 <= 0.0 {
+            return None;
+        }
+        let mid = (t0 + t1.max(t0)) / 2.0;
+        let dir = day_dirs(self.skill_dir, mid as u64, mid as u64).pop()?;
+        let conn = self
+            .stores
+            .entry(dir.clone())
+            .or_insert_with(|| skill_data::eeg_store::open_existing(&dir))
+            .as_ref()?;
+        let (from, to) = (
+            ((t0 - PAIR_SLACK) * 1000.0) as i64,
+            ((t1.max(t0) + PAIR_SLACK) * 1000.0) as i64,
+        );
+        conn.query_row(
+            "SELECT eeg_embedding FROM embeddings \
+             WHERE unix_ms BETWEEN ?1 AND ?2 AND octet_length(eeg_embedding) >= 4 \
+             ORDER BY abs(unix_ms - ?3) LIMIT 1",
+            skill_data::duck::params![from, to, (mid * 1000.0) as i64],
+            |row| row.get::<_, Vec<u8>>(0),
+        )
+        .ok()
+        .map(|b| f64s(&b))
+    }
 }
 
 /// A kind laid out: its points (x, y, z, hit), or why there are none.
@@ -104,14 +284,16 @@ fn layout(skill_dir: &std::path::Path, kind: &str, rows: Rows) -> Value {
     }
     let started = std::time::Instant::now();
     // (each row's found and time, apart from its vector)
-    type Meta = (bool, (f64, f64));
-    let (meta, data): (Vec<Meta>, Vec<Vec<f64>>) = rows.into_iter().map(|(v, h, t)| ((h, t), v)).unzip();
+    type Meta = (bool, (f64, f64), Info);
+    let (meta, data): (Vec<Meta>, Vec<Vec<f64>>) = rows.into_iter().map(|(v, h, t, i)| ((h, t, i), v)).unzip();
     match skill_router::umap_fit(skill_dir, data, None) {
         Ok((xyz, backend)) => {
             let points: Vec<Value> = xyz
                 .iter()
                 .zip(&meta)
-                .map(|(p, (h, (t0, t1)))| json!({ "x": p[0], "y": p[1], "z": p[2], "hit": h, "t0": t0, "t1": t1 }))
+                .map(|(p, (h, (t0, t1), i))| {
+                    json!({ "x": p[0], "y": p[1], "z": p[2], "hit": h, "t0": t0, "t1": t1, "label": i.label, "file": i.file })
+                })
                 .collect();
             json!({
                 "kind": kind, "points": points, "n": points.len(), "hits": hits,
@@ -148,7 +330,7 @@ fn text_rows(skill_dir: &std::path::Path, hits: &[i64]) -> Rows {
         return vec![];
     };
     let Ok(mut stmt) = conn.prepare(
-        "SELECT id, eeg_start, eeg_end, text_embedding FROM labels \
+        "SELECT id, eeg_start, eeg_end, text_embedding, text FROM labels \
          WHERE text_embedding IS NOT NULL AND octet_length(text_embedding) >= 4 \
          ORDER BY id DESC LIMIT 20000",
     ) else {
@@ -160,11 +342,18 @@ fn text_rows(skill_dir: &std::path::Path, hits: &[i64]) -> Rows {
             row.get::<_, i64>(1)?,
             row.get::<_, i64>(2)?,
             row.get::<_, Vec<u8>>(3)?,
+            row.get::<_, Option<String>>(4)?.unwrap_or_default(),
         ))
     })
     .map(|rows| {
         rows.flatten()
-            .map(|(id, a, b, v)| (f64s(&v), hits.contains(&id), (a as f64, b.max(a) as f64)))
+            .map(|(id, a, b, v, text)| {
+                let info = Info {
+                    label: text,
+                    file: String::new(),
+                };
+                (f64s(&v), hits.contains(&id), (a as f64, b.max(a) as f64), info)
+            })
             .collect()
     })
     .unwrap_or_default()
@@ -179,12 +368,22 @@ fn image_rows(skill_dir: &std::path::Path, hits: &[i64]) -> Rows {
         .all_embeddings()
         .into_iter()
         .map(|(id, v)| {
-            let at = store
-                .get_timestamp(id)
-                .map(|ts| skill_data::util::epoch_ts_to_unix(ts).cast_signed());
+            let ts = store.get_timestamp(id);
+            let at = ts.map(|ts| skill_data::util::epoch_ts_to_unix(ts).cast_signed());
             let found = at.is_some_and(|t| hits.contains(&t));
             let t = at.unwrap_or(0) as f64;
-            (v.into_iter().map(f64::from).collect(), found, (t, t))
+            // (its app and window, and its file for a thumbnail)
+            let info = ts
+                .and_then(|ts| store.find_by_timestamp(ts))
+                .map_or_else(Info::default, |r| Info {
+                    label: [r.app_name, r.window_title]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" — "),
+                    file: r.filename,
+                });
+            (v.into_iter().map(f64::from).collect(), found, (t, t), info)
         })
         .collect()
 }
@@ -233,7 +432,7 @@ fn eeg_rows(skill_dir: &std::path::Path, req: &UmapAllRequest) -> Rows {
         );
         out.extend(rows.into_iter().flatten().flatten().map(|(ms, b)| {
             let t = ms as f64 / 1000.0;
-            (f64s(&b), false, (t, t))
+            (f64s(&b), false, (t, t), Info::default())
         }));
     }
     // The moments found, each in its day's store.
@@ -255,7 +454,7 @@ fn eeg_rows(skill_dir: &std::path::Path, req: &UmapAllRequest) -> Rows {
                 |row| row.get::<_, Vec<u8>>(0),
             );
             if let Ok(b) = found {
-                out.push((f64s(&b), true, (t as f64, t as f64)));
+                out.push((f64s(&b), true, (t as f64, t as f64), Info::default()));
             }
         }
     }
@@ -309,7 +508,12 @@ fn body_vectors(epochs: &[(f64, [f64; BODY.len()])], hits: &[(f64, f64)]) -> Row
         .iter()
         .map(|(t, r)| {
             let v = used.iter().map(|&i| (r[i] - mean[i]) / sd[i]).collect();
-            (v, hits.iter().any(|(a, b)| (*a..=*b).contains(t)), (*t, *t))
+            (
+                v,
+                hits.iter().any(|(a, b)| (*a..=*b).contains(t)),
+                (*t, *t),
+                Info::default(),
+            )
         })
         .collect()
 }
@@ -331,9 +535,9 @@ mod tests {
     #[test]
     fn thinning_keeps_every_hit_and_one_size() {
         let mut rows: Rows = (0..5000)
-            .map(|i| (vec![i as f64, 0.0], i % 1000 == 0, (0.0, 0.0)))
+            .map(|i| (vec![i as f64, 0.0], i % 1000 == 0, (0.0, 0.0), Info::default()))
             .collect();
-        rows.push((vec![1.0, 2.0, 3.0], true, (0.0, 0.0))); // another model's: left out
+        rows.push((vec![1.0, 2.0, 3.0], true, (0.0, 0.0), Info::default())); // another model's: left out
         let out = thin(rows);
         assert!(out.len() <= MOST + 5, "{}", out.len());
         assert_eq!(out.iter().filter(|r| r.1).count(), 5, "every hit");
@@ -357,4 +561,25 @@ mod tests {
             "nothing changes"
         );
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ThumbRequest {
+    file: String,
+}
+
+/// `POST /v1/analysis/map-thumb`: a screenshot's thumbnail (160 px a side
+/// at most), as base64 PNG, for the map's hover card.
+pub(crate) async fn map_thumb(State(state): State<AppState>, Json(req): Json<ThumbRequest>) -> Json<Value> {
+    use base64::Engine as _;
+    let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let png =
+        tokio::task::spawn_blocking(move || skill_screenshots::capture::thumbnail_png(&skill_dir, &req.file, 160))
+            .await
+            .ok()
+            .flatten();
+    Json(match png {
+        Some(b) => json!({ "png": base64::engine::general_purpose::STANDARD.encode(b) }),
+        None => json!({ "error": "no such screenshot" }),
+    })
 }

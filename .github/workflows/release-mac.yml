@@ -19,12 +19,11 @@ env:
 jobs:
   release:
     name: Build — aarch64-apple-darwin
-    # Intel runner, cross-compiling the arm64 app: GitHub's hosted arm64 macOS
-    # pool (macos-14/15/26 alike) has been too short of machines to pick jobs
-    # up ("not acquired by Runner of type hosted"). The cmake crate passes
-    # CMake the arm64 target (CMAKE_SYSTEM_PROCESSOR/OSX_ARCHITECTURES), which
-    # is what MLX's build checks; back to an arm64 label once the pool recovers.
-    runs-on: macos-15-intel
+    # Native arm64 runner: builds the arm64 app on its own architecture (and
+    # the smoke test below can start it). If the hosted arm64 pool runs short
+    # again ("not acquired by Runner of type hosted"), macos-15-intel
+    # cross-compiles it (the cmake crate passes CMake the arm64 target).
+    runs-on: macos-15
     environment: Release
 
     steps:
@@ -166,7 +165,7 @@ jobs:
             || { echo "::error::NeuroSkill binary does not contain arm64 architecture"; exit 1; }
           echo "✓ NeuroSkill binary contains arm64 architecture"
           # Starts, parses its arguments and exits without a window — only on
-          # an arm64 host; the Intel runner cross-compiles and cannot run it.
+          # an arm64 host (an Intel runner cross-compiles and cannot run it).
           if [ "$(uname -m)" = "arm64" ]; then
             "$MAIN_BIN" --help
           else

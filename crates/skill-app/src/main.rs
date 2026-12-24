@@ -368,6 +368,7 @@ fn main() {
         focused: true,
         connected: false,
         daemon,
+        quitting: None,
         update: desktop::UpdateStatus::Idle,
         available: None,
         relaunch: false,
@@ -464,6 +465,9 @@ fn snapshot(
     Ok(())
 }
 
+/// The longest a quit waits for the engine to shut down properly.
+const QUIT_WAIT: Duration = Duration::from_secs(20);
+
 struct App {
     /// ⌘W / Ctrl+W was pressed in the window being handled: it closes once
     /// its event is done (see `window_event`).
@@ -492,6 +496,8 @@ struct App {
     connected: bool,
     /// The daemon running in this process (none with `--external-daemon`).
     daemon: Option<embedded::Embedded>,
+    /// Quitting since: the engine asked to stop, the window shows how it goes.
+    quitting: Option<Instant>,
     update: desktop::UpdateStatus,
     /// The update the last check found.
     available: Option<updater::Update>,
@@ -514,8 +520,22 @@ impl App {
     fn run(&mut self, target: &ActiveEventLoop, cmd: Command) {
         let Some(w) = self.window.as_mut() else { return };
         match cmd {
+            // Cmd-Q: the engine asked to stop, the window kept and saying
+            // what it does (closing the recording, stopping the model) till
+            // it is done (about_to_wait exits then); again, at once.
             Command::Quit => {
-                target.exit();
+                let embedded = self.daemon.as_ref().is_some_and(embedded::Embedded::running);
+                if self.quitting.is_some() || !embedded {
+                    target.exit();
+                    return;
+                }
+                self.quitting = Some(Instant::now());
+                if let Some(d) = self.daemon.as_mut() {
+                    d.ask_stop();
+                }
+                w.shell.quitting = true;
+                w.shell.update(&mut w.ui, &mut w.input);
+                w.window.request_redraw();
                 return;
             }
             Command::Daemon(r) => {
@@ -1212,6 +1232,22 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn about_to_wait(&mut self, target: &ActiveEventLoop) {
+        // Quitting: gone once the engine is (or after `QUIT_WAIT` at most),
+        // the card's step brought up to date meanwhile.
+        if let Some(at) = self.quitting {
+            let done = self.daemon.as_ref().is_none_or(embedded::Embedded::finished);
+            if done || at.elapsed() > QUIT_WAIT {
+                target.exit();
+                return;
+            }
+            if let Some(w) = self.window.as_mut()
+                && w.shell.update(&mut w.ui, &mut w.input)
+            {
+                w.window.request_redraw();
+            }
+            target.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100)));
+            return;
+        }
         // The streams' events of this turn, shown at once.
         if let Some(w) = self.window.as_mut()
             && w.shell.take_streamed_since()

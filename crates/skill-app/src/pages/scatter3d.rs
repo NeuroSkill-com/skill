@@ -137,6 +137,45 @@ fn seen(p: Point, (yaw, pitch): (f32, f32)) -> Point {
     [x, -y, z]
 }
 
+/// Where `p` lands in the picture, seen from `angle`: (x, y) in its pixels,
+/// and how near (larger is nearer). The picture's own projection, so what
+/// is hovered is what is drawn.
+fn on_picture(p: Point, angle: (f32, f32)) -> (f32, f32, f32) {
+    let (w, h) = SIZE;
+    let scale = h as f32 * 0.43;
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    let q = seen(p, angle);
+    // (a little perspective)
+    let near = 1.0 / (1.0 - q[2] * 0.22);
+    (cx + q[0] * scale * near * 1.25, cy + q[1] * scale * near, near)
+}
+
+/// The point drawn nearest picture pixel (`x`, `y`), within a few pixels of
+/// its dot: (cloud, point). The nearer of two overlapping, as drawn on top.
+fn hit(clouds: &[(Vec<Point>, Rgba)], angle: (f32, f32), x: f32, y: f32) -> Option<(usize, usize)> {
+    let mut best: Option<((usize, usize), f32, f32)> = None;
+    for (ci, (points, _)) in clouds.iter().enumerate() {
+        for (pi, p) in points.iter().enumerate() {
+            let (px, py, near) = on_picture(*p, angle);
+            let reach = 5.5 * near + 4.0;
+            let d = ((px - x).powi(2) + (py - y).powi(2)).sqrt();
+            if d > reach {
+                continue;
+            }
+            // (closer to the pointer first; of equals, the nearer one)
+            let better = best.is_none_or(|(_, bd, bn)| d < bd - 0.5 || ((d - bd).abs() <= 0.5 && near > bn));
+            if better {
+                best = Some(((ci, pi), d, near));
+            }
+        }
+    }
+    best.map(|b| b.0)
+}
+
+/// What a view does when the pointer moves onto a point, or off every one:
+/// (cloud, point) as given to it.
+pub type OnHover = std::rc::Rc<dyn Fn(&mut crate::shell::Shell, Option<(usize, usize)>)>;
+
 /// The clouds from an angle, painted: the far first, smaller and fainter;
 /// `edges` under them, faint dotted lines.
 fn paint(clouds: &[(Vec<Point>, Rgba)], edges: &[Edge], angle: (f32, f32), ink: Rgba) -> Vec<u8> {
@@ -240,6 +279,19 @@ pub fn view_with_edges(
     ink: Rgba,
     angle: Rc<Cell<(f32, f32)>>,
 ) -> El {
+    view_hovered(name, clouds, edges, ink, angle, None)
+}
+
+/// [`view_with_edges`] telling `on_hover` which point the pointer is over
+/// (when that changes; not while dragging).
+pub fn view_hovered(
+    name: String,
+    clouds: Vec<(Vec<Point>, Rgba)>,
+    edges: Vec<Edge>,
+    ink: Rgba,
+    angle: Rc<Cell<(f32, f32)>>,
+    on_hover: Option<OnHover>,
+) -> El {
     let clouds = std::sync::Arc::new((clouds, edges));
     // (its own while its points and edges are: it is turned in place)
     let id = format!(
@@ -273,6 +325,8 @@ pub fn view_with_edges(
         // (and by the arrow keys)
         let (clouds, angle) = (clouds.clone(), angle.clone());
         let held: Cell<Option<(f32, f32)>> = Cell::new(None);
+        let (hover_clouds, hover_angle, on_hover) = (clouds.clone(), angle.clone(), on_hover.clone());
+        let over: Cell<Option<(usize, usize)>> = Cell::new(None);
         let turn = move |ui: &mut threers::ui::Ui, by: (f32, f32)| {
             let (yaw, pitch) = angle.get();
             angle.set((yaw + by.0, (pitch + by.1).clamp(-1.4, 1.4)));
@@ -282,7 +336,7 @@ pub fn view_with_edges(
             }
             draw(&paints, shown, &clouds, angle.get(), ink);
         };
-        input.on(node, Phase::Bubble, move |_, ui, e, cx| match e {
+        input.on(node, Phase::Bubble, move |shell, ui, e, cx| match e {
             Event::Key { key, .. } => {
                 let by = match key.as_str() {
                     "ArrowLeft" => (-0.15, 0.0),
@@ -303,6 +357,23 @@ pub fn view_with_edges(
                 if let Some((px, py)) = held.get() {
                     held.set(Some((x, y)));
                     turn(ui, ((x - px) * 0.008, (y - py) * 0.008));
+                    return;
+                }
+                // Over a point? (the picture is as wide as its box, its
+                // height to scale)
+                let Some(tell) = &on_hover else { return };
+                if !ui.contains(shown) {
+                    return;
+                }
+                let r = ui.rect(shown);
+                if r.width <= 0.0 {
+                    return;
+                }
+                let k = SIZE.0 as f32 / r.width;
+                let at = hit(&hover_clouds.0, hover_angle.get(), (x - r.x) * k, (y - r.y) * k);
+                if at != over.get() {
+                    over.set(at);
+                    tell(shell, at);
                 }
             }
             Event::PointerUp { .. } => held.set(None),
