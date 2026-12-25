@@ -2,7 +2,7 @@
 // Database constants and schema for HealthStore
 
 /// The health database (DuckDB). The constant keeps its historical name.
-pub const HEALTH_SQLITE: &str = "health.duckdb";
+pub const HEALTH_SQLITE: &str = "health.skdb";
 
 pub const SCHEMA: skill_db::StoreSchema<'static> = skill_db::StoreSchema {
     ddl: r#"

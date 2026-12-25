@@ -1,72 +1,77 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026–2027 NeuroSkill.com
 //
-//! `skill-db` — DuckDB storage foundation: one shared instance per database file, and
-//! the one-time import of the SQLite stores that preceded it.
+//! `skill-db` — the embedded SQL stores: DataFusion over in-memory Arrow
+//! tables, persisted as Parquet checkpoints plus a write-ahead log (see
+//! [`engine`]), one shared instance per database, and the one-time imports
+//! of the SQLite and DuckDB files that preceded it.
+//!
+//! # Files
+//!
+//! A database is a directory, `<name>.skdb/` (`catalog.json`, one Parquet
+//! file per table, `wal.<generation>.log`). Every change is in the WAL and
+//! fsynced before the statement returns; the WAL is folded into fresh
+//! Parquet files once it grows past 32 MiB, on `CHECKPOINT`, and when the
+//! last connection to an idle database is dropped.
 //!
 //! # Why a registry
 //!
-//! DuckDB locks a database file per *instance*. Opening the same file twice
-//! — even from two threads of one process — fails with "Could not set lock
-//! on file". SQLite code opened a fresh `Connection` per request, so every
-//! store now goes through [`open`], which keeps one instance per path and
-//! hands out [`Connection::try_clone`]s. Clones share the instance (buffer
-//! pool, catalog, WAL) and are independent connections for concurrency.
+//! All connections to one database must share one in-memory instance, or two
+//! writers would each log over the other. Every store goes through [`open`],
+//! which keeps one instance per path and hands out connections to it.
+//! Connections are independent for transactions.
 //!
-//! Each instance is capped (`threads`, `max_memory`) because the daemon keeps
-//! several open at once; DuckDB's defaults (all cores, 80% of RAM) are sized
-//! for a single analytical process. Extension autoloading is off so nothing
-//! is ever fetched over the network.
+//! # Migrating from SQLite and DuckDB
 //!
-//! # Migrating from SQLite
-//!
-//! [`import_sqlite`] copies the tables of an old `*.sqlite` file (read by
-//! `sqlite_file`, with no SQLite library) into the DuckDB tables a store has
-//! just created, coercing SQLite's per-value types
-//! to each DuckDB column's declared type. Row counts are verified, the import
-//! is recorded in `_skill_import`, and only then is the old file renamed to
-//! `*.sqlite.bak` — kept, not deleted, so a release can be rolled back.
+//! [`open_store`] imports, once, `<name>.sqlite` (read by `sqlite_file`, with
+//! no SQLite library) and — with the `legacy-duckdb` feature — `<name>.duckdb`
+//! into the tables the store's DDL just created, matching columns by name and
+//! coercing types. Row counts are verified, the import is recorded in
+//! `_skill_import`, and only then is the old file renamed to `*.bak` — kept,
+//! not deleted, so a release can be rolled back.
 //!
 //! # SQL dialect notes for store code
 //!
-//! - `INTEGER` is 32-bit in DuckDB: timestamps and ids must be `BIGINT`.
-//!   `REAL` is 32-bit: use `DOUBLE`.
-//! - No `AUTOINCREMENT`/`last_insert_rowid()`: ids come from a sequence,
-//!   `id BIGINT PRIMARY KEY DEFAULT nextval('seq')`, and inserts that need
-//!   the id use `RETURNING id`. List the sequence in [`StoreSchema`] so it is
-//!   created before the DDL and re-seeded after an import.
+//! Store SQL is DuckDB's dialect, translated where DataFusion differs (see
+//! `engine::sql`). Keep to what is listed there and in the module tests:
+//!
+//! - `INTEGER` is 32-bit: timestamps and ids must be `BIGINT`. `REAL` is
+//!   32-bit: use `DOUBLE`.
+//! - Ids come from a sequence, `id BIGINT PRIMARY KEY DEFAULT nextval('seq')`,
+//!   and inserts that need the id use `RETURNING id`. List the sequence in
+//!   [`StoreSchema`] so it is created before the DDL and re-seeded after an
+//!   import.
 //! - `/` on integers is float division (`//` is integer division); `LIKE`
 //!   is case-sensitive (`ILIKE` is not); two-argument `max(a, b)` is
 //!   `greatest(a, b)`; bare columns outside `GROUP BY` are an error.
+//! - Indexes are accepted and kept for their names; tables are scanned in
+//!   memory. UNIQUE / PRIMARY KEY are enforced.
 
+mod api;
+pub mod engine;
+#[cfg(feature = "legacy-duckdb")]
+mod legacy_duckdb;
 mod sqlite_file;
+mod value;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
-pub use duckdb::types::{ToSql, Value};
-pub use duckdb::{params, params_from_iter, Connection, OptionalExt, Row};
+use datafusion::arrow::array::ArrayRef;
 
-/// DuckDB error, re-exported so store APIs don't name the `duckdb` crate.
-pub type Error = duckdb::Error;
+pub use api::{
+    params_from_iter, AndThenRows, Connection, Error, MappedRows, OptionalExt, Params, ParamsFromIter, Row, RowIndex,
+    Rows, Statement,
+};
+pub use value::{FromSql, ToSql, Value, ValueRef};
+
 /// `Result` over [`Error`].
-pub type DbResult<T> = duckdb::Result<T>;
+pub type DbResult<T> = Result<T, Error>;
 
-/// Threads per database instance. Store queries are small; parallelism
-/// inside one query buys little and each thread is a resident OS thread.
-const THREADS: i64 = 2;
-/// Buffer-pool cap per instance. DuckDB spills beyond this rather than fail.
-const MAX_MEMORY: &str = "256MB";
+use engine::Database;
 
-fn config() -> duckdb::Result<duckdb::Config> {
-    duckdb::Config::default()
-        .threads(THREADS)?
-        .max_memory(MAX_MEMORY)?
-        .enable_autoload_extension(false)
-}
-
-/// Normalised registry key: absolute, with `.`/`..` resolved where the file
+/// Normalised registry key: absolute, with `.`/`..` resolved where the path
 /// (or its parent) exists, so two spellings of one path share an instance.
 fn key(path: &Path) -> PathBuf {
     if let Ok(p) = path.canonicalize() {
@@ -82,23 +87,22 @@ fn key(path: &Path) -> PathBuf {
 }
 
 /// Idle instances kept open after their last connection is dropped. Per-day
-/// EEG databases mean a scan over history touches many files; keeping every
-/// instance resident would hold a buffer pool and worker threads per day.
+/// EEG databases mean a scan over history touches many of them; keeping every
+/// one resident would hold all their rows in memory.
 const MAX_IDLE_INSTANCES: usize = 8;
 
 /// A connection handed out by [`open`]. Derefs to [`Connection`]; while any
-/// `Conn` for a file is alive its instance stays registered, so a later
-/// `open` of the same file always shares it instead of tripping DuckDB's
-/// file lock with a second instance.
+/// `Conn` for a database is alive its instance stays registered, so a later
+/// `open` of the same path always shares it.
 pub struct Conn {
     inner: Connection,
-    _lease: std::sync::Arc<()>,
+    _lease: Arc<()>,
 }
 
 impl Conn {
     /// Another connection to the same instance (independent transaction
     /// state), holding its own lease.
-    pub fn try_clone(&self) -> duckdb::Result<Conn> {
+    pub fn try_clone(&self) -> DbResult<Conn> {
         Ok(Conn {
             inner: self.inner.try_clone()?,
             _lease: self._lease.clone(),
@@ -120,14 +124,14 @@ impl std::ops::DerefMut for Conn {
 }
 
 struct Entry {
-    base: Connection,
-    lease: std::sync::Arc<()>,
+    db: Arc<Database>,
+    lease: Arc<()>,
     last_used: std::time::Instant,
 }
 
 impl Entry {
     fn idle(&self) -> bool {
-        std::sync::Arc::strong_count(&self.lease) == 1
+        Arc::strong_count(&self.lease) == 1
     }
 }
 
@@ -155,31 +159,28 @@ fn evict_idle(reg: &mut HashMap<PathBuf, Entry>, keep: &Path) {
     }
 }
 
-/// A connection to the database at `path`, creating the file (and parent
-/// directories) if needed. All callers in the process share one instance.
-pub fn open(path: &Path) -> duckdb::Result<Conn> {
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
+/// A connection to the database at `path` (a directory), creating it if
+/// needed. All callers in the process share one instance.
+pub fn open(path: &Path) -> DbResult<Conn> {
     let k = key(path);
     let mut reg = registry();
     if let Some(e) = reg.get_mut(&k) {
         e.last_used = std::time::Instant::now();
         return Ok(Conn {
-            inner: e.base.try_clone()?,
+            inner: Connection::new(e.db.clone()),
             _lease: e.lease.clone(),
         });
     }
-    let base = Connection::open_with_flags(&k, config()?)?;
-    let lease = std::sync::Arc::new(());
+    let db = Arc::new(Database::open(&k)?);
+    let lease = Arc::new(());
     let conn = Conn {
-        inner: base.try_clone()?,
+        inner: Connection::new(db.clone()),
         _lease: lease.clone(),
     };
     reg.insert(
         k.clone(),
         Entry {
-            base,
+            db,
             lease,
             last_used: std::time::Instant::now(),
         },
@@ -188,7 +189,7 @@ pub fn open(path: &Path) -> duckdb::Result<Conn> {
     Ok(conn)
 }
 
-/// Number of instances currently registered (open files).
+/// Number of instances currently registered (open databases).
 pub fn open_instances() -> usize {
     registry().len()
 }
@@ -207,10 +208,11 @@ static INITIALIZED: LazyLock<Mutex<std::collections::HashSet<PathBuf>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
 
 /// [`open`] a store's database, setting it up on the first open per process:
-/// run the DDL, create sequences, import `<name>.sqlite` if it is still
-/// there, and re-seed sequences past imported ids. Later opens are a clone.
+/// run the DDL, create sequences, import `<name>.duckdb` / `<name>.sqlite` if
+/// still there, and re-seed sequences past imported ids. Later opens share
+/// the instance.
 ///
-/// A failed import is logged and leaves the SQLite file for the next start;
+/// A failed import is logged and leaves the old file for the next start;
 /// the store still opens (empty) rather than taking its feature down.
 pub fn open_store(path: &Path, schema: &StoreSchema<'_>) -> anyhow::Result<Conn> {
     let conn = open(path)?;
@@ -224,38 +226,55 @@ pub fn open_store(path: &Path, schema: &StoreSchema<'_>) -> anyhow::Result<Conn>
         ensure_sequence(&conn, seq)?;
     }
     conn.execute_batch(schema.ddl)?;
-    match import_sqlite(&conn, &legacy_sqlite_path(path), schema.import_tables) {
-        Ok(Some(_)) => {
-            for (seq, table, col) in schema.sequences {
-                reseed_sequence(&conn, seq, table, col)?;
-            }
-        }
+    let mut imported = false;
+    #[cfg(feature = "legacy-duckdb")]
+    match legacy_duckdb::import(&conn, &legacy_duckdb_path(path)) {
+        Ok(Some(_)) => imported = true,
         Ok(None) => {}
         Err(e) => eprintln!(
-            "[duck] import into {} failed, will retry next start: {e:#}",
+            "[skill-db] DuckDB import into {} failed, will retry next start: {e:#}",
             path.display()
         ),
+    }
+    match import_sqlite(&conn, &legacy_sqlite_path(path), schema.import_tables) {
+        Ok(Some(_)) => imported = true,
+        Ok(None) => {}
+        Err(e) => eprintln!(
+            "[skill-db] SQLite import into {} failed, will retry next start: {e:#}",
+            path.display()
+        ),
+    }
+    if imported {
+        for (seq, table, col) in schema.sequences {
+            reseed_sequence(&conn, seq, table, col)?;
+        }
     }
     init.insert(k);
     Ok(conn)
 }
 
-/// Open only if the database file already exists — for read paths that
-/// must not create an empty database as a side effect.
-pub fn open_existing(path: &Path) -> Option<duckdb::Result<Conn>> {
+/// Whether the store at `path` exists — as a database, or as a legacy file
+/// [`open_store`] would import. For read paths that must not create an empty
+/// database as a side effect.
+pub fn store_exists(path: &Path) -> bool {
+    path.exists() || legacy_sqlite_path(path).exists() || legacy_duckdb_path(path).exists()
+}
+
+/// Open only if the database already exists.
+pub fn open_existing(path: &Path) -> Option<DbResult<Conn>> {
     let registered = registry().contains_key(&key(path));
     (registered || path.exists()).then(|| open(path))
 }
 
 /// An isolated in-memory database (tests, scratch work).
-pub fn open_in_memory() -> duckdb::Result<Connection> {
-    Connection::open_in_memory_with_flags(config()?)
+pub fn open_in_memory() -> DbResult<Connection> {
+    Connection::open_in_memory()
 }
 
-/// Drop the shared instance for `path` so the file can be deleted or
-/// replaced. Returns `false` — and keeps the instance — while any [`Conn`]
-/// for it is still alive: dropping it then would let the next `open` start
-/// a second instance on a file the first still has locked.
+/// Drop the shared instance for `path` so it can be deleted or replaced.
+/// Returns `false` — and keeps the instance — while any [`Conn`] for it is
+/// still alive: dropping it then would let the next `open` start a second
+/// instance whose writes the first would overwrite.
 pub fn forget(path: &Path) -> bool {
     let k = key(path);
     let mut reg = registry();
@@ -270,8 +289,8 @@ pub fn forget(path: &Path) -> bool {
     true
 }
 
-/// Remove a database and its WAL. Fails with `WouldBlock` while the
-/// database still has open connections.
+/// Remove a database. Fails with `WouldBlock` while it still has open
+/// connections.
 pub fn remove_db_files(path: &Path) -> std::io::Result<()> {
     if !forget(path) {
         return Err(std::io::Error::new(
@@ -279,133 +298,159 @@ pub fn remove_db_files(path: &Path) -> std::io::Result<()> {
             format!("{} is in use", path.display()),
         ));
     }
-    for p in [path.to_path_buf(), wal_path(path)] {
-        match std::fs::remove_file(&p) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
-    Ok(())
 }
 
-/// DuckDB's write-ahead log sits next to the database as `<file>.wal`.
-pub fn wal_path(path: &Path) -> PathBuf {
-    let mut s = path.as_os_str().to_os_string();
-    s.push(".wal");
-    PathBuf::from(s)
+/// `labels.skdb` → `labels.sqlite`: where the pre-DuckDB store lived.
+pub fn legacy_sqlite_path(path: &Path) -> PathBuf {
+    path.with_extension("sqlite")
 }
 
-/// `labels.duckdb` → `labels.sqlite`: where the pre-DuckDB store lived.
-pub fn legacy_sqlite_path(duck_path: &Path) -> PathBuf {
-    duck_path.with_extension("sqlite")
+/// `labels.skdb` → `labels.duckdb`: where releases before skill-db's own
+/// engine kept the store.
+pub fn legacy_duckdb_path(path: &Path) -> PathBuf {
+    path.with_extension("duckdb")
 }
 
 /// Create `seq` if missing.
-pub fn ensure_sequence(conn: &Connection, seq: &str) -> duckdb::Result<()> {
+pub fn ensure_sequence(conn: &Connection, seq: &str) -> DbResult<()> {
     conn.execute_batch(&format!("CREATE SEQUENCE IF NOT EXISTS {seq} START 1"))
 }
 
 /// Advance `seq` so the next `nextval` is past `max(table.column)`.
 /// Needed after importing rows that carry their own ids.
-///
-/// Advances in place (one `nextval` per skipped value, in a single query)
-/// rather than recreating the sequence, so it works while a column default
-/// `DEFAULT nextval('seq')` depends on it.
-pub fn reseed_sequence(conn: &Connection, seq: &str, table: &str, column: &str) -> duckdb::Result<()> {
-    let max: i64 = conn.query_row(&format!("SELECT coalesce(max({column}), 0) FROM {table}"), [], |r| {
-        r.get(0)
-    })?;
-    let next: i64 = conn.query_row(&format!("SELECT nextval('{seq}')"), [], |r| r.get(0))?;
-    if next <= max {
-        let _: Option<i64> = conn.query_row(
-            &format!("SELECT max(nextval('{seq}')) FROM range(?)"),
-            [max - next],
-            |r| r.get(0),
-        )?;
-    }
-    Ok(())
+pub fn reseed_sequence(conn: &Connection, seq: &str, table: &str, column: &str) -> DbResult<()> {
+    let max: Option<i64> = conn.query_row(&format!("SELECT max({column}) FROM {table}"), [], |r| r.get(0))?;
+    conn.database()
+        .raise_sequence(&seq.to_ascii_lowercase(), max.unwrap_or(0) + 1)
 }
 
 /// Next value of `seq` — for inserts that need the id before the row exists.
-pub fn next_id(conn: &Connection, seq: &str) -> duckdb::Result<i64> {
+pub fn next_id(conn: &Connection, seq: &str) -> DbResult<i64> {
     conn.query_row(&format!("SELECT nextval('{seq}')"), [], |r| r.get(0))
 }
 
-/// Whether `table` exists in the main schema.
+/// Whether `table` exists.
 pub fn table_exists(conn: &Connection, table: &str) -> bool {
-    conn.query_row(
-        "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'main' AND table_name = ?",
-        [table],
-        |r| r.get::<_, i64>(0),
-    )
-    .map(|n| n > 0)
-    .unwrap_or(false)
+    conn.database().snapshot().table(table).is_ok()
 }
 
-/// `(name, data_type)` of `table`'s columns in declaration order.
-pub fn table_columns(conn: &Connection, table: &str) -> duckdb::Result<Vec<(String, String)>> {
-    let mut stmt = conn.prepare(
-        "SELECT column_name, data_type FROM information_schema.columns
-         WHERE table_schema = 'main' AND table_name = ? ORDER BY ordinal_position",
-    )?;
-    let rows = stmt.query_map([table], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    rows.collect()
+/// `(name, declared type)` of `table`'s columns in declaration order.
+pub fn table_columns(conn: &Connection, table: &str) -> DbResult<Vec<(String, String)>> {
+    let state = conn.database().snapshot();
+    let t = state.table(table)?;
+    Ok(t.def
+        .columns
+        .iter()
+        .map(|c| (c.name.clone(), c.sql_type.clone()))
+        .collect())
 }
 
-/// What [`import_sqlite`] copied.
+/// What an import copied.
 #[derive(Debug, Clone, Default)]
 pub struct ImportReport {
     pub source: PathBuf,
     /// `(table, rows)` per imported table.
     pub tables: Vec<(String, u64)>,
-    /// Where the SQLite file was moved, when it was.
+    /// Where the old file was moved, when it was.
     pub backup: Option<PathBuf>,
+}
+
+const IMPORT_LEDGER: &str = "CREATE TABLE IF NOT EXISTS _skill_import (
+    source      VARCHAR PRIMARY KEY,
+    imported_at BIGINT NOT NULL,
+    rows        BIGINT NOT NULL
+)";
+
+/// Whether `source_name` was imported already (creating the ledger).
+fn already_imported(conn: &Connection, source_name: &str) -> anyhow::Result<bool> {
+    conn.execute_batch(IMPORT_LEDGER)?;
+    let done: i64 = conn.query_row(
+        "SELECT count(*) FROM _skill_import WHERE source = ?",
+        [source_name],
+        |r| r.get(0),
+    )?;
+    Ok(done > 0)
+}
+
+fn record_import(conn: &Connection, source_name: &str, total: u64) -> DbResult<()> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    conn.execute(
+        "INSERT INTO _skill_import (source, imported_at, rows) VALUES (?, ?, ?)",
+        crate::params![source_name, now, total as i64],
+    )?;
+    Ok(())
+}
+
+/// Run `body` in a transaction; commit on success, roll back on error.
+fn in_transaction<T>(conn: &Connection, body: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    conn.execute_batch("BEGIN TRANSACTION")?;
+    match body() {
+        Ok(v) => {
+            conn.execute_batch("COMMIT")?;
+            Ok(v)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+/// Move `path` (and the side files with `suffixes`) to `*.bak`.
+fn back_up(path: &Path, suffixes: &[&str]) -> Option<PathBuf> {
+    let mut backup = path.as_os_str().to_os_string();
+    backup.push(".bak");
+    let backup = PathBuf::from(backup);
+    let mut moved = std::fs::rename(path, &backup).is_ok();
+    for suffix in suffixes {
+        let mut side = path.as_os_str().to_os_string();
+        side.push(suffix);
+        let side = PathBuf::from(side);
+        if side.exists() {
+            let mut dest = backup.as_os_str().to_os_string();
+            dest.push(suffix);
+            moved &= std::fs::rename(&side, PathBuf::from(dest)).is_ok();
+        }
+    }
+    moved.then_some(backup)
 }
 
 /// Copy `tables` from the SQLite database at `sqlite_path` into the
 /// same-named tables of `conn`, once.
 ///
 /// Returns `Ok(None)` when there is nothing to do (no SQLite file, or it was
-/// already imported). Columns are matched by name; SQLite columns the DuckDB
-/// table lacks are dropped, DuckDB columns the SQLite table lacks get their
-/// defaults. Tables missing from the SQLite file are skipped. The DuckDB
-/// side runs in one transaction: on any error — including a row-count
-/// mismatch — nothing is committed and the SQLite file is left in place.
+/// already imported). Columns are matched by name; SQLite columns the table
+/// lacks are dropped, columns the SQLite table lacks get their defaults.
+/// Tables missing from the SQLite file are skipped. Everything runs in one
+/// transaction: on any error — including a row-count mismatch — nothing is
+/// committed and the SQLite file is left in place.
 pub fn import_sqlite(conn: &Connection, sqlite_path: &Path, tables: &[&str]) -> anyhow::Result<Option<ImportReport>> {
     use anyhow::Context;
     if !sqlite_path.exists() {
         return Ok(None);
     }
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _skill_import (
-            source      VARCHAR PRIMARY KEY,
-            imported_at BIGINT NOT NULL,
-            rows        BIGINT NOT NULL
-        )",
-    )?;
     let source_name = sqlite_path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let done: i64 = conn.query_row(
-        "SELECT count(*) FROM _skill_import WHERE source = ?",
-        [&source_name],
-        |r| r.get(0),
-    )?;
-    if done > 0 {
+    if already_imported(conn, &source_name)? {
         return Ok(None);
     }
-
     let mut sqlite =
         sqlite_file::SqliteFile::open(sqlite_path).with_context(|| format!("open {}", sqlite_path.display()))?;
-
     let mut report = ImportReport {
         source: sqlite_path.to_path_buf(),
         ..Default::default()
     };
-    conn.execute_batch("BEGIN TRANSACTION")?;
-    let result = (|| -> anyhow::Result<u64> {
+    in_transaction(conn, || {
         let mut total = 0u64;
         for &table in tables {
             let Some(n) = import_table(&mut sqlite, conn, table).with_context(|| format!("import table {table}"))?
@@ -415,40 +460,13 @@ pub fn import_sqlite(conn: &Connection, sqlite_path: &Path, tables: &[&str]) -> 
             report.tables.push((table.to_string(), n));
             total += n;
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        conn.execute(
-            "INSERT INTO _skill_import (source, imported_at, rows) VALUES (?, ?, ?)",
-            params![source_name, now, total as i64],
-        )?;
-        Ok(total)
-    })();
-    match result {
-        Ok(_) => conn.execute_batch("COMMIT")?,
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            return Err(e);
-        }
-    }
+        record_import(conn, &source_name, total)?;
+        Ok(())
+    })?;
     drop(sqlite);
-
-    let backup = sqlite_path.with_extension("sqlite.bak");
-    let mut moved = std::fs::rename(sqlite_path, &backup).is_ok();
-    for suffix in ["-wal", "-shm"] {
-        let mut side = sqlite_path.as_os_str().to_os_string();
-        side.push(suffix);
-        let side = PathBuf::from(side);
-        if side.exists() {
-            let mut dest = backup.as_os_str().to_os_string();
-            dest.push(suffix);
-            moved &= std::fs::rename(&side, PathBuf::from(dest)).is_ok();
-        }
-    }
-    report.backup = moved.then_some(backup);
+    report.backup = back_up(sqlite_path, &["-wal", "-shm"]);
     eprintln!(
-        "[duck] imported {} from {}: {:?}",
+        "[skill-db] imported {} from {}: {:?}",
         source_name,
         sqlite_path.display(),
         report.tables
@@ -457,47 +475,103 @@ pub fn import_sqlite(conn: &Connection, sqlite_path: &Path, tables: &[&str]) -> 
 }
 
 /// Copy one table. `None` if the SQLite file has no such table.
-fn import_table(sqlite: &mut sqlite_file::SqliteFile, duck: &Connection, table: &str) -> anyhow::Result<Option<u64>> {
+fn import_table(sqlite: &mut sqlite_file::SqliteFile, conn: &Connection, table: &str) -> anyhow::Result<Option<u64>> {
     let Some(source) = sqlite.table(table)? else {
         return Ok(None);
     };
-    let duck_cols = table_columns(duck, table)?;
-    // Each DuckDB column the SQLite table has too, and where it is there.
-    let shared: Vec<(String, String, usize)> = (duck_cols.into_iter())
-        .filter_map(|(name, ty)| {
-            let at = (source.columns.iter()).position(|c| c.name.eq_ignore_ascii_case(&name))?;
-            Some((name, ty, at))
+    let cols = table_columns(conn, table)?;
+    // Where each column is in the SQLite table, if it is there.
+    let shared: Vec<Option<(Kind, usize)>> = cols
+        .iter()
+        .map(|(name, ty)| {
+            let at = (source.columns.iter()).position(|c| c.name.eq_ignore_ascii_case(name))?;
+            Some((Kind::of(ty), at))
         })
         .collect();
-    if shared.is_empty() {
+    if shared.iter().all(Option::is_none) {
         anyhow::bail!("no columns in common");
     }
-    let before: i64 = duck.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))?;
-    let names: Vec<&str> = shared.iter().map(|(n, _, _)| n.as_str()).collect();
-    let kinds: Vec<(Kind, usize)> = shared.iter().map(|(_, t, at)| (Kind::of(t), *at)).collect();
-    let mut appender = duck.appender_with_columns(table, &names)?;
+    let before: i64 = conn.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))?;
+    let mut values: Vec<Vec<Value>> = vec![Vec::new(); cols.len()];
     let mut n = 0u64;
-    let mut values: Vec<duckdb::types::Value> = Vec::with_capacity(names.len());
     sqlite.rows(&source, &mut |row| {
-        values.clear();
-        for &(kind, at) in &kinds {
-            values.push(kind.coerce(row.get(at).unwrap_or(&sqlite_file::Value::Null)));
+        for (c, s) in shared.iter().enumerate() {
+            if let Some((kind, at)) = s {
+                values[c].push(kind.coerce(row.get(*at).unwrap_or(&sqlite_file::Value::Null)));
+            }
         }
-        appender.append_row(duckdb::appender_params_from_iter(values.iter()))?;
         n += 1;
         Ok(())
     })?;
-    appender.flush()?;
-    drop(appender);
-
-    let dest_count: i64 = duck.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))?;
-    if dest_count - before != n as i64 {
+    let columns: Vec<Option<ArrayRef>> = shared
+        .iter()
+        .zip(values)
+        .map(|(s, vals)| s.as_ref().map(|_| values_to_array(&vals)).transpose())
+        .collect::<Result<_, _>>()?;
+    conn.append_columns(table, columns, n as usize)?;
+    let after: i64 = conn.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))?;
+    if after - before != n as i64 {
         anyhow::bail!(
-            "row count mismatch: read {n} from sqlite, duckdb gained {}",
-            dest_count - before
+            "row count mismatch: read {n} from sqlite, table gained {}",
+            after - before
         );
     }
     Ok(Some(n))
+}
+
+/// One column of coerced values as an Arrow array (all values share a
+/// family by construction; NULLs are typed by it).
+fn values_to_array(values: &[Value]) -> DbResult<ArrayRef> {
+    use datafusion::arrow::array::{BinaryArray, BooleanArray, Float64Array, Int64Array, StringArray};
+    use std::sync::Arc as A;
+    let family = values.iter().find(|v| !matches!(v, Value::Null));
+    Ok(match family {
+        Some(Value::BigInt(_)) | None => A::new(
+            values
+                .iter()
+                .map(|v| match v {
+                    Value::BigInt(i) => Some(*i),
+                    _ => None,
+                })
+                .collect::<Int64Array>(),
+        ),
+        Some(Value::Double(_)) => A::new(
+            values
+                .iter()
+                .map(|v| match v {
+                    Value::Double(f) => Some(*f),
+                    _ => None,
+                })
+                .collect::<Float64Array>(),
+        ),
+        Some(Value::Boolean(_)) => A::new(
+            values
+                .iter()
+                .map(|v| match v {
+                    Value::Boolean(b) => Some(*b),
+                    _ => None,
+                })
+                .collect::<BooleanArray>(),
+        ),
+        Some(Value::Blob(_)) => A::new(
+            values
+                .iter()
+                .map(|v| match v {
+                    Value::Blob(b) => Some(b.as_slice()),
+                    _ => None,
+                })
+                .collect::<BinaryArray>(),
+        ),
+        Some(_) => A::new(
+            values
+                .iter()
+                .map(|v| match v {
+                    Value::Text(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .collect::<StringArray>(),
+        ),
+    })
 }
 
 /// Target column family for coercing SQLite's dynamically typed values.
@@ -511,8 +585,8 @@ enum Kind {
 }
 
 impl Kind {
-    fn of(duck_type: &str) -> Self {
-        let t = duck_type.to_ascii_uppercase();
+    fn of(sql_type: &str) -> Self {
+        let t = sql_type.to_ascii_uppercase();
         if t.contains("INT") {
             Self::Int
         } else if t == "DOUBLE" || t == "FLOAT" || t == "REAL" || t.starts_with("DECIMAL") {
@@ -526,9 +600,9 @@ impl Kind {
         }
     }
 
-    fn coerce(self, v: &sqlite_file::Value) -> duckdb::types::Value {
-        use duckdb::types::Value as D;
+    fn coerce(self, v: &sqlite_file::Value) -> Value {
         use sqlite_file::Value as S;
+        use Value as D;
         match (self, v) {
             (_, S::Null) => D::Null,
             (Self::Int, S::Int(i)) => D::BigInt(*i),
@@ -554,157 +628,4 @@ fn parse_num(t: &[u8]) -> Option<f64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn registry_shares_one_instance_per_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.duckdb");
-        let a = open(&path).unwrap();
-        // A second plain open of the same file would fail the instance lock.
-        let b = open(&dir.path().join(".").join("a.duckdb")).unwrap();
-        a.execute_batch("CREATE TABLE t (x BIGINT); INSERT INTO t VALUES (1)")
-            .unwrap();
-        let n: i64 = b.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 1);
-        let t = std::thread::spawn({
-            let c = open(&path).unwrap();
-            move || c.query_row("SELECT sum(x) FROM t", [], |r| r.get::<_, i64>(0)).unwrap()
-        });
-        assert_eq!(t.join().unwrap(), 1);
-        // In use: the instance must not be dropped or the file removed.
-        assert!(remove_db_files(&path).is_err());
-        drop((a, b));
-        remove_db_files(&path).unwrap();
-        assert!(!path.exists());
-        assert!(open_existing(&path).is_none());
-    }
-
-    #[test]
-    fn idle_instances_are_evicted_live_ones_never() {
-        let dir = tempfile::tempdir().unwrap();
-        let held = open(&dir.path().join("held.duckdb")).unwrap();
-        held.execute_batch("CREATE TABLE t (x BIGINT)").unwrap();
-        for i in 0..(MAX_IDLE_INSTANCES + 6) {
-            let c = open(&dir.path().join(format!("day{i}.duckdb"))).unwrap();
-            c.execute_batch("CREATE TABLE IF NOT EXISTS t (x BIGINT)").unwrap();
-        }
-        let in_dir = |reg: &HashMap<PathBuf, Entry>| reg.keys().filter(|k| k.starts_with(key(dir.path()))).count();
-        assert!(in_dir(&registry()) <= MAX_IDLE_INSTANCES + 2, "idle instances capped");
-        // The held one survived eviction: reopening shares it (no lock error).
-        let again = open(&dir.path().join("held.duckdb")).unwrap();
-        again.execute_batch("INSERT INTO t VALUES (1)").unwrap();
-        let n: i64 = held.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 1);
-        // An evicted file reopens cleanly with its data.
-        let day0 = open(&dir.path().join("day0.duckdb")).unwrap();
-        assert!(table_exists(&day0, "t"));
-    }
-
-    #[test]
-    fn sequences_continue_after_imported_ids() {
-        let conn = open_in_memory().unwrap();
-        ensure_sequence(&conn, "t_seq").unwrap();
-        conn.execute_batch(
-            "CREATE TABLE t (id BIGINT PRIMARY KEY DEFAULT nextval('t_seq'), v VARCHAR);
-             INSERT INTO t VALUES (41, 'a')",
-        )
-        .unwrap();
-        reseed_sequence(&conn, "t_seq", "t", "id").unwrap();
-        let id: i64 = conn
-            .query_row("INSERT INTO t (v) VALUES ('b') RETURNING id", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(id, 42);
-        // Re-seeding again is a no-op once past the max.
-        reseed_sequence(&conn, "t_seq", "t", "id").unwrap();
-        let id: i64 = conn
-            .query_row("INSERT INTO t (v) VALUES ('c') RETURNING id", [], |r| r.get(0))
-            .unwrap();
-        assert!(id > 42);
-    }
-
-    #[test]
-    fn imports_sqlite_once_with_type_coercion() {
-        let dir = tempfile::tempdir().unwrap();
-        let old = dir.path().join("store.sqlite");
-        {
-            let s = rusqlite::Connection::open(&old).unwrap();
-            s.execute_batch(
-                "CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, score REAL,
-                                     name TEXT, emb BLOB, dropped TEXT, flag INTEGER);
-                 INSERT INTO items (ts, score, name, emb, dropped, flag)
-                   VALUES (1793008760123, 0.5, 'alpha', x'0000803f', 'gone', 1);
-                 INSERT INTO items (ts, score, name, emb, dropped, flag)
-                   VALUES ('1793008760999', '2', 7, NULL, NULL, 0);",
-            )
-            .unwrap();
-        }
-        let conn = open(&dir.path().join("store.duckdb")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE items (id BIGINT PRIMARY KEY, ts BIGINT, score DOUBLE, name VARCHAR,
-                                 emb BLOB, flag BOOLEAN, added VARCHAR DEFAULT 'x')",
-        )
-        .unwrap();
-        let report = import_sqlite(&conn, &old, &["items", "absent"]).unwrap().unwrap();
-        assert_eq!(report.tables, vec![("items".to_string(), 2)]);
-        assert!(!old.exists() && dir.path().join("store.sqlite.bak").exists());
-
-        type Item = (i64, i64, f64, String, Option<Vec<u8>>, bool, String);
-        let rows: Vec<Item> = conn
-            .prepare("SELECT id, ts, score, name, emb, flag, added FROM items ORDER BY id")
-            .unwrap()
-            .query_map([], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                ))
-            })
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(
-            rows[0],
-            (
-                1,
-                1_793_008_760_123,
-                0.5,
-                "alpha".into(),
-                Some(vec![0, 0, 0x80, 0x3f]),
-                true,
-                "x".into()
-            )
-        );
-        assert_eq!(
-            rows[1],
-            (2, 1_793_008_760_999, 2.0, "7".into(), None, false, "x".into())
-        );
-
-        // Second call is a no-op even if a stray sqlite file reappears.
-        std::fs::copy(dir.path().join("store.sqlite.bak"), &old).unwrap();
-        assert!(import_sqlite(&conn, &old, &["items"]).unwrap().is_none());
-    }
-
-    #[test]
-    fn failed_import_leaves_sqlite_in_place() {
-        let dir = tempfile::tempdir().unwrap();
-        let old = dir.path().join("bad.sqlite");
-        {
-            let s = rusqlite::Connection::open(&old).unwrap();
-            s.execute_batch("CREATE TABLE t (id INTEGER, x TEXT); INSERT INTO t VALUES (1, 'a'), (1, 'b');")
-                .unwrap();
-        }
-        let conn = open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE t (id BIGINT PRIMARY KEY, x VARCHAR)")
-            .unwrap();
-        assert!(import_sqlite(&conn, &old, &["t"]).is_err());
-        assert!(old.exists());
-        let n: i64 = conn.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 0, "rolled back");
-    }
-}
+mod tests;

@@ -100,6 +100,8 @@ Options:
   --with-daemon         Also build the standalone skill-daemon (headless use)
   --skip-tty            Do not build skill-tty
   --with-tty            Force skill-tty even on Windows targets
+  --zig                 Build with `cargo zigbuild` (cross-compile macOS from
+                        Linux; needs zig, cargo-zigbuild and SDKROOT=<MacOSX.sdk>)
   --verify-features     cargo-tree proof of OS backends (default on release)
   --no-verify-features  Skip feature proof
 ";
@@ -114,6 +116,7 @@ struct Opts {
     daemon: bool,
     tty: Option<bool>,
     verify: Option<bool>,
+    zig: bool,
 }
 
 fn cargo(args: &[String]) -> Result<()> {
@@ -195,6 +198,7 @@ pub fn main(args: Vec<String>) -> Result<()> {
             "--with-native" | "--skip-daemon" => {}
             "--skip-tty" => o.tty = Some(false),
             "--with-tty" => o.tty = Some(true),
+            "--zig" => o.zig = true,
             "--no-verify-features" => o.verify = Some(false),
             "--verify-features" => o.verify = Some(true),
             "--help" | "-h" => {
@@ -220,13 +224,17 @@ fn compile(o: Opts) -> Result<()> {
         std::env::set_var("SKILL_MAC_PROFILE", profile);
     }
     let os = daemon_os_feature(&triple)?;
+    if o.zig && triple.contains("apple-darwin") {
+        zig_macos_linker(&triple);
+    }
     // An explicit --target means a separate target/<triple>/ tree and a full
     // rebuild; for host debug builds that only duplicates target/debug.
     // Release builds keep it (packaging expects target/<triple>/release).
     let use_target = release || raw.is_some() || triple != host_triple();
     let tty = o.tty.unwrap_or(!triple.contains("windows"));
     let base = |extra: &[&str], timings: bool| -> Vec<String> {
-        let mut a: Vec<String> = std::iter::once("build")
+        let sub = if o.zig { "zigbuild" } else { "build" };
+        let mut a: Vec<String> = std::iter::once(sub)
             .chain(extra.iter().copied())
             .map(String::from)
             .collect();
@@ -246,8 +254,8 @@ fn compile(o: Opts) -> Result<()> {
     };
     println!(
         "[compile-product] target={triple} os={os} release={release} locked={} timings={}(app-only) app={} tty={tty} \
-         daemon={}",
-        o.locked, o.timings, !o.skip_app, o.daemon
+         daemon={} zig={}",
+        o.locked, o.timings, !o.skip_app, o.daemon, o.zig
     );
     if !o.skip_app {
         // Never --no-default-features: the OS umbrellas include `product`.
@@ -263,6 +271,21 @@ fn compile(o: Opts) -> Result<()> {
         cargo(&base(&["-p", "skill-daemon", "--features", os], false))?;
     }
     Ok(())
+}
+
+/// cargo-zigbuild keeps a linker that is already set, so put
+/// scripts/zig-macos-linker.sh in front of its `zig cc` (see the script for
+/// the `-force_load` rewrite it works around).
+fn zig_macos_linker(triple: &str) {
+    let var = format!("CARGO_TARGET_{}_LINKER", triple.to_uppercase().replace('-', "_"));
+    if std::env::var_os(&var).is_some() {
+        return;
+    }
+    let script = util::root().join("scripts/zig-macos-linker.sh");
+    let arch = triple.split('-').next().unwrap_or("aarch64");
+    std::env::set_var(&var, &script);
+    std::env::set_var("ZIG_MACOS_TARGET", format!("{arch}-macos-none"));
+    println!("[compile-product] {var}={}", script.display());
 }
 
 /// `cargo xtask target resolve|profile|detect <input>`.

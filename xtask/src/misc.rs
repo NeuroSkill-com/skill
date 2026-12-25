@@ -333,8 +333,8 @@ pub fn health(_: Vec<String>) -> Result<()> {
             c.ppg += usize::from(kind("_ppg.csv") || kind("_ppg.parquet"));
             c.imu += usize::from(kind("_imu.csv") || kind("_imu.parquet"));
             c.log += usize::from(f.starts_with("log_") && f.ends_with(".txt"));
-            // Day stores: eeg.duckdb, or a pre-DuckDB eeg.sqlite awaiting import.
-            c.db += usize::from(f.ends_with(".duckdb") || f.ends_with(".sqlite"));
+            // Day stores: eeg.skdb, or an older eeg.duckdb / eeg.sqlite awaiting import.
+            c.db += usize::from(f.ends_with(".skdb") || f.ends_with(".duckdb") || f.ends_with(".sqlite"));
             c.hnsw += usize::from(f.ends_with(".hnsw"));
             c.metrics_cache += usize::from(f.ends_with("_metrics_cache.json"));
             c.meta += usize::from(f.ends_with(".meta.jsonl"));
@@ -382,7 +382,7 @@ pub fn health(_: Vec<String>) -> Result<()> {
         ("IMU files", tot.imu),
         ("Meta JSONL files", tot.meta),
         ("Log files", tot.log),
-        ("Day stores (eeg.duckdb)", tot.db),
+        ("Day stores (eeg.skdb)", tot.db),
         ("HNSW indices (per-day)", tot.hnsw),
     ] {
         row(l, &v.to_string(), "");

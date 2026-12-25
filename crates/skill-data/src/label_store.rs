@@ -78,7 +78,7 @@ impl LabelStore {
     /// Whether `skill_dir` has a label database (current or legacy).
     pub fn exists(skill_dir: &Path) -> bool {
         let p = skill_dir.join(LABELS_FILE);
-        p.exists() || crate::duck::legacy_sqlite_path(&p).exists()
+        crate::duck::store_exists(&p)
     }
 
     /// The underlying connection, for queries this type doesn't wrap.

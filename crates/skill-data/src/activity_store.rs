@@ -496,11 +496,11 @@ impl ActivityStore {
     }
 
     /// Open an existing activity database for read-only queries. `None` if
-    /// it has never been created. (DuckDB shares one instance per file, so
+    /// it has never been created. (skill-db shares one instance per store, so
     /// this is a regular connection; the name records the caller's intent.)
     pub fn open_readonly(skill_dir: &Path) -> Option<Self> {
         let path = skill_dir.join(skill_constants::ACTIVITY_FILE);
-        if !path.exists() && !crate::duck::legacy_sqlite_path(&path).exists() {
+        if !crate::duck::store_exists(&path) {
             return None;
         }
         Self::open(skill_dir)

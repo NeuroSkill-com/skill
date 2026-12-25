@@ -13,6 +13,10 @@
 # Its name, bundle id and resources come from app/app.json. A prebuilt
 # WidgetKit extension is embedded (SKIP_WIDGETS=1 leaves it out); its taps
 # open neuroskill:// links, which the app takes as Apple Events.
+#
+# Runs on Linux too (the cross-compiled build): SKIP_CODESIGN=1 leaves the
+# bundle unsigned for scripts/package-macos-linux.sh to sign with rcodesign,
+# and resources are copied with cp where there is no `ditto`.
 
 set -euo pipefail
 
@@ -20,6 +24,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_SRC="$ROOT/app"
 SKIP_WIDGETS="${SKIP_WIDGETS:-0}"
+SKIP_CODESIGN="${SKIP_CODESIGN:-0}"
 
 # shellcheck source=lib/resolve-target-triple.sh
 source "$SCRIPT_DIR/lib/resolve-target-triple.sh"
@@ -188,7 +193,7 @@ fi
 # ── Resources (espeak-ng-data, neutts-samples, etc.) ──────────────────────
 # The resources app/app.json lists
 python3 << PYEOF
-import json, os, subprocess, sys
+import json, os, shutil, subprocess, sys
 
 conf = json.load(open("$CONF"))
 resources = conf.get("resources", {})
@@ -200,8 +205,10 @@ for src_rel, dst_rel in resources.items():
     dst = os.path.join(res_dir, dst_rel)
     if os.path.exists(src):
         os.makedirs(os.path.dirname(dst) if "/" in dst_rel else dst, exist_ok=True)
-        if os.path.isdir(src):
+        if os.path.isdir(src) and shutil.which("ditto"):
             subprocess.run(["ditto", src, dst], check=True)
+        elif os.path.isdir(src):
+            shutil.copytree(src, dst, symlinks=True, dirs_exist_ok=True)
         else:
             subprocess.run(["cp", src, dst], check=True)
         print(f"  ✓ {dst_rel}")
@@ -238,6 +245,13 @@ else
   fi
 fi
 
+
+if [[ "$SKIP_CODESIGN" == "1" ]]; then
+  echo "  ⊘ codesign skipped (SKIP_CODESIGN=1)"
+  echo ""
+  echo "✓ $APP_DIR (unsigned)"
+  exit 0
+fi
 
 # ── Entitlements & codesign (inside-out) ──────────────────────────────────
 # Apple recommends signing nested bundles individually before the outer one

@@ -264,7 +264,7 @@ impl ChatStore {
 
         // Oldest layout: the SQLite file sat in skill_dir itself. Move it next
         // to the new database so the one-time DuckDB import picks it up.
-        let db_path = chats_dir.join("chat_history.duckdb");
+        let db_path = chats_dir.join("chat_history.skdb");
         let legacy_root = skill_dir.join("chat_history.sqlite");
         let legacy = skill_db::legacy_sqlite_path(&db_path);
         if legacy_root.exists() && !legacy.exists() && !db_path.exists() {

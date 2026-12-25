@@ -924,11 +924,11 @@ const CALIBRATIONS_SCHEMA: skill_data::duck::StoreSchema<'static> = skill_data::
     sequences: &[],
 };
 
-/// The calibration-profile store, `calibrations.duckdb`. The pre-DuckDB file
+/// The calibration-profile store, `calibrations.skdb`. The pre-DuckDB file
 /// was `calibrations.db`; it is renamed to `calibrations.sqlite` so the
 /// standard one-time import picks it up.
 fn open_calibrations(skill_dir: &std::path::Path) -> anyhow::Result<skill_data::duck::Conn> {
-    let path = skill_dir.join("calibrations.duckdb");
+    let path = skill_dir.join("calibrations.skdb");
     let legacy_db = skill_dir.join("calibrations.db");
     let legacy = skill_data::duck::legacy_sqlite_path(&path);
     if legacy_db.exists() && !legacy.exists() && !path.exists() {
