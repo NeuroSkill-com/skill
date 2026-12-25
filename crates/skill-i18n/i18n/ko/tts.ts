@@ -7,9 +7,6 @@
 /** Korean "tts" namespace. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "음성 엔진",
-  "ttsTab.backendKitten": "KittenTTS",
-  "ttsTab.backendKittenTag": "ONNX · 영어 · ~30 MB",
-  "ttsTab.backendKittenDesc": "컴팩트 ONNX 모델, 모든 CPU에서 빠르게 작동, 영어 전용.",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · 음성 복제 · 다국어",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.preloadOnStartupDesc": "앱 실행 시 백그라운드에서 활성 엔진을 워밍업합니다",
   "ttsTab.requirements": "PATH에 espeak-ng 필요",
   "ttsTab.requirementsDesc": "macOS: brew install espeak-ng · Ubuntu: apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "KittenTTS 설정",
-  "ttsTab.kittenVoiceLabel": "음성",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 kHz · ~30 MB",
+  "ttsTab.voiceLabel": "음성",
   "ttsTab.neuttsConfigSection": "NeuTTS 설정",
   "ttsTab.neuttsModelLabel": "백본 모델",
   "ttsTab.neuttsModelDesc": "소형 GGUF = 빠름; 대형 = 자연스러움. Q4가 대부분의 시스템에 권장됩니다.",
@@ -65,12 +60,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "온디바이스 음성 안내 (TTS)",
   "helpTts.overviewBody":
     "NeuroSkill™에는 완전히 온디바이스로 작동하는 영어 텍스트-음성 변환 엔진이 포함되어 있습니다. 캘리브레이션 단계(동작 라벨, 휴식, 완료)를 음성으로 안내하며, WebSocket 또는 HTTP API를 통해 모든 스크립트에서 원격으로 트리거할 수 있습니다. 모든 합성은 로컬에서 실행됩니다 — ~30 MB 모델이 한 번 다운로드되면 인터넷이 필요하지 않습니다.",
-  "helpTts.howItWorksTitle": "작동 방식",
-  "helpTts.howItWorksBody":
-    "텍스트 전처리 → 문장 청킹(≤400자) → libespeak-ng를 통한 음소화(C 라이브러리, 인프로세스, en-us 음성) → 토큰화(IPA → 정수 ID) → ONNX 추론(KittenTTS 모델: input_ids + style + speed → f32 파형) → 1초 무음 패딩 → rodio가 시스템 기본 오디오 출력에서 재생.",
-  "helpTts.modelTitle": "모델",
-  "helpTts.modelBody":
-    "HuggingFace Hub의 KittenML/kitten-tts-mini-0.8. 음성: Jasper (영어 en-us). 샘플레이트: 24,000 Hz 모노 float32. 양자화 INT8 ONNX — CPU 전용, GPU 불필요. 첫 다운로드 후 ~/.cache/huggingface/hub/에 캐시됩니다.",
   "helpTts.requirementsTitle": "요구 사항",
   "helpTts.requirementsBody":
     "espeak-ng가 설치되어 PATH에 있어야 합니다 — 인프로세스 IPA 음소화를 제공합니다(하위 프로세스가 아닌 C 라이브러리로 연결). macOS: brew install espeak-ng. Ubuntu/Debian: apt install libespeak-ng-dev. Alpine: apk add espeak-ng-dev. Fedora: dnf install espeak-ng-devel.",

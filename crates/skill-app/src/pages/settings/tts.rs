@@ -374,19 +374,14 @@ fn voice_section(m: &Model) -> Option<El> {
         let selected = m.voices.iter().position(|v| *v == m.voice);
         let names = m.voices.iter().map(|v| shown_voice(v)).collect();
         let voices = m.voices.clone();
-        let menu = picker_menu(
-            t("ttsTab.kittenVoiceLabel"),
-            names,
-            selected,
-            move |s: &mut Shell, i| {
-                if let Some(v) = voices.get(i) {
-                    s.perform(msg(Msg::Voice(v.clone())));
-                }
-            },
-        );
-        voice.push(setting_row(t("ttsTab.kittenVoiceLabel"), "", menu));
+        let menu = picker_menu(t("ttsTab.voiceLabel"), names, selected, move |s: &mut Shell, i| {
+            if let Some(v) = voices.get(i) {
+                s.perform(msg(Msg::Voice(v.clone())));
+            }
+        });
+        voice.push(setting_row(t("ttsTab.voiceLabel"), "", menu));
     }
-    (!voice.is_empty()).then(|| inset_group(t("ttsTab.kittenVoiceLabel"), voice))
+    (!voice.is_empty()).then(|| inset_group(t("ttsTab.voiceLabel"), voice))
 }
 
 /// A sentence to hear it.

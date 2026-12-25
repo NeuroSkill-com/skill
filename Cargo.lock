@@ -193,7 +193,6 @@ checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
  "const-random",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -333,7 +332,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -344,7 +343,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -411,7 +410,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "x11rb",
 ]
 
@@ -2631,7 +2630,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2669,7 +2668,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.8.9",
+ "libloading 0.7.4",
 ]
 
 [[package]]
@@ -3029,7 +3028,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3046,72 +3045,48 @@ checksum = "d817e038c30374a4bcb22f94d0a8a0e216958d4c3dcde369b1439fec4bdda6e6"
 
 [[package]]
 name = "espeak-ng"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "213ed87669515192b61f34dc6d6c36adeb75ae424b63e32612a65a1e21e9bee3"
+version = "0.4.0"
+source = "git+https://github.com/eugenehp/espeak-ng-rs?branch=main#40b299e910fb0ffa0f924396471a47657d9884b6"
 dependencies = [
  "bitflags 2.13.2",
  "espeak-ng-data-dict-en",
- "espeak-ng-data-phonemes 0.2.0",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "espeak-ng"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77cfecfb115abbc618f27c9b7f6d520d65e6a99f1f8d42e0f45f2b651fd32f01"
-dependencies = [
- "bitflags 2.13.2",
  "espeak-ng-data-dict-fo",
  "espeak-ng-data-dict-ps",
  "espeak-ng-data-dict-ru",
  "espeak-ng-data-dicts",
- "espeak-ng-data-phonemes 0.3.0",
+ "espeak-ng-data-phonemes",
  "thiserror 1.0.69",
 ]
 
 [[package]]
 name = "espeak-ng-data-dict-en"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f231805f816e50caa02fc9266ba9e7ba842bc1439ed5dc4adc8aa09a745aa4a"
+version = "0.3.0"
+source = "git+https://github.com/eugenehp/espeak-ng-rs?branch=main#40b299e910fb0ffa0f924396471a47657d9884b6"
 
 [[package]]
 name = "espeak-ng-data-dict-fo"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bd511dd17fcc45f09b3fd4ac7bdf17d2a4613c1373449e205781038efacabcb"
+source = "git+https://github.com/eugenehp/espeak-ng-rs?branch=main#40b299e910fb0ffa0f924396471a47657d9884b6"
 
 [[package]]
 name = "espeak-ng-data-dict-ps"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc21c4205ffe9a314467cae2f211d3180d5513db72c251d82254d851b7584049"
+source = "git+https://github.com/eugenehp/espeak-ng-rs?branch=main#40b299e910fb0ffa0f924396471a47657d9884b6"
 
 [[package]]
 name = "espeak-ng-data-dict-ru"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c6c490e9eba3d9a3af6117c23a17e11ba41f641f218002add4c41a5470290c9"
+source = "git+https://github.com/eugenehp/espeak-ng-rs?branch=main#40b299e910fb0ffa0f924396471a47657d9884b6"
 
 [[package]]
 name = "espeak-ng-data-dicts"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "285c2d0f8a771125202e20fa2ed4a4cbc9c59b49bf8c846b9d54e4c4169a5e6f"
-
-[[package]]
-name = "espeak-ng-data-phonemes"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73639acc81fa0d350dd6fef933d4a935b6f8b93ef74455c9eebf1f3873253e0d"
+source = "git+https://github.com/eugenehp/espeak-ng-rs?branch=main#40b299e910fb0ffa0f924396471a47657d9884b6"
 
 [[package]]
 name = "espeak-ng-data-phonemes"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2316cb62b29064ff7cfdde58c1562630a85f9d0bdd44d5c07bfe5a07840a7553"
+source = "git+https://github.com/eugenehp/espeak-ng-rs?branch=main#40b299e910fb0ffa0f924396471a47657d9884b6"
 
 [[package]]
 name = "event-listener"
@@ -5293,7 +5268,7 @@ dependencies = [
 [[package]]
 name = "kitten_tts_mini_rlx"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -6800,7 +6775,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8474,8 +8449,8 @@ version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be769465445e8c1474e9c5dac2018218498557af32d9ed057325ec9a41ae81bf"
 dependencies = [
- "heck 0.4.1",
- "itertools 0.13.0",
+ "heck 0.5.0",
+ "itertools 0.14.0",
  "log",
  "multimap",
  "once_cell",
@@ -8495,7 +8470,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a56d757972c98b346a9b766e3f02746cde6dd1cd1d1d563472929fdd74bec4d"
 dependencies = [
  "anyhow",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -8789,7 +8764,7 @@ dependencies = [
  "once_cell",
  "socket2 0.5.10",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9274,7 +9249,7 @@ dependencies = [
 [[package]]
 name = "rlx"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "rlx-driver",
@@ -9289,7 +9264,7 @@ dependencies = [
 [[package]]
 name = "rlx-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-gguf",
@@ -9304,7 +9279,7 @@ dependencies = [
 [[package]]
 name = "rlx-assets"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "memmap2",
@@ -9318,7 +9293,7 @@ dependencies = [
 [[package]]
 name = "rlx-audio-blocks"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
 ]
@@ -9326,7 +9301,7 @@ dependencies = [
 [[package]]
 name = "rlx-autodiff"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "half",
  "rlx-fusion",
@@ -9337,7 +9312,7 @@ dependencies = [
 [[package]]
 name = "rlx-bert"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -9352,7 +9327,7 @@ dependencies = [
 [[package]]
 name = "rlx-bioclip2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9372,7 +9347,7 @@ dependencies = [
 [[package]]
 name = "rlx-bonsai"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9386,7 +9361,7 @@ dependencies = [
 [[package]]
 name = "rlx-chatterbox"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9402,7 +9377,7 @@ dependencies = [
 [[package]]
 name = "rlx-cli"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -9417,7 +9392,7 @@ dependencies = [
 [[package]]
 name = "rlx-clinicalbert"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-bert",
@@ -9435,7 +9410,7 @@ dependencies = [
 [[package]]
 name = "rlx-cohere"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9446,7 +9421,7 @@ dependencies = [
 [[package]]
 name = "rlx-cohere-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9463,7 +9438,7 @@ dependencies = [
 [[package]]
 name = "rlx-collectives"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "half",
  "rlx-cpu",
@@ -9474,7 +9449,7 @@ dependencies = [
 [[package]]
 name = "rlx-compile"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-autodiff",
  "rlx-fusion",
@@ -9484,7 +9459,7 @@ dependencies = [
 [[package]]
 name = "rlx-conformer-ctc"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9502,7 +9477,7 @@ dependencies = [
 [[package]]
 name = "rlx-conformer-ctc-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "libm",
  "rlx-mcu",
@@ -9511,7 +9486,7 @@ dependencies = [
 [[package]]
 name = "rlx-coreml"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "block2 0.6.2",
  "bytemuck",
@@ -9532,7 +9507,7 @@ dependencies = [
 [[package]]
 name = "rlx-cpu"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "half",
  "libc",
@@ -9553,7 +9528,7 @@ dependencies = [
 [[package]]
 name = "rlx-cuda"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "bytemuck",
  "cudarc",
@@ -9574,7 +9549,7 @@ dependencies = [
 [[package]]
 name = "rlx-dac"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -9593,7 +9568,7 @@ dependencies = [
 [[package]]
 name = "rlx-dduf"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "half",
@@ -9605,7 +9580,7 @@ dependencies = [
 [[package]]
 name = "rlx-deberta"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9621,7 +9596,7 @@ dependencies = [
 [[package]]
 name = "rlx-deepseek"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9640,7 +9615,7 @@ dependencies = [
 [[package]]
 name = "rlx-depth-pro2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -9657,12 +9632,12 @@ dependencies = [
 [[package]]
 name = "rlx-diamond"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 
 [[package]]
 name = "rlx-diarize"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -9673,7 +9648,7 @@ dependencies = [
 [[package]]
 name = "rlx-dinov2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -9692,7 +9667,7 @@ dependencies = [
 [[package]]
 name = "rlx-dinov3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -9709,7 +9684,7 @@ dependencies = [
 [[package]]
 name = "rlx-distributed"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "libc",
@@ -9725,7 +9700,7 @@ dependencies = [
 [[package]]
 name = "rlx-dpdfnet"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "protobuf",
@@ -9741,12 +9716,12 @@ dependencies = [
 [[package]]
 name = "rlx-dpdfnet-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 
 [[package]]
 name = "rlx-driver"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "half",
  "rlx-ir",
@@ -9755,7 +9730,7 @@ dependencies = [
 [[package]]
 name = "rlx-embed"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9779,7 +9754,7 @@ dependencies = [
 [[package]]
 name = "rlx-embeddinggemma"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9795,7 +9770,7 @@ dependencies = [
 [[package]]
 name = "rlx-encodec"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9812,12 +9787,12 @@ dependencies = [
 [[package]]
 name = "rlx-f0"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 
 [[package]]
 name = "rlx-f5tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9830,7 +9805,7 @@ dependencies = [
 [[package]]
 name = "rlx-fara"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -9847,12 +9822,12 @@ dependencies = [
 [[package]]
 name = "rlx-fastmath"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 
 [[package]]
 name = "rlx-fft"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -9875,7 +9850,7 @@ dependencies = [
 [[package]]
 name = "rlx-fireredaudio"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -9893,7 +9868,7 @@ dependencies = [
 [[package]]
 name = "rlx-fish"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -9915,7 +9890,7 @@ dependencies = [
 [[package]]
 name = "rlx-flint"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9937,7 +9912,7 @@ dependencies = [
 [[package]]
 name = "rlx-florence2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9958,7 +9933,7 @@ dependencies = [
 [[package]]
 name = "rlx-flow"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "half",
@@ -9973,7 +9948,7 @@ dependencies = [
 [[package]]
 name = "rlx-flux1"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -9995,7 +9970,7 @@ dependencies = [
 [[package]]
 name = "rlx-flux2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -10020,7 +9995,7 @@ dependencies = [
 [[package]]
 name = "rlx-flux3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -10044,7 +10019,7 @@ dependencies = [
 [[package]]
 name = "rlx-funasr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -10067,7 +10042,7 @@ dependencies = [
 [[package]]
 name = "rlx-fusion"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-ir",
  "rlx-pocketfft",
@@ -10076,7 +10051,7 @@ dependencies = [
 [[package]]
 name = "rlx-gemma"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -10101,7 +10076,7 @@ dependencies = [
 [[package]]
 name = "rlx-gepard"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -10125,7 +10100,7 @@ dependencies = [
 [[package]]
 name = "rlx-gguf"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -10139,7 +10114,7 @@ dependencies = [
 [[package]]
 name = "rlx-glm5next"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cpu",
@@ -10157,12 +10132,12 @@ dependencies = [
 [[package]]
 name = "rlx-gpu-dispatch"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 
 [[package]]
 name = "rlx-gpu-host"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "bytemuck",
  "half",
@@ -10176,7 +10151,7 @@ dependencies = [
 [[package]]
 name = "rlx-gpu-kernels"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-gpu-dispatch",
  "rlx-ir",
@@ -10186,7 +10161,7 @@ dependencies = [
 [[package]]
 name = "rlx-granite"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10197,7 +10172,7 @@ dependencies = [
 [[package]]
 name = "rlx-hoct"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "byteorder",
@@ -10217,7 +10192,7 @@ dependencies = [
 [[package]]
 name = "rlx-hy-mt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10231,7 +10206,7 @@ dependencies = [
 [[package]]
 name = "rlx-inflect-nano"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -10251,9 +10226,10 @@ dependencies = [
 [[package]]
 name = "rlx-inkling"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
+ "half",
  "image",
  "rlx-cli",
  "rlx-flow",
@@ -10271,7 +10247,7 @@ dependencies = [
 [[package]]
 name = "rlx-ir"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "aes 0.9.4",
  "bincode",
@@ -10284,7 +10260,7 @@ dependencies = [
 [[package]]
 name = "rlx-jina-ocr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -10302,7 +10278,7 @@ dependencies = [
 [[package]]
 name = "rlx-jina-v5"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10318,7 +10294,7 @@ dependencies = [
 [[package]]
 name = "rlx-kimi-k3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -10346,10 +10322,10 @@ dependencies = [
 [[package]]
 name = "rlx-kittentts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
- "espeak-ng 0.2.0",
+ "espeak-ng",
  "fancy-regex 0.14.0",
  "hound",
  "kitten_tts_mini_rlx",
@@ -10367,7 +10343,7 @@ dependencies = [
 [[package]]
 name = "rlx-knn"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rayon",
 ]
@@ -10375,7 +10351,7 @@ dependencies = [
 [[package]]
 name = "rlx-kokoro"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -10391,7 +10367,7 @@ dependencies = [
 [[package]]
 name = "rlx-kyutai-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -10412,7 +10388,7 @@ dependencies = [
 [[package]]
 name = "rlx-lfm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10431,7 +10407,7 @@ dependencies = [
 [[package]]
 name = "rlx-lfm-vl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -10452,12 +10428,12 @@ dependencies = [
 [[package]]
 name = "rlx-libm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 
 [[package]]
 name = "rlx-linux-ref"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-libm",
 ]
@@ -10465,7 +10441,7 @@ dependencies = [
 [[package]]
 name = "rlx-llada2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -10485,7 +10461,7 @@ dependencies = [
 [[package]]
 name = "rlx-llama-base"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-gguf",
@@ -10495,7 +10471,7 @@ dependencies = [
 [[package]]
 name = "rlx-llama32"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10517,7 +10493,7 @@ dependencies = [
 [[package]]
 name = "rlx-llama4"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -10536,7 +10512,7 @@ dependencies = [
 [[package]]
 name = "rlx-locateanything"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -10555,7 +10531,7 @@ dependencies = [
 [[package]]
 name = "rlx-loopmap"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -10576,7 +10552,7 @@ dependencies = [
 [[package]]
 name = "rlx-luxtts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -10592,7 +10568,7 @@ dependencies = [
 [[package]]
 name = "rlx-macros"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -10602,7 +10578,7 @@ dependencies = [
 [[package]]
 name = "rlx-maya1"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -10613,7 +10589,7 @@ dependencies = [
 [[package]]
 name = "rlx-mcu"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-libm",
 ]
@@ -10621,7 +10597,7 @@ dependencies = [
 [[package]]
 name = "rlx-melotts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -10632,7 +10608,7 @@ dependencies = [
 [[package]]
 name = "rlx-metal"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "bytemuck",
  "half",
@@ -10652,7 +10628,7 @@ dependencies = [
 [[package]]
 name = "rlx-metavoice"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -10672,7 +10648,7 @@ dependencies = [
 [[package]]
 name = "rlx-mimi"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -10692,7 +10668,7 @@ dependencies = [
 [[package]]
 name = "rlx-minicpm-sala"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10711,7 +10687,7 @@ dependencies = [
 [[package]]
 name = "rlx-minicpm-v"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -10731,7 +10707,7 @@ dependencies = [
 [[package]]
 name = "rlx-minicpm5"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10745,7 +10721,7 @@ dependencies = [
 [[package]]
 name = "rlx-minimax"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10764,7 +10740,7 @@ dependencies = [
 [[package]]
 name = "rlx-miotts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -10783,7 +10759,7 @@ dependencies = [
 [[package]]
 name = "rlx-miratts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -10799,7 +10775,7 @@ dependencies = [
 [[package]]
 name = "rlx-mistral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10811,7 +10787,7 @@ dependencies = [
 [[package]]
 name = "rlx-mistral-large4"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -10830,7 +10806,7 @@ dependencies = [
 [[package]]
 name = "rlx-mistral-vl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -10848,7 +10824,7 @@ dependencies = [
 [[package]]
 name = "rlx-mllama"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -10868,7 +10844,7 @@ dependencies = [
 [[package]]
 name = "rlx-mlx"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "half",
  "libc",
@@ -10887,7 +10863,7 @@ dependencies = [
 [[package]]
 name = "rlx-mlx-io"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "half",
@@ -10905,7 +10881,7 @@ dependencies = [
 [[package]]
 name = "rlx-mlx-sys"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "cc",
  "cmake",
@@ -10914,7 +10890,7 @@ dependencies = [
 [[package]]
 name = "rlx-models"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11045,7 +11021,7 @@ dependencies = [
 [[package]]
 name = "rlx-models-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11081,7 +11057,7 @@ dependencies = [
 [[package]]
 name = "rlx-moonshine"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rayon",
@@ -11100,7 +11076,7 @@ dependencies = [
 [[package]]
 name = "rlx-moonshine-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "libm",
  "rlx-mcu",
@@ -11109,7 +11085,7 @@ dependencies = [
 [[package]]
 name = "rlx-moonshine-streaming"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11127,7 +11103,7 @@ dependencies = [
 [[package]]
 name = "rlx-moshi"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -11148,7 +11124,7 @@ dependencies = [
 [[package]]
 name = "rlx-moss-nano"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -11165,7 +11141,7 @@ dependencies = [
 [[package]]
 name = "rlx-nanbeige"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11182,7 +11158,7 @@ dependencies = [
 [[package]]
 name = "rlx-nanocodec"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -11197,7 +11173,7 @@ dependencies = [
 [[package]]
 name = "rlx-nanowakeword"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -11207,7 +11183,7 @@ dependencies = [
 [[package]]
 name = "rlx-nemo"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -11218,7 +11194,7 @@ dependencies = [
 [[package]]
 name = "rlx-nemotron"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11238,7 +11214,7 @@ dependencies = [
 [[package]]
 name = "rlx-nemotron-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-audio-blocks",
@@ -11258,7 +11234,7 @@ dependencies = [
 [[package]]
 name = "rlx-neutrino"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-gguf",
@@ -11270,7 +11246,7 @@ dependencies = [
 [[package]]
 name = "rlx-neutts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -11294,7 +11270,7 @@ dependencies = [
 [[package]]
 name = "rlx-nllb"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -11314,7 +11290,7 @@ dependencies = [
 [[package]]
 name = "rlx-nmfp"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -11329,7 +11305,7 @@ dependencies = [
 [[package]]
 name = "rlx-nomic"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -11344,7 +11320,7 @@ dependencies = [
 [[package]]
 name = "rlx-ocr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11365,7 +11341,7 @@ dependencies = [
 [[package]]
 name = "rlx-omnicoder"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11376,7 +11352,7 @@ dependencies = [
 [[package]]
 name = "rlx-onnx-import"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11394,7 +11370,7 @@ dependencies = [
 [[package]]
 name = "rlx-onnx-proto"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "protobuf",
 ]
@@ -11402,7 +11378,7 @@ dependencies = [
 [[package]]
 name = "rlx-openwakeword"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -11412,7 +11388,7 @@ dependencies = [
 [[package]]
 name = "rlx-opt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-autodiff",
  "rlx-compile",
@@ -11423,7 +11399,7 @@ dependencies = [
 [[package]]
 name = "rlx-optim"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rayon",
 ]
@@ -11431,7 +11407,7 @@ dependencies = [
 [[package]]
 name = "rlx-orpheus"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -11458,7 +11434,7 @@ dependencies = [
 [[package]]
 name = "rlx-parlertts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -11477,7 +11453,7 @@ dependencies = [
 [[package]]
 name = "rlx-phi"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11489,7 +11465,7 @@ dependencies = [
 [[package]]
 name = "rlx-piper"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -11504,7 +11480,7 @@ dependencies = [
 [[package]]
 name = "rlx-pkg"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "bincode",
@@ -11528,7 +11504,7 @@ dependencies = [
 [[package]]
 name = "rlx-pocket-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -11550,7 +11526,7 @@ dependencies = [
 [[package]]
 name = "rlx-pocketfft"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-libm",
  "rlx-linux-ref",
@@ -11559,7 +11535,7 @@ dependencies = [
 [[package]]
 name = "rlx-porcupine"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -11569,7 +11545,7 @@ dependencies = [
 [[package]]
 name = "rlx-quant-calib"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -11579,7 +11555,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -11601,7 +11577,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11621,7 +11597,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hf-hub",
@@ -11646,7 +11622,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen3-vl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -11667,7 +11643,7 @@ dependencies = [
 [[package]]
 name = "rlx-qwen35"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -11691,7 +11667,7 @@ dependencies = [
 [[package]]
 name = "rlx-rng"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-libm",
 ]
@@ -11699,7 +11675,7 @@ dependencies = [
 [[package]]
 name = "rlx-rocm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "libloading 0.8.9",
  "rlx-cpu",
@@ -11717,7 +11693,7 @@ dependencies = [
 [[package]]
 name = "rlx-runtime"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "half",
@@ -11752,7 +11728,7 @@ dependencies = [
 [[package]]
 name = "rlx-s1"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11765,7 +11741,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -11785,7 +11761,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam-ir"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cpu",
@@ -11799,7 +11775,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11819,7 +11795,7 @@ dependencies = [
 [[package]]
 name = "rlx-sam3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11839,12 +11815,12 @@ dependencies = [
 [[package]]
 name = "rlx-search"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 
 [[package]]
 name = "rlx-sesame"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -11868,7 +11844,7 @@ dependencies = [
 [[package]]
 name = "rlx-soprano"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -11890,7 +11866,7 @@ dependencies = [
 [[package]]
 name = "rlx-spectral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-fastmath",
  "rlx-libm",
@@ -11899,7 +11875,7 @@ dependencies = [
 [[package]]
 name = "rlx-ssm"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cpu",
@@ -11910,7 +11886,7 @@ dependencies = [
 [[package]]
 name = "rlx-styletts2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -11923,7 +11899,7 @@ dependencies = [
 [[package]]
 name = "rlx-supertonic"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -11938,7 +11914,7 @@ dependencies = [
 [[package]]
 name = "rlx-ten-vad"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -11951,7 +11927,7 @@ dependencies = [
 [[package]]
 name = "rlx-ten-vad-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "libm",
 ]
@@ -11959,7 +11935,7 @@ dependencies = [
 [[package]]
 name = "rlx-tensor"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-ir",
  "rlx-macros",
@@ -11969,10 +11945,11 @@ dependencies = [
 [[package]]
 name = "rlx-text"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "minijinja",
+ "rayon",
  "rlx-gguf",
  "rlx-runtime",
  "serde",
@@ -11983,7 +11960,7 @@ dependencies = [
 [[package]]
 name = "rlx-timesfm3"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "ndarray 0.16.1",
@@ -12000,7 +11977,7 @@ dependencies = [
 [[package]]
 name = "rlx-timestral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "ndarray 0.16.1",
@@ -12016,7 +11993,7 @@ dependencies = [
 [[package]]
 name = "rlx-tiny-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -12041,7 +12018,7 @@ dependencies = [
 [[package]]
 name = "rlx-tinyllama"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12055,7 +12032,7 @@ dependencies = [
 [[package]]
 name = "rlx-torch-ckpt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "anyhow",
  "flate2",
@@ -12065,7 +12042,7 @@ dependencies = [
 [[package]]
 name = "rlx-translategemma"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12079,7 +12056,7 @@ dependencies = [
 [[package]]
 name = "rlx-trellis2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -12101,7 +12078,7 @@ dependencies = [
 [[package]]
 name = "rlx-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -12123,7 +12100,7 @@ dependencies = [
 [[package]]
 name = "rlx-tts-bench"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "clap",
@@ -12163,7 +12140,7 @@ dependencies = [
 [[package]]
 name = "rlx-tune"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-autodiff",
@@ -12180,7 +12157,7 @@ dependencies = [
 [[package]]
 name = "rlx-umap"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "crossbeam-channel",
  "ctrlc",
@@ -12204,7 +12181,7 @@ dependencies = [
 [[package]]
 name = "rlx-unfuse"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-ir",
 ]
@@ -12212,7 +12189,7 @@ dependencies = [
 [[package]]
 name = "rlx-uni2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -12229,7 +12206,7 @@ dependencies = [
 [[package]]
 name = "rlx-unlimited-ocr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -12250,7 +12227,7 @@ dependencies = [
 [[package]]
 name = "rlx-unlimited-svg"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "image",
@@ -12266,7 +12243,7 @@ dependencies = [
 [[package]]
 name = "rlx-vad"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12278,7 +12255,7 @@ dependencies = [
 [[package]]
 name = "rlx-vibevoice-asr"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -12295,7 +12272,7 @@ dependencies = [
 [[package]]
 name = "rlx-vision"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-flow",
@@ -12310,7 +12287,7 @@ dependencies = [
 [[package]]
 name = "rlx-vjepa2"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12328,7 +12305,7 @@ dependencies = [
 [[package]]
 name = "rlx-vlm-base"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
 ]
@@ -12336,7 +12313,7 @@ dependencies = [
 [[package]]
 name = "rlx-voice-gender"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-f0",
@@ -12347,7 +12324,7 @@ dependencies = [
 [[package]]
 name = "rlx-voxrt"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-runtime",
@@ -12357,7 +12334,7 @@ dependencies = [
 [[package]]
 name = "rlx-voxtral"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12377,7 +12354,7 @@ dependencies = [
 [[package]]
 name = "rlx-voxtral-tts"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -12403,7 +12380,7 @@ dependencies = [
 [[package]]
 name = "rlx-wake"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-autodiff",
@@ -12419,7 +12396,7 @@ dependencies = [
 [[package]]
 name = "rlx-wakeword"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-vad",
@@ -12432,12 +12409,12 @@ dependencies = [
 [[package]]
 name = "rlx-wakeword-core"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 
 [[package]]
 name = "rlx-wav2vec2-bert"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-cli",
@@ -12455,7 +12432,7 @@ dependencies = [
 [[package]]
 name = "rlx-wespeaker"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -12466,7 +12443,7 @@ dependencies = [
 [[package]]
 name = "rlx-wgpu"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "bytemuck",
  "half",
@@ -12488,7 +12465,7 @@ dependencies = [
 [[package]]
 name = "rlx-whisper"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "half",
@@ -12513,7 +12490,7 @@ dependencies = [
 [[package]]
 name = "rlx-xcodec"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "rlx-ir",
@@ -12527,7 +12504,7 @@ dependencies = [
 [[package]]
 name = "rlx-zipvoice"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -12538,7 +12515,7 @@ dependencies = [
 [[package]]
 name = "rlx-zonos"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#eff424c7ed583bb2a3deac40038459d06a7f5679"
+source = "git+https://github.com/MIT-RLX/rlx-models.git?branch=main#35028c90a350db2a0fa632c0427c807053281e77"
 dependencies = [
  "anyhow",
  "hound",
@@ -12557,7 +12534,7 @@ dependencies = [
 [[package]]
 name = "rlxsl"
 version = "0.2.20"
-source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#641d3764c3907a950801455ce85eb7281d7a19d6"
+source = "git+https://github.com/MIT-RLX/rlx.git?branch=main#2ac468ae788560ed6cea4132ae67d7c98145a405"
 dependencies = [
  "rlx-ir",
 ]
@@ -12735,7 +12712,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -12803,7 +12780,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -13932,7 +13909,7 @@ dependencies = [
  "anyhow",
  "bbtree",
  "dirs 7.0.0",
- "espeak-ng 0.3.0",
+ "espeak-ng",
  "fancy-regex 0.21.0",
  "hf-hub",
  "hound",
@@ -14878,10 +14855,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -16864,7 +16841,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -1,0 +1,4 @@
+### Dependencies
+
+- **espeak-ng from `eugenehp/espeak-ng-rs` main**: NeuTTS phonemises with the pure-Rust eSpeak NG from its GitHub main (pinned in `Cargo.lock`) instead of the crates.io 0.3.0 release: now 0.4.0 (fixes #61, streaming, stress and number reading; each clause gets its own intonation as in C; the `espeak-ng` crate itself is MIT OR Apache-2.0, its data crates stay GPL). A test now checks that English text comes back as IPA. CI no longer installs the C `libespeak-ng-dev` (nothing links it), and the Windows notes no longer describe an espeak-ng static-library build.
+- **rlx and rlx-models at the tip of main** (rlx `2ac468ae`, rlx-models `35028c90`): rlx-models now takes espeak-ng from the same `espeak-ng-rs` main, so the lock holds one espeak-ng (the crates.io 0.2.0 that its TTS crates pulled is gone).

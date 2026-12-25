@@ -570,7 +570,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "关闭语音错误",
 
   "chat.tts.manualWeightsHint": "此引擎需要本地权重（无自动下载）。",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

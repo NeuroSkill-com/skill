@@ -593,7 +593,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "Sprachfehler ausblenden",
 
   "chat.tts.manualWeightsHint": "Diese Engine benötigt lokale Gewichte (kein Auto-Download).",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

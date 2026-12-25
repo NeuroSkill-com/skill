@@ -80,7 +80,7 @@ const onboarding: Record<string, string> = {
   "onboarding.enableBluetoothOpen": "Bluetooth-Einstellungen öffnen",
   "onboarding.modelsTitle": "Empfohlene Modelle herunterladen",
   "onboarding.modelsBody":
-    "Für die beste lokale Erfahrung lade jetzt diese Standardmodelle herunter: Qwen3.5 4B (Q4_K_M), ZUNA-Encoder, NeuTTS und Kitten TTS.",
+    "Für die beste lokale Erfahrung lade jetzt diese Standardmodelle herunter: Qwen3.5 4B (Q4_K_M), ZUNA-Encoder und NeuTTS.",
   "onboarding.models.downloadAll": "Empfohlenes Set herunterladen",
   "onboarding.models.download": "Herunterladen",
   "onboarding.models.downloading": "Wird heruntergeladen…",
@@ -93,9 +93,6 @@ const onboarding: Record<string, string> = {
     "Benötigt für EEG-Embeddings, semantische Historie und nachgeschaltete Gehirnzustands-Analytik.",
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc": "Empfohlene mehrsprachige Sprachengine mit besserer Qualität und Klon-Unterstützung.",
-  "onboarding.models.kittenTitle": "Kitten TTS",
-  "onboarding.models.kittenDesc":
-    "Leichtgewichtiges schnelles Sprach-Backend, nützlich als schneller Fallback und für ressourcenarme Systeme.",
   "onboarding.models.ocrTitle": "OCR-Modelle",
   "onboarding.models.ocrDesc":
     "Texterkennungsmodelle für die Extraktion von Text aus Screenshots. Ermöglicht Textsuche über erfasste Bildschirme (~10 MB pro Modell).",

@@ -7,9 +7,6 @@
 /** FR "tts" namespace translations. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "Moteur vocal",
-  "ttsTab.backendKitten": "KittenTTS",
-  "ttsTab.backendKittenTag": "ONNX · Anglais · ~30 Mo",
-  "ttsTab.backendKittenDesc": "Modèle ONNX compact, rapide sur tout CPU, anglais uniquement.",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · Clonage vocal · Multilingue",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.errorTitle": "Erreur de chargement",
   "ttsTab.requirements": "Nécessite espeak-ng dans le PATH",
   "ttsTab.requirementsDesc": "macOS : brew install espeak-ng · Ubuntu : apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "Paramètres KittenTTS",
-  "ttsTab.kittenVoiceLabel": "Voix",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 kHz · ~30 Mo",
+  "ttsTab.voiceLabel": "Voix",
   "ttsTab.neuttsConfigSection": "Paramètres NeuTTS",
   "ttsTab.neuttsModelLabel": "Modèle de base",
   "ttsTab.neuttsModelDesc":
@@ -67,12 +62,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "Synthèse vocale locale (TTS)",
   "helpTts.overviewBody":
     "NeuroSkillTM intègre un moteur de synthèse vocale anglais entièrement local. Il annonce les phases de calibration à voix haute (étiquettes d'action, pauses, fin) et peut être déclenché via l'API WebSocket ou HTTP. Toute la synthèse est locale - aucun internet nécessaire après le téléchargement du modèle de ~30 Mo.",
-  "helpTts.howItWorksTitle": "Fonctionnement",
-  "helpTts.howItWorksBody":
-    "Prétraitement → découpage en phrases (≤400 car.) → phonémisation via libespeak-ng (bibliothèque C, en processus, voix en-us) → tokenisation (IPA → IDs) → inférence ONNX (KittenTTS : input_ids + style + speed → forme d'onde f32) → 1 s de silence → lecture rodio sur la sortie audio par défaut.",
-  "helpTts.modelTitle": "Model",
-  "helpTts.modelBody":
-    "KittenML/kitten-tts-mini-0.8 depuis HuggingFace Hub. Voix : Jasper (en-us). 24 000 Hz mono float32. ONNX quantifié INT8 - CPU uniquement. Mis en cache dans ~/.cache/huggingface/hub/ après le premier téléchargement.",
   "helpTts.requirementsTitle": "Prérequis",
   "helpTts.requirementsBody":
     "espeak-ng doit être installé et dans le PATH - il fournit la phonémisation IPA en processus (bibliothèque C). macOS : brew install espeak-ng. Ubuntu/Debian : apt install libespeak-ng-dev. Alpine : apk add espeak-ng-dev. Fedora : dnf install espeak-ng-devel.",

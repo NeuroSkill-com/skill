@@ -546,7 +546,6 @@ const llm: Record<string, string> = {
   "chat.tts.voiceDefault": "Default",
   "chat.tts.manualWeightsHint": "This engine needs local weights (no auto-download).",
   "chat.voice.engineUnavailable": "Not available in this build (platform or feature flag).",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

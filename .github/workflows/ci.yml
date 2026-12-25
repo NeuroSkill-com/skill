@@ -187,7 +187,7 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev
             librsvg2-dev patchelf libssl-dev
             libudev-dev libdbus-1-dev pkg-config
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
@@ -289,7 +289,7 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev
             librsvg2-dev patchelf libssl-dev
             libudev-dev libdbus-1-dev pkg-config
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
@@ -528,7 +528,7 @@ jobs:
 
 
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
-      # Required for the espeak-ng static library build (lib.exe).
+      # Required by the C/C++ dependencies' builds (cc/cmake: DuckDB, …).
       - name: Set up MSVC developer environment
         uses: ./.github/actions/msvc-env
 
@@ -749,7 +749,7 @@ jobs:
         with:
           packages: >-
             libssl-dev pkg-config cmake binutils
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev mold clang
             protobuf-compiler libopenblas-dev
           version: llm-e2e-v7
@@ -877,7 +877,7 @@ jobs:
         with:
           packages: >-
             libssl-dev pkg-config cmake binutils
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev mold clang
             protobuf-compiler libopenblas-dev
           version: lsl-e2e-v2
@@ -972,7 +972,7 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev
             librsvg2-dev patchelf libssl-dev
             libudev-dev libdbus-1-dev pkg-config
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev

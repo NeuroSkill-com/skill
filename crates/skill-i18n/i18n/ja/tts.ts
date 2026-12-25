@@ -7,9 +7,6 @@
 /** JA "tts" namespace. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "音声エンジン",
-  "ttsTab.backendKitten": "KittenTTS",
-  "ttsTab.backendKittenTag": "ONNX · 英語 · 約30MB",
-  "ttsTab.backendKittenDesc": "コンパクトなONNXモデル。あらゆるCPUで高速。英語のみ。",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · 声のクローニング · 多言語",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.preloadOnStartupDesc": "アプリ起動時にアクティブなエンジンをバックグラウンドでウォームアップします",
   "ttsTab.requirements": "PATHにespeak-ngが必要です",
   "ttsTab.requirementsDesc": "macOS: brew install espeak-ng · Ubuntu: apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "KittenTTS設定",
-  "ttsTab.kittenVoiceLabel": "音声",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 kHz · 約30MB",
+  "ttsTab.voiceLabel": "音声",
   "ttsTab.neuttsConfigSection": "NeuTTS設定",
   "ttsTab.neuttsModelLabel": "バックボーンモデル",
   "ttsTab.neuttsModelDesc": "小さいGGUFほど高速、大きいほど自然。ほとんどのシステムにはQ4を推奨。",
@@ -65,12 +60,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "オンデバイス音声ガイダンス（TTS）",
   "helpTts.overviewBody":
     "NeuroSkill™には完全にオンデバイスの英語テキスト読み上げエンジンが含まれています。キャリブレーションフェーズを音声でアナウンスし（アクションラベル、休憩、完了）、WebSocketまたはHTTP API経由で任意のスクリプトからリモートでトリガーできます。すべての合成はローカルで実行されます — 約30MBのモデルを一度ダウンロードした後はインターネット不要です。",
-  "helpTts.howItWorksTitle": "仕組み",
-  "helpTts.howItWorksBody":
-    "テキスト前処理→文チャンキング（400文字以下）→libespeak-ng（Cライブラリ、インプロセス、en-us音声）によるフォネミゼーション→トークン化（IPA→整数ID）→ONNX推論（KittenTTSモデル：input_ids + style + speed → f32波形）→1秒無音パッド→rodioがシステムデフォルト音声出力で再生。",
-  "helpTts.modelTitle": "モデル",
-  "helpTts.modelBody":
-    "HuggingFace HubのKittenML/kitten-tts-mini-0.8。音声：Jasper（英語en-us）。サンプルレート：24,000 Hzモノフロート32。量子化INT8 ONNX — CPUのみ、GPU不要。初回ダウンロード後~/.cache/huggingface/hub/にキャッシュ。",
   "helpTts.requirementsTitle": "要件",
   "helpTts.requirementsBody":
     "espeak-ngがインストールされPATHに存在する必要があります — インプロセスIPAフォネミゼーションを提供します（Cライブラリとしてリンク、サブプロセスとして起動されない）。macOS: brew install espeak-ng。Ubuntu/Debian: apt install libespeak-ng-dev。Alpine: apk add espeak-ng-dev。Fedora: dnf install espeak-ng-devel。",

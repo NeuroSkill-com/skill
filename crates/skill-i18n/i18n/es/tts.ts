@@ -7,9 +7,6 @@
 /** Spanish "tts" namespace — reference translation. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "Motor de voz",
-  "ttsTab.backendKitten": "gatitotts",
-  "ttsTab.backendKittenTag": "ONNX · Inglés · ~30 MB",
-  "ttsTab.backendKittenDesc": "Modelo ONNX compacto, rápido en cualquier CPU, solo en inglés.",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · Clonación de voz · Multilingüe",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.preloadOnStartupDesc": "Calienta el motor activo en segundo plano cuando se inicia la aplicación",
   "ttsTab.requirements": "Requiere hablar en PATH",
   "ttsTab.requirementsDesc": "macOS: brew install espeak-ng · Ubuntu: apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "Configuración de KittyTTS",
-  "ttsTab.kittenVoiceLabel": "Voz",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 kHz · ~30 MB",
+  "ttsTab.voiceLabel": "Voz",
   "ttsTab.neuttsConfigSection": "Configuración de NeuTTS",
   "ttsTab.neuttsModelLabel": "modelo de columna vertebral",
   "ttsTab.neuttsModelDesc":
@@ -67,12 +62,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "Guía de voz (TTS) en el dispositivo",
   "helpTts.overviewBody":
     "NeuroSkill™ incluye un motor de conversión de texto a voz en inglés completamente integrado en el dispositivo. Anuncia las fases de calibración en voz alta (etiquetas de acción, pausas, finalización) y se puede activar de forma remota desde cualquier script a través de WebSocket o HTTP API. Toda la síntesis se ejecuta localmente: no se necesita Internet después de descargar una vez el modelo de ~30 MB.",
-  "helpTts.howItWorksTitle": "Cómo funciona",
-  "helpTts.howItWorksBody":
-    "Preprocesamiento de texto → fragmentación de oraciones (≤400 caracteres) → fonemización a través de libespeak-ng (biblioteca C, en proceso, voz en-us) → tokenización (IPA → ID de enteros) → inferencia ONNX (modelo KittenTTS: input_ids + estilo + velocidad → forma de onda f32) → 1 s de silencio → rodio se reproduce en la salida de audio predeterminada del sistema.",
-  "helpTts.modelTitle": "Modelo",
-  "helpTts.modelBody":
-    "KittenML/kitten-tts-mini-0.8 de HuggingFace Hub. Voz: Jasper (inglés en-us). Frecuencia de muestreo: 24 000 Hz mono float32. INT8 ONNX cuantificado: solo CPU, no se requiere GPU. Almacenado en caché en ~/.cache/huggingface/hub/ después de la primera descarga.",
   "helpTts.requirementsTitle": "Requisitos",
   "helpTts.requirementsBody":
     "espeak-ng debe estar instalado y en PATH: proporciona fonemización IPA en proceso (vinculada como una biblioteca C, no generada como un subproceso). macOS: instalación de cerveza espeak-ng. Ubuntu/Debian: apto para instalar libespeak-ng-dev. Alpine: apk agrega espeak-ng-dev. Fedora: dnf instala espeak-ng-devel.",

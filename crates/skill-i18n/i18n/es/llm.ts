@@ -606,7 +606,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "Descartar error de voz",
 
   "chat.tts.manualWeightsHint": "Este motor necesita pesos locales (sin descarga automática).",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

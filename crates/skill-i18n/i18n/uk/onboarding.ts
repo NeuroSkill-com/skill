@@ -78,7 +78,7 @@ const onboarding: Record<string, string> = {
   "onboarding.enableBluetoothOpen": "Відкрити налаштування Bluetooth",
   "onboarding.modelsTitle": "Завантаження рекомендованих моделей",
   "onboarding.modelsBody":
-    "Для найкращого локального досвіду завантажте зараз ці стандартні моделі: Qwen3.5 4B (Q4_K_M), кодер ZUNA, NeuTTS та Kitten TTS.",
+    "Для найкращого локального досвіду завантажте зараз ці стандартні моделі: Qwen3.5 4B (Q4_K_M), кодер ZUNA та NeuTTS.",
   "onboarding.models.downloadAll": "Завантажити рекомендований набір",
   "onboarding.models.download": "Завантажити",
   "onboarding.models.downloading": "Завантаження…",
@@ -91,9 +91,6 @@ const onboarding: Record<string, string> = {
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc":
     "Рекомендований багатомовний голосовий рушій з кращою якістю та підтримкою клонування.",
-  "onboarding.models.kittenTitle": "Kitten TTS",
-  "onboarding.models.kittenDesc":
-    "Легкий швидкий голосовий бекенд, корисний як запасний варіант та для систем з обмеженими ресурсами.",
   "onboarding.trayTitle": "Знайдіть застосунок у треї",
   "onboarding.trayBody":
     "{app} працює у фоновому режимі. Після налаштування значок у рядку меню (macOS) або в треї системи (Windows/Linux) — ваша точка доступу до застосунку.",

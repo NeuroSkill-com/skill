@@ -588,7 +588,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "Закрити голосову помилку",
 
   "chat.tts.manualWeightsHint": "Цьому рушію потрібні локальні ваги (без автозавантаження).",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

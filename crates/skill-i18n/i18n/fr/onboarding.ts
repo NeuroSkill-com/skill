@@ -83,7 +83,7 @@ const onboarding: Record<string, string> = {
   "onboarding.enableBluetoothOpen": "Ouvrir les réglages Bluetooth",
   "onboarding.modelsTitle": "Télécharger les modèles recommandés",
   "onboarding.modelsBody":
-    "Pour la meilleure expérience locale, téléchargez maintenant ces modèles par défaut : Qwen3.5 4B (Q4_K_M), encodeur ZUNA, NeuTTS et Kitten TTS.",
+    "Pour la meilleure expérience locale, téléchargez maintenant ces modèles par défaut : Qwen3.5 4B (Q4_K_M), encodeur ZUNA et NeuTTS.",
   "onboarding.models.downloadAll": "Télécharger le lot recommandé",
   "onboarding.models.download": "Télécharger",
   "onboarding.models.downloading": "Téléchargement...",
@@ -97,9 +97,6 @@ const onboarding: Record<string, string> = {
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc":
     "Moteur vocal multilingue recommandé avec une meilleure qualité et prise en charge du clonage.",
-  "onboarding.models.kittenTitle": "Kitten TTS",
-  "onboarding.models.kittenDesc":
-    "Backend vocal léger et rapide, utile comme solution de repli et pour les systèmes à faibles ressources.",
   "onboarding.trayTitle": "Retrouver l'app dans la barre",
   "onboarding.trayBody":
     "{app} fonctionne en arrière-plan. Après l'installation, l'icône dans la barre de menu (macOS) ou la zone de notification (Windows/Linux) est votre point d'accès.",

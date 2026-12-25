@@ -58,7 +58,7 @@ jobs:
 
       # ── MSVC developer environment ────────────────────────────────────────────
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
-      # Required for the espeak-ng static library build (lib.exe) and for
+      # Required by the C/C++ dependencies' builds (cc/cmake: DuckDB, …) and for
       # Tauri's Windows code-signing step (signtool.exe).
       - name: Set up MSVC developer environment
         uses: ./.github/actions/msvc-env

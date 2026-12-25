@@ -77,7 +77,7 @@ const onboarding: Record<string, string> = {
   "onboarding.calibrationSkip": "スキップしてトレイメニューや設定から後でキャリブレーションできます。",
   "onboarding.modelsTitle": "推奨モデルをダウンロード",
   "onboarding.modelsBody":
-    "最適なローカル体験のために、Qwen3.5 4B (Q4_K_M)、ZUNAエンコーダー、NeuTTS、Kitten TTSをダウンロードしてください。",
+    "最適なローカル体験のために、Qwen3.5 4B (Q4_K_M)、ZUNAエンコーダー、NeuTTSをダウンロードしてください。",
   "onboarding.models.downloadAll": "推奨セットをダウンロード",
   "onboarding.models.download": "ダウンロード",
   "onboarding.models.downloading": "ダウンロード中…",
@@ -88,9 +88,6 @@ const onboarding: Record<string, string> = {
   "onboarding.models.zunaDesc": "EEG埋め込み、セマンティック履歴、脳状態分析に必要です。",
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc": "より高品質でクローニング対応の推奨多言語音声エンジン。",
-  "onboarding.models.kittenTitle": "Kitten TTS",
-  "onboarding.models.kittenDesc":
-    "軽量で高速な音声バックエンド。クイックフォールバックや低リソースシステムに便利です。",
   "onboarding.models.ocrTitle": "OCRモデル",
   "onboarding.models.ocrDesc":
     "スクリーンショットからテキストを抽出するためのテキスト検出+認識モデル。キャプチャ画面のテキスト検索を可能にします（各約10MB）。",

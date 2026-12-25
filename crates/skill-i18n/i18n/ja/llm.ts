@@ -590,7 +590,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "音声エラーを閉じる",
 
   "chat.tts.manualWeightsHint": "このエンジンにはローカルの重みが必要です（自動ダウンロードなし）。",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

@@ -12,9 +12,8 @@ Install from https://visualstudio.microsoft.com/downloads/#build-tools-for-visua
 and select the **Desktop development with C++** workload.  This provides:
 
 - The MSVC compiler (`cl.exe`) and linker (`link.exe`)
-- The static-library archiver (`lib.exe`) — required to merge espeak-ng
-  companion libraries into a single `espeak-ng.lib`
-- Windows SDK headers required by espeak-ng's CMake build
+- The static-library archiver (`lib.exe`) and the Windows SDK headers the
+  C/C++ dependencies (built through `cc`/CMake) need
 
 The build must be invoked from a **Developer PowerShell for VS** (or a terminal
 where `vcvarsall.bat` has been sourced) so that `lib.exe` and `cl.exe` are on
@@ -78,7 +77,7 @@ $env:NSIS_DIR = "C:\Program Files (x86)\NSIS\makensis.exe"
 
 ### 5. CMake
 
-Required by llama.cpp **and** espeak-ng's build systems:
+Required by the C/C++ dependencies built through CMake:
 
 ```powershell
 winget install Kitware.CMake
@@ -110,7 +109,7 @@ build flag for machines without NVIDIA.
 
 ### 6. Git
 
-Required to clone the espeak-ng source when building the static library:
+Required to fetch the git dependencies (rlx, device crates, espeak-ng-rs):
 
 ```powershell
 winget install Git.Git

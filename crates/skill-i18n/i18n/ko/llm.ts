@@ -586,7 +586,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "음성 오류 닫기",
 
   "chat.tts.manualWeightsHint": "이 엔진은 로컬 가중치가 필요합니다(자동 다운로드 없음).",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

@@ -571,7 +571,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "התעלם משגיאת קול",
 
   "chat.tts.manualWeightsHint": "מנוע זה דורש משקולות מקומיות (ללא הורדה אוטומטית).",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",
