@@ -1,0 +1,271 @@
+name: Trial — macOS build on Linux (compile, sign, notarize, DMG)
+
+# Proves out building the whole macOS release on Linux runners (macOS minutes
+# cost ~10x Linux). macOS is used only to pack the SDK and to check the result.
+#
+#   sdk     (macOS, ~1 min)  packs the runner's own MacOSX.sdk as a short-lived
+#                            artifact, so there is no SDK to host and it only
+#                            ever comes off Apple hardware.
+#   compile (Linux)          `cargo xtask build --zig`: cargo-zigbuild with zig
+#                            as C/C++ compiler + linker and SDKROOT for the
+#                            frameworks. Two workarounds, both explained where
+#                            they live: arm64 added to arm64e-only SDK stubs
+#                            (step below), and scripts/zig-macos-linker.sh for
+#                            -force_load (xtask sets it).
+#   package (Linux)          scripts/package-macos-linux.sh: rcodesign signs
+#                            (Developer ID .p12) and notarizes + staples (App
+#                            Store Connect API key) the .app, libdmg-hfsplus
+#                            builds the DMG with the same layout as dmgbuild,
+#                            then the DMG is signed, notarized and stapled.
+#   verify  (macOS, no build) Apple's own tools on the DMG: hdiutil verify,
+#                            Gatekeeper (spctl), stapler, codesign --deep
+#                            --strict on the mounted app, and a launch.
+#
+# Deliberately `workflow_dispatch` only and never on the release path; it
+# publishes nothing (artifacts stay on the run). `package` uses the Release
+# environment's signing secrets; without them it signs ad-hoc and the
+# Gatekeeper/stapler checks are skipped.
+#
+# Known deltas from `Build - Mac`:
+#   * rlx-metal's optional `aot-metallib` needs Apple's `metal` compiler (no
+#     Linux build); shaders compile at first use, as with the feature off.
+#   * The DMG is UDZO (zlib), not ULFO (lzfse): libdmg-hfsplus writes zlib.
+#   * rcodesign sets no team identifier on the DMG's own signature (the app's
+#     has it); Apple notarizes and staples the DMG regardless.
+#   * No WidgetKit appex (off in `Build - Mac` too: ENABLE_WIDGETKIT=false).
+
+on:
+  workflow_dispatch:
+    inputs:
+      notarize:
+        description: Notarize and staple (needs the Release environment's App Store Connect key)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  TARGET: aarch64-apple-darwin
+
+jobs:
+  sdk:
+    name: Pack MacOSX.sdk
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Pack the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          echo "SDK: $sdk ($(xcrun --sdk macosx --show-sdk-version))"
+          # -h: the SDK path is usually a symlink (MacOSX.sdk → MacOSX15.x.sdk).
+          tar -C "$(dirname "$sdk")" -chf - "$(basename "$sdk")" | xz -T0 -6 > MacOSX.sdk.tar.xz
+          ls -lh MacOSX.sdk.tar.xz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-sdk
+          path: MacOSX.sdk.tar.xz
+          retention-days: 1
+          compression-level: 0
+
+  compile:
+    name: Compile on Linux — aarch64-apple-darwin
+    needs: sdk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/xtask
+
+      - name: Rust target
+        run: rustup target add "$TARGET"
+
+      # cargo-zigbuild drives zig as cc/c++/ar/linker; pip's ziglang is the
+      # install cargo-zigbuild documents. 0.15.1 specifically:
+      #   0.14 prefixes the sysroot onto every absolute -L path (target/…/out
+      #        too), so no library is found;
+      #   0.13 writes a stray .o into the cwd even for `-E`, and fails when
+      #        the cwd is read-only.
+      - name: Install zig + cargo-zigbuild
+        run: |
+          pip3 install --quiet --break-system-packages ziglang==0.15.1
+          python3 -m ziglang version
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-sdk
+
+      - name: Unpack the SDK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar -C "$RUNNER_TEMP/sdk" -xJf MacOSX.sdk.tar.xz
+          rm MacOSX.sdk.tar.xz
+          sdk="$(ls -d "$RUNNER_TEMP"/sdk/MacOSX*.sdk | head -1)"
+          echo "SDKROOT=$sdk" >> "$GITHUB_ENV"
+          echo "SDKROOT=$sdk"
+
+      # Newer SDKs (26.x) list only `arm64e-macos` in many .tbd stubs
+      # (libiconv, …). Apple's ld64 accepts arm64e stubs for an arm64 link;
+      # zig's linker does not ("undefined symbol: _iconv_open"). Add
+      # `arm64-macos` beside it — the stubs only name the symbols, the real
+      # dylib on the user's Mac is the same either way.
+      - name: Add arm64 to arm64e-only SDK stubs
+        run: |
+          set -euo pipefail
+          n=0
+          while IFS= read -r -d '' f; do
+            grep -q 'arm64-macos' "$f" && continue
+            grep -q 'arm64e-macos' "$f" || continue
+            chmod u+w "$f"
+            sed -i 's/arm64e-macos/arm64-macos, arm64e-macos/g' "$f"
+            n=$((n + 1))
+          done < <(find "$SDKROOT" -name '*.tbd' -type f -print0)
+          echo "patched $n stubs"
+
+      - name: Compile (Rust, cargo-zigbuild)
+        run: cargo xtask build --target "$TARGET" --release --locked --timings --zig
+
+      - name: Inspect binaries
+        run: |
+          set -euo pipefail
+          for b in skill-app skill-tty; do
+            f="target/$TARGET/release/$b"
+            file "$f"
+            llvm-objdump --macho --private-headers "$f" | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN' || true
+          done
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-binaries
+          path: |
+            target/${{ env.TARGET }}/release/skill-app
+            target/${{ env.TARGET }}/release/skill-tty
+          retention-days: 7
+
+      - name: Upload cargo build timings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cargo-timings-macos-cross
+          path: target/cargo-timings/
+          retention-days: 7
+
+  package:
+    name: Sign, notarize, DMG on Linux
+    needs: compile
+    runs-on: ubuntu-24.04
+    environment: Release
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-binaries
+          path: target/${{ env.TARGET }}/release
+
+      - name: Cache packaging tools
+        uses: actions/cache@v5
+        with:
+          path: /opt/macpkg
+          key: macpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-macos-packaging-tools-linux.sh') }}
+
+      - name: Install packaging tools
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /opt/macpkg && sudo chown "$USER" /opt/macpkg
+          bash scripts/install-macos-packaging-tools-linux.sh /opt/macpkg | tail -2 >> "$GITHUB_PATH"
+
+      - name: Package
+        env:
+          APPLE_CERTIFICATE:          ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID:              ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ASC_KEY_ID:           ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_KEY_ISSUER_ID:    ${{ secrets.APPLE_ASC_KEY_ISSUER_ID }}
+          APPLE_ASC_KEY_BASE64:       ${{ secrets.APPLE_ASC_KEY_BASE64 }}
+          SKIP_NOTARIZE: ${{ inputs.notarize && '0' || '1' }}
+        run: |
+          chmod +x target/$TARGET/release/skill-app target/$TARGET/release/skill-tty
+          bash scripts/package-macos-linux.sh "$TARGET"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg-linux
+          path: target/${{ env.TARGET }}/release/bundle/dmg/*.dmg
+          retention-days: 7
+          compression-level: 0
+
+  verify:
+    name: Verify the DMG on macOS (no build)
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-dmg-linux
+
+      - name: Verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG="$(ls *.dmg)"
+          hdiutil verify "$DMG"
+          echo "── DMG signature ──"
+          codesign -dvv "$DMG" 2>&1 | grep -E 'Authority|TeamIdentifier|Identifier' || true
+          signed=0
+          codesign -dvv "$DMG" 2>&1 | grep -q '^Authority=Developer ID Application' && signed=1
+          if [[ "$signed" == "1" ]] && xcrun stapler validate "$DMG"; then
+            echo "── Gatekeeper ──"
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+            notarized=1
+          else
+            echo "::warning::DMG not Developer ID signed + notarized; Gatekeeper checks skipped"
+            notarized=0
+          fi
+          MNT="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$MNT" "$DMG" >/dev/null
+          trap 'hdiutil detach "$MNT" >/dev/null || true' EXIT
+          ls -la "$MNT"
+          test -L "$MNT/Applications"
+          APP="$MNT/NeuroSkill.app"
+          echo "── app signature ──"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvv "$APP" 2>&1 | grep -E 'flags=|Authority|TeamIdentifier'
+          codesign -dvv "$APP/Contents/MacOS/skill-tty.app" 2>&1 | grep -E 'flags=|TeamIdentifier'
+          if [[ "$notarized" == "1" ]]; then
+            xcrun stapler validate "$APP"
+            spctl --assess --type execute --verbose=2 "$APP"
+          fi
+          echo "── binary ──"
+          BIN="$APP/Contents/MacOS/NeuroSkill"
+          lipo -info "$BIN"
+          vtool -show-build "$BIN"
+          # Anything outside /System and /usr/lib would not exist on a user's Mac.
+          if otool -L "$BIN" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/|/usr/lib/)'; then
+            echo "::error::links a library that is not part of macOS"
+            exit 1
+          fi
+          "$BIN" --help
