@@ -3,7 +3,7 @@ name: Trial — macOS build on Linux (compile, sign, notarize, DMG)
 # Proves out building the whole macOS release on Linux runners (macOS minutes
 # cost ~10x Linux). macOS is used only to pack the SDK and to check the result.
 #
-#   sdk     (macOS, ~1 min)  packs the runner's own MacOSX.sdk as a short-lived
+#   sdk     (macOS Intel, ~1 min) packs the runner's own MacOSX.sdk as a short-lived
 #                            artifact, so there is no SDK to host and it only
 #                            ever comes off Apple hardware.
 #   compile (Linux)          `cargo xtask build --zig`: cargo-zigbuild with zig
@@ -41,6 +41,15 @@ on:
         description: Notarize and staple (needs the Release environment's App Store Connect key)
         type: boolean
         default: true
+      verify_runner:
+        description: >-
+          Runner for the final check. macos-15 (arm64) also launches the app;
+          macos-15-intel checks everything else when the arm64 pool is short.
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -52,7 +61,9 @@ env:
 jobs:
   sdk:
     name: Pack MacOSX.sdk
-    runs-on: macos-15
+    # Intel: the SDK is the same, and the hosted arm64 pool runs short ("not
+    # acquired by Runner of type hosted" — the first trial run died there).
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - name: Pack the SDK
@@ -220,7 +231,7 @@ jobs:
   verify:
     name: Verify the DMG on macOS (no build)
     needs: package
-    runs-on: macos-15
+    runs-on: ${{ inputs.verify_runner || 'macos-15' }}
     timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v8
@@ -268,4 +279,9 @@ jobs:
             echo "::error::links a library that is not part of macOS"
             exit 1
           fi
-          "$BIN" --help
+          # An Intel runner cannot run the arm64 binary.
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            "$BIN" --help
+          else
+            echo "::warning::$(uname -m) runner: launch not tested (run with verify_runner=macos-15)"
+          fi
