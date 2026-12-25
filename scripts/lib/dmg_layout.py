@@ -57,7 +57,13 @@ def spec(out, app, icns, background, bg_color_file, root):
 
 def ds_store(stage, volume, created):
     from ds_store import DSStore
-    from mac_alias import ALIAS_FIXED_DISK, ALIAS_KIND_FILE, Alias, TargetInfo, VolumeInfo
+    from mac_alias import (
+        ALIAS_FIXED_DISK,
+        ALIAS_KIND_FILE,
+        Alias,
+        TargetInfo,
+        VolumeInfo,
+    )
 
     epoch_1904 = datetime.datetime(1904, 1, 1, tzinfo=datetime.timezone.utc)
     when = epoch_1904 + datetime.timedelta(seconds=int(created))

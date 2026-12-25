@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Linux apt packages
+description: >-
+  Install apt packages through cache-apt-pkgs-action, then make sure they are
+  really there. That action can report success after installing nothing — a
+  stale index, or a cache entry saved without its manifest (CI on 2026-12-25:
+  "Cache hit", then `manifest_all.log: No such file or directory`, no
+  packages) — so pkg-config decides, and a direct apt-get install fills in.
+
+inputs:
+  packages:
+    description: Space-separated apt packages.
+    required: true
+  version:
+    description: cache-apt-pkgs-action version key (bump to start a fresh cache).
+    required: true
+  check:
+    description: >-
+      Space-separated pkg-config modules that must exist afterwards; when one
+      is missing, the packages are installed directly.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # A stale index makes cache-apt-pkgs-action request versions the mirror no
+    # longer has; the install then fails as a whole while reporting success.
+    - name: Refresh apt package index
+      shell: bash
+      run: sudo apt-get update -o Acquire::Retries=5
+
+    - name: Cache + install apt packages
+      id: apt
+      continue-on-error: true
+      uses: awalsh128/cache-apt-pkgs-action@v1
+      with:
+        packages: ${{ inputs.packages }}
+        version: ${{ inputs.version }}
+
+    - name: Ensure apt packages
+      shell: bash
+      env:
+        PKGS: ${{ inputs.packages }}
+        CHECK: ${{ inputs.check }}
+        APT_OUTCOME: ${{ steps.apt.outcome }}
+      run: |
+        have() {
+          local m
+          for m in $CHECK; do
+            pkg-config --exists "$m" || { echo "missing: $m"; return 1; }
+          done
+        }
+        if have; then
+          echo "apt packages present (cached install: $APT_OUTCOME)"
+          exit 0
+        fi
+        echo "::warning::packages missing after the cached apt step (outcome: $APT_OUTCOME); installing directly"
+        for attempt in 1 2 3; do
+          # shellcheck disable=SC2086  # PKGS is a space-separated list by design
+          if sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends --fix-missing $PKGS; then
+            break
+          fi
+          echo "apt attempt $attempt failed"
+          sleep $((attempt * 15))
+        done
+        if have; then
+          echo "installed directly"
+          exit 0
+        fi
+        echo "::error::still missing after 3 apt attempts: $CHECK"
+        exit 1

@@ -97,6 +97,18 @@ jobs:
           sudo docker image prune -af 2>/dev/null || true
           df -h /
 
+      # 16 GB of RAM is not enough at the peak: the release profile builds
+      # each crate as one unit (codegen-units = 1, fat LTO) and four run at
+      # once; the first full run was killed by the runner (exit 143, "received
+      # a shutdown signal") mid-way. Swap lets the peak spill to disk.
+      - name: Add swap
+        run: |
+          sudo fallocate -l 16G /swapfile-build
+          sudo chmod 600 /swapfile-build
+          sudo mkswap /swapfile-build >/dev/null
+          sudo swapon /swapfile-build
+          free -h
+
       - name: Checkout
         uses: actions/checkout@v6
 

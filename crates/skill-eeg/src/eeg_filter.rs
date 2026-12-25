@@ -682,8 +682,8 @@ mod tests {
         for ch in 0..EEG_CHANNELS {
             f.push(ch, &[0.5; 4]);
         }
-        for ch in 0..EEG_CHANNELS {
-            assert_eq!(f.queued[ch].len(), 0, "queued[{ch}] should be empty in passthrough");
+        for (ch, queued) in f.queued.iter().enumerate().take(EEG_CHANNELS) {
+            assert_eq!(queued.len(), 0, "queued[{ch}] should be empty in passthrough");
         }
     }
 

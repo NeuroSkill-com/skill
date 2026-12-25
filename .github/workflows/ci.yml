@@ -174,14 +174,11 @@ jobs:
           # DuckDB's bundled C++ (libduckdb-sys build script) — see rust-check.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
       - name: Cache + install system deps (incl. mold + clang)
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libwebkit2gtk-4.1-dev libappindicator3-dev
@@ -191,18 +188,12 @@ jobs:
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
-          version: rust-check-v9
+          version: rust-check-v10
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
 
-      - name: Verify system libraries
-        run: |
-          # Fail here, with a clear message, rather than minutes later inside a *-sys build script.
-          missing=0
-          for m in glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1; do
-            pkg-config --exists "$m" || { echo "::error::system library $m is missing: the apt install step did not complete"; missing=1; }
-          done
-          exit $missing
-
-      # clippy (workspace crates; skill-router separately with its CPU backend)
+      # clippy, workspace crates. skill-router (its CPU backend's own feature
+      # graph) is linted in parallel by rust-clippy-router: one after the other
+      # here they added up (~26 + ~13 min).
       - name: cargo clippy (workspace crates)
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
@@ -214,11 +205,88 @@ jobs:
             cargo clippy --locked --target x86_64-unknown-linux-gnu \
               --workspace --exclude skill-router \
               -- -D warnings
-            cargo clippy --locked --target x86_64-unknown-linux-gnu \
-              --no-default-features -p skill-router --features cpu \
-              -- -D warnings
           }
           run_cmd
+
+  rust-clippy-router:
+    name: Rust — clippy (skill-router)
+    runs-on: ubuntu-24.04
+    steps:
+      # ── Free pre-installed software we don't use (~10 GB reclaimed) ──────────
+      # ubuntu-latest ships Android SDK, .NET, Swift, Haskell, CodeQL, large
+      # Docker layers, and mono — none of which this project needs.
+      # Without this, the Rust build cache restore + compile fills the ~14 GB
+      # runner disk and causes "No space left on device" failures.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Fetch skills submodule
+        run: git submodule update --init --depth=1 skills
+
+      - name: Setup Rust bootstrap (Linux)
+        uses: ./.github/actions/setup-rust-bootstrap-linux
+
+      # Swatinem/rust-cache gives smarter per-crate invalidation and automatic
+      # pruning vs manual actions/cache — matches the release workflows.
+      - name: Cache Cargo registry + build artifacts
+        uses: Swatinem/rust-cache@v2.9.1
+        with:
+          workspaces: ". -> target"
+          shared-key: linux-ci-x86_64-unknown-linux-gnu-v1
+          cache-targets: false
+          cache-on-failure: false
+          # rust-check writes this shared registry cache; restore only.
+          save-if: false
+
+      # kache = the compile cache. Its own store (one writer per prefix):
+      # rust-clippy owns kache-linux-ci-clippy.
+      - name: Compiler cache (kache)
+        uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+        with:
+          # (every step on the same release; 2.0.0 leaked its build markers)
+          version: v2.4.0
+          # Own store: clippy emits metadata only, which test builds can't reuse,
+          # and each kache prefix must have exactly one writer.
+          cache-key-prefix: kache-linux-ci-clippy-router
+          max-size: 2GiB
+          pr-comment: false
+          # DuckDB's bundled C++ (libduckdb-sys build script) — see rust-check.
+          cache-c-cpp: true
+
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
+      - name: Cache + install system deps (incl. mold + clang)
+        uses: ./.github/actions/linux-apt
+        with:
+          packages: >-
+            libwebkit2gtk-4.1-dev libappindicator3-dev
+            librsvg2-dev patchelf libssl-dev
+            libudev-dev libdbus-1-dev pkg-config
+            libasound2-dev
+            libpipewire-0.3-dev libgbm-dev
+            cmake binutils mold clang
+            protobuf-compiler libopenblas-dev
+          version: rust-check-v10
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+
+      - name: cargo clippy (skill-router, CPU backend)
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+        run: |
+          cargo clippy --locked --target x86_64-unknown-linux-gnu \
+            --no-default-features -p skill-router --features cpu \
+            -- -D warnings
 
   rust-check:
     name: Rust — test
@@ -276,14 +344,11 @@ jobs:
           # compile cost). Room for its objects is why max-size went 3 → 4 GiB.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
       - name: Cache + install system deps (incl. mold + clang)
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libwebkit2gtk-4.1-dev libappindicator3-dev
@@ -293,16 +358,8 @@ jobs:
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
-          version: rust-check-v9
-
-      - name: Verify system libraries
-        run: |
-          # Fail here, with a clear message, rather than minutes later inside a *-sys build script.
-          missing=0
-          for m in glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1; do
-            pkg-config --exists "$m" || { echo "::error::system library $m is missing: the apt install step did not complete"; missing=1; }
-          done
-          exit $missing
+          version: rust-check-v10
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
 
       # Determine which crates need testing based on changed files.
       # On PRs: compare against the base branch.
@@ -736,23 +793,18 @@ jobs:
           # Read rust-check's cached DuckDB C++ objects too.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
       # Install all system deps in one cached step (includes mold + clang
       # to match rust-check's linker and reuse its build artifacts).
       - name: Cache + install system deps
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libssl-dev pkg-config cmake binutils
             libasound2-dev
             libpipewire-0.3-dev mold clang
             protobuf-compiler libopenblas-dev
-          version: llm-e2e-v7
+          version: llm-e2e-v8
+          check: openssl alsa libpipewire-0.3
 
       - name: Cache HuggingFace model
         uses: actions/cache@v5
@@ -863,24 +915,19 @@ jobs:
           # Read rust-check's cached DuckDB C++ objects too.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
       # rlsl is pure Rust (no liblsl system dependency) so only the minimal
       # set of packages is needed: mold+clang for the fast linker, and the
       # basic dev headers shared with the workspace build.
       - name: Cache + install system deps
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libssl-dev pkg-config cmake binutils
             libasound2-dev
             libpipewire-0.3-dev mold clang
             protobuf-compiler libopenblas-dev
-          version: lsl-e2e-v2
+          version: lsl-e2e-v3
+          check: openssl alsa libpipewire-0.3
 
       - name: Run LSL E2E test
         env:
@@ -959,14 +1006,11 @@ jobs:
           cache-targets: false
           cache-on-failure: false
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
       - name: Cache + install system deps (incl. mold + clang)
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libwebkit2gtk-4.1-dev libappindicator3-dev
@@ -976,16 +1020,8 @@ jobs:
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
-          version: rust-check-v9
-
-      - name: Verify system libraries
-        run: |
-          # Fail here, with a clear message, rather than minutes later inside a *-sys build script.
-          missing=0
-          for m in glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1; do
-            pkg-config --exists "$m" || { echo "::error::system library $m is missing: the apt install step did not complete"; missing=1; }
-          done
-          exit $missing
+          version: rust-check-v10
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
 
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
@@ -1056,7 +1092,7 @@ jobs:
   notify:
     name: Discord notification
     runs-on: ubuntu-latest
-    needs: [version-gate, rust-clippy, rust-check, windows-check, frontend-check, audit, llm-e2e, lsl-e2e, coverage]
+    needs: [version-gate, rust-clippy, rust-clippy-router, rust-check, windows-check, frontend-check, audit, llm-e2e, lsl-e2e, coverage]
     if: always()
     # Secret is empty for Dependabot PRs (separate secret store) and forks.
     # Hoist to job-level env so the step's `if` can gate on it.
@@ -1086,7 +1122,9 @@ jobs:
             COMMIT_MSG="${COMMIT_MSG:0:500}…"
           fi
           VERSION="${{ needs.version-gate.result }}"
+          # Both clippy jobs (workspace + skill-router) report as one.
           RUST_CLIPPY="${{ needs.rust-clippy.result }}"
+          [[ "${{ needs.rust-clippy-router.result }}" == "success" ]] || RUST_CLIPPY="${{ needs.rust-clippy-router.result }}"
           RUST="${{ needs.rust-check.result }}"
           WINDOWS="${{ needs.windows-check.result }}"
           FRONTEND="${{ needs.frontend-check.result }}"
