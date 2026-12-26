@@ -143,7 +143,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sdk"
           tar -C "$RUNNER_TEMP/sdk" -xJf MacOSX.sdk.tar.xz
           rm MacOSX.sdk.tar.xz
-          sdk="$(ls -d "$RUNNER_TEMP"/sdk/MacOSX*.sdk | head -1)"
+          sdk="$(find "$RUNNER_TEMP/sdk" -maxdepth 1 -name 'MacOSX*.sdk' | head -1)"
           echo "SDKROOT=$sdk" >> "$GITHUB_ENV"
           echo "SDKROOT=$sdk"
 
@@ -213,12 +213,18 @@ jobs:
           path: target/cargo-timings/
           retention-days: 7
 
-  package:
-    name: Sign, notarize, DMG on Linux
+  # Notarization uses the release's Apple ID + app-specific password
+  # (APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID). Only Apple's notarytool takes
+  # those, and it runs on macOS only — so a short macOS job submits, between two
+  # Linux jobs. Stapling needs no login (rcodesign fetches the ticket), so it
+  # stays on Linux. The order is the release's: the .app is notarized and
+  # stapled before it goes into the DMG, then the DMG gets its own ticket.
+  package-app:
+    name: Sign the .app on Linux
     needs: compile
     runs-on: ubuntu-24.04
     environment: Release
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -228,29 +234,86 @@ jobs:
           name: macos-binaries
           path: target/${{ env.TARGET }}/release
 
-      - name: Cache packaging tools
-        uses: actions/cache@v5
-        with:
-          path: /opt/macpkg
-          key: macpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-macos-packaging-tools-linux.sh') }}
+      - uses: ./.github/actions/macos-packaging-tools
 
-      - name: Install packaging tools
-        run: |
-          set -euo pipefail
-          sudo mkdir -p /opt/macpkg && sudo chown "$USER" /opt/macpkg
-          bash scripts/install-macos-packaging-tools-linux.sh /opt/macpkg | tail -2 >> "$GITHUB_PATH"
-
-      - name: Package
+      - name: Assemble + sign
         env:
           APPLE_CERTIFICATE:          ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_TEAM_ID:              ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_ASC_KEY_ID:           ${{ secrets.APPLE_ASC_KEY_ID }}
-          APPLE_ASC_KEY_ISSUER_ID:    ${{ secrets.APPLE_ASC_KEY_ISSUER_ID }}
-          APPLE_ASC_KEY_BASE64:       ${{ secrets.APPLE_ASC_KEY_BASE64 }}
-          SKIP_NOTARIZE: ${{ inputs.notarize && '0' || '1' }}
+          PHASE: app
+          FOR_NOTARIZATION: ${{ inputs.notarize && '1' || '0' }}
         run: |
-          chmod +x target/$TARGET/release/skill-app target/$TARGET/release/skill-tty
+          chmod +x "target/$TARGET/release/skill-app" "target/$TARGET/release/skill-tty"
+          bash scripts/package-macos-linux.sh "$TARGET"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-app-signed
+          path: target/${{ env.TARGET }}/release/bundle/NeuroSkill.app.tar
+          retention-days: 7
+
+  notarize-app:
+    name: Notarize the .app (macOS, notarytool)
+    needs: package-app
+    if: inputs.notarize
+    runs-on: macos-15-intel
+    environment: Release
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-app-signed
+
+      - name: Submit
+        env:
+          APPLE_ID:       ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID:  ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          tar -xf NeuroSkill.app.tar
+          # notarytool takes an archive; ditto keeps the bundle's symlinks.
+          ditto -c -k --keepParent NeuroSkill.app NeuroSkill.zip
+          xcrun notarytool submit NeuroSkill.zip \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 1800 --output-format json | tee result.json
+          status="$(plutil -extract status raw -o - result.json 2>/dev/null || python3 -c 'import json;print(json.load(open("result.json"))["status"])')"
+          if [[ "$status" != "Accepted" ]]; then
+            id="$(python3 -c 'import json;print(json.load(open("result.json"))["id"])')"
+            xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+            echo "::error::.app notarization: $status"
+            exit 1
+          fi
+
+  package-dmg:
+    name: DMG on Linux
+    needs: [package-app, notarize-app]
+    if: always() && needs.package-app.result == 'success' && (needs.notarize-app.result == 'success' || needs.notarize-app.result == 'skipped')
+    runs-on: ubuntu-24.04
+    environment: Release
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-app-signed
+
+      - uses: ./.github/actions/macos-packaging-tools
+
+      - name: Staple the .app, build + sign the DMG
+        env:
+          APPLE_CERTIFICATE:          ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID:              ${{ secrets.APPLE_TEAM_ID }}
+          PHASE: dmg
+          STAPLE_APP: ${{ needs.notarize-app.result == 'success' && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "target/$TARGET/release/bundle/macos"
+          tar -C "target/$TARGET/release/bundle/macos" -xf NeuroSkill.app.tar
           bash scripts/package-macos-linux.sh "$TARGET"
 
       - uses: actions/upload-artifact@v7
@@ -260,9 +323,53 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  notarize-dmg:
+    name: Notarize + staple the DMG (macOS, notarytool)
+    needs: package-dmg
+    if: always() && needs.package-dmg.result == 'success' && inputs.notarize
+    runs-on: macos-15-intel
+    environment: Release
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-dmg-linux
+
+      - name: Submit + staple
+        env:
+          APPLE_ID:       ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID:  ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          DMG="$(find . -maxdepth 1 -name '*.dmg' | head -1)"
+          xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 1800 --output-format json | tee result.json
+          status="$(python3 -c 'import json;print(json.load(open("result.json"))["status"])')"
+          if [[ "$status" != "Accepted" ]]; then
+            id="$(python3 -c 'import json;print(json.load(open("result.json"))["id"])')"
+            xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+            echo "::error::DMG notarization: $status"
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          mkdir -p out && mv "$DMG" out/
+
+      # Same name: the verify job (and you) get the stapled DMG.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg-linux
+          path: out/*.dmg
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
   verify:
     name: Verify the DMG on macOS (no build)
-    needs: package
+    needs: [package-dmg, notarize-dmg]
+    if: always() && needs.package-dmg.result == 'success' && (needs.notarize-dmg.result == 'success' || needs.notarize-dmg.result == 'skipped')
     runs-on: ${{ inputs.verify_runner || 'macos-15' }}
     timeout-minutes: 20
     steps:
@@ -274,7 +381,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DMG="$(ls *.dmg)"
+          DMG="$(find . -maxdepth 1 -name '*.dmg' | head -1)"
           hdiutil verify "$DMG"
           echo "── DMG signature ──"
           codesign -dvv "$DMG" 2>&1 | grep -E 'Authority|TeamIdentifier|Identifier' || true

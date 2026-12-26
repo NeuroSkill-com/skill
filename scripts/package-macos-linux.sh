@@ -27,6 +27,17 @@
 #   TIMESTAMP_URL       time-stamp server (rcodesign's default: Apple's);
 #                       `none` for offline test runs.
 #   DMG_APPEARANCE      Light (default) or Dark background.
+#   PHASE               all (default) | app | dmg — for notarizing with
+#                       notarytool (Apple ID + app-specific password, macOS only)
+#                       between the phases, keeping notarization's order:
+#                         app — assemble + sign the .app, write NeuroSkill.app.tar
+#                               (a tar keeps the symlinks and modes an artifact
+#                               upload would not); FOR_NOTARIZATION=1 signs it
+#                               for notarization.
+#                         dmg — the .app already in place (unpacked from that
+#                               tar): STAPLE_APP=1 staples its notarization
+#                               ticket (rcodesign fetches it, no login), then the
+#                               DMG is built and signed.
 #
 # Tools: rcodesign, mkfs.hfsplus (hfsprogs), hfsplus + dmg (libdmg-hfsplus),
 # python3 with Pillow, ds_store, mac_alias.
@@ -85,14 +96,18 @@ if [[ "${SKIP_NOTARIZE:-0}" != "1" && -n "${APPLE_ASC_KEY_ID:-}" && -n "${APPLE_
   NOTARIZE=1
 fi
 
+PHASE="${PHASE:-all}"
+case "$PHASE" in all|app|dmg) ;; *) echo "ERROR: PHASE must be all, app or dmg" >&2; exit 1 ;; esac
+
 notarize() {
   # Uploads, waits for Apple's verdict, staples the ticket into $1.
   rcodesign notary-submit --api-key-file "$WORK/asc-key.json" --max-wait-seconds 1800 --staple "$1"
 }
 
 echo "→ Packaging $PRODUCT_NAME v$VERSION ($TARGET) on $(uname -s)"
-echo "  signing: $([[ ${#SIGN_KEY[@]} -gt 0 ]] && echo "certificate" || echo "ad-hoc"), notarize: $NOTARIZE"
+echo "  signing: $([[ ${#SIGN_KEY[@]} -gt 0 ]] && echo "certificate" || echo "ad-hoc"), notarize: $NOTARIZE, phase: $PHASE"
 
+if [[ "$PHASE" != "dmg" ]]; then
 # ── Assemble the .app, unsigned ───────────────────────────────────────────
 SKIP_CODESIGN=1 SKIP_WIDGETS=1 bash "$SCRIPT_DIR/assemble-macos-app.sh" "$TARGET" | grep -E "✓|⊘|ERROR" || true
 [[ -d "$APP_DIR" ]] || { echo "ERROR: assemble produced no $APP_DIR" >&2; exit 1; }
@@ -104,7 +119,7 @@ TTY="Contents/MacOS/skill-tty.app"
 SIGN_APP=("${SIGN_KEY[@]}" "${TEAM[@]}"
   --code-signature-flags runtime --code-signature-flags "$TTY:runtime"
   --entitlements-xml-file "$ENTITLEMENTS" --entitlements-xml-file "$TTY:$ENTITLEMENTS")
-[[ "$NOTARIZE" == "1" ]] && SIGN_APP+=(--for-notarization)
+[[ "$NOTARIZE" == "1" || "${FOR_NOTARIZATION:-0}" == "1" ]] && SIGN_APP+=(--for-notarization)
 rcodesign sign "${SIGN_APP[@]}" "$APP_DIR" > "$WORK/sign.log" 2>&1 || { cat "$WORK/sign.log" >&2; exit 1; }
 rcodesign verify "$APP_DIR/Contents/MacOS/$PRODUCT_NAME" >/dev/null 2>&1
 echo "  ✓ .app signed"
@@ -113,6 +128,28 @@ if [[ "$NOTARIZE" == "1" ]]; then
   echo "  Submitting .app for notarization …"
   notarize "$APP_DIR"
   echo "  ✓ .app notarized and stapled"
+fi
+
+if [[ "$PHASE" == "app" ]]; then
+  tar -C "$(dirname "$APP_DIR")" -cf "$BUNDLE_DIR/$PRODUCT_NAME.app.tar" "$PRODUCT_NAME.app"
+  echo ""
+  echo "✓ $BUNDLE_DIR/$PRODUCT_NAME.app.tar"
+  exit 0
+fi
+fi  # PHASE != dmg
+
+if [[ "$PHASE" == "dmg" ]]; then
+  [[ -d "$APP_DIR" ]] || { echo "ERROR: PHASE=dmg needs the signed $APP_DIR" >&2; exit 1; }
+  if [[ "${STAPLE_APP:-0}" == "1" ]]; then
+    # Apple's ticket server can lag a notarization verdict by a minute.
+    for attempt in 1 2 3 4 5; do
+      rcodesign staple "$APP_DIR" > "$WORK/staple.log" 2>&1 && break
+      [[ $attempt -eq 5 ]] && { cat "$WORK/staple.log" >&2; exit 1; }
+      echo "  ticket not available yet (attempt $attempt), retrying in 30 s"
+      sleep 30
+    done
+    echo "  ✓ .app notarization ticket stapled"
+  fi
 fi
 
 # ── Stage the volume ──────────────────────────────────────────────────────
@@ -163,7 +200,7 @@ if [[ "$NOTARIZE" == "1" ]]; then
   notarize "$DMG_OUT"
   echo "  ✓ DMG notarized and stapled"
 else
-  echo "  ⊘ notarization skipped (no APPLE_ASC_KEY_* or SKIP_NOTARIZE=1)"
+  echo "  ⊘ not notarized here (no APPLE_ASC_KEY_*, or SKIP_NOTARIZE=1)"
 fi
 
 echo ""
