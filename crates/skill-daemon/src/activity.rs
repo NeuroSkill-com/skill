@@ -741,12 +741,19 @@ fn poll_secondary_windows() -> Vec<SecondaryWindowInfo> {
         fn GetSystemMetrics(n_index: i32) -> i32;
     }
     const SM_CXSCREEN: i32 = 0;
+    // SAFETY: GetSystemMetrics takes a plain index and has no preconditions.
     let primary_width: i32 = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1920);
 
+    // SAFETY: GetForegroundWindow has no preconditions; EnumWindows gets a
+    // callback with the right signature and an lparam pointing at `data`,
+    // which outlives the (synchronous) enumeration.
     unsafe {
         let fg = GetForegroundWindow();
 
         extern "system" fn enum_callback(hwnd: Hwnd, lparam: Lparam) -> Bool {
+            // SAFETY: lparam is the `&mut data` EnumWindows was given below,
+            // valid and not aliased for the callback's duration; hwnd comes
+            // from EnumWindows, and each buffer is passed with its own length.
             unsafe {
                 let data = &mut *(lparam as *mut (Vec<SecondaryWindowInfo>, Hwnd, i32));
                 if hwnd == data.1 {
@@ -918,6 +925,9 @@ fn poll_active_window() -> Option<ActiveWindowInfo> {
         fn CloseHandle(h_object: Handle) -> Bool;
     }
 
+    // SAFETY: Win32 calls on the handle GetForegroundWindow returned (null
+    // checked); every buffer is passed with its own length, and the process
+    // handle from OpenProcess is closed before anything is returned.
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.is_null() {
@@ -1027,6 +1037,8 @@ fn poll_input_activity() -> (bool, bool) {
         fn GetTickCount() -> u32;
     }
 
+    // SAFETY: `info` is a LASTINPUTINFO owned by this frame with cb_size set
+    // as the API requires; GetTickCount has no preconditions.
     unsafe {
         let mut info = Lastinputinfo {
             cb_size: mem::size_of::<Lastinputinfo>() as u32,

@@ -166,7 +166,9 @@ base = {
     "CFBundleIconFile":            "icon",
     "NSHighResolutionCapable":     True,
     "NSRequiresAquaSystemAppearance": False,
-    "LSMinimumSystemVersion":      "11.0",
+    # The binary's own floor (.cargo/config.toml MACOSX_DEPLOYMENT_TARGET):
+    # with a lower value Finder opens it on macOS 11-13 and dyld refuses it.
+    "LSMinimumSystemVersion":      "14.0",
 }
 
 # Only inject keys that are missing — custom plist keys take priority

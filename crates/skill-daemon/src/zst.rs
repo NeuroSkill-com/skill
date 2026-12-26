@@ -13,7 +13,9 @@ pub(crate) fn decode(data: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// One frame of `data` at zstd `level`.
+/// One frame of `data` at zstd `level`. Only the Unix terminal recorder
+/// writes logs (tty_finalizer, tty_backfill are `cfg(unix)`).
+#[cfg(any(unix, test))]
 pub(crate) fn encode(data: &[u8], level: i32) -> Vec<u8> {
     structured_zstd::encoding::compress_slice_to_vec(
         data,

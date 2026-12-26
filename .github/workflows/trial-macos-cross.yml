@@ -29,7 +29,7 @@ name: Trial — macOS build on Linux (compile, sign, notarize, DMG)
 # Known deltas from `Build - Mac`:
 #   * rlx-metal's optional `aot-metallib` needs Apple's `metal` compiler (no
 #     Linux build); shaders compile at first use, as with the feature off.
-#   * The DMG is UDZO (zlib), not ULFO (lzfse): libdmg-hfsplus writes zlib.
+#   * The DMG is UDBZ (bzip2), not ULFO (lzfse): what libdmg-hfsplus writes.
 #   * rcodesign sets no team identifier on the DMG's own signature (the app's
 #     has it); Apple notarizes and staples the DMG regardless.
 #   * No WidgetKit appex (off in `Build - Mac` too: ENABLE_WIDGETKIT=false).
@@ -387,9 +387,12 @@ jobs:
           codesign -dvv "$DMG" 2>&1 | grep -E 'Authority|TeamIdentifier|Identifier' || true
           signed=0
           codesign -dvv "$DMG" 2>&1 | grep -q '^Authority=Developer ID Application' && signed=1
-          if [[ "$signed" == "1" ]] && xcrun stapler validate "$DMG"; then
+          # stapler and spctl ask Apple's ticket server (CloudKit); it can
+          # time out on a runner (run 5: "The request timed out", Error 68).
+          retry() { local i; for i in 1 2 3 4; do "$@" && return 0; echo "retry $i: $*"; sleep 20; done; return 1; }
+          if [[ "$signed" == "1" ]] && retry xcrun stapler validate "$DMG"; then
             echo "── Gatekeeper ──"
-            spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+            retry spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
             notarized=1
           else
             echo "::warning::DMG not Developer ID signed + notarized; Gatekeeper checks skipped"
@@ -406,8 +409,8 @@ jobs:
           codesign -dvv "$APP" 2>&1 | grep -E 'flags=|Authority|TeamIdentifier'
           codesign -dvv "$APP/Contents/MacOS/skill-tty.app" 2>&1 | grep -E 'flags=|TeamIdentifier'
           if [[ "$notarized" == "1" ]]; then
-            xcrun stapler validate "$APP"
-            spctl --assess --type execute --verbose=2 "$APP"
+            retry xcrun stapler validate "$APP"
+            retry spctl --assess --type execute --verbose=2 "$APP"
           fi
           echo "── binary ──"
           BIN="$APP/Contents/MacOS/NeuroSkill"

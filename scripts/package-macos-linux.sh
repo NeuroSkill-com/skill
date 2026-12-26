@@ -190,7 +190,7 @@ ARCH="${TARGET%%-*}"
 DMG_OUT="$DMG_DIR/NeuroSkill_${VERSION}_${ARCH}.dmg"
 rm -f "$DMG_OUT"
 dmg build "$HFS" "$DMG_OUT" >/dev/null
-echo "  ✓ DMG built ($(du -h "$DMG_OUT" | cut -f1), UDZO)"
+echo "  ✓ DMG built ($(du -h "$DMG_OUT" | cut -f1), UDBZ)"
 
 # ── Sign + notarize the DMG ───────────────────────────────────────────────
 rcodesign sign "${SIGN_KEY[@]}" "${TEAM[@]}" "$DMG_OUT" > "$WORK/sign-dmg.log" 2>&1 || { cat "$WORK/sign-dmg.log" >&2; exit 1; }
