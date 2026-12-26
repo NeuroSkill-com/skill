@@ -27,7 +27,7 @@ dirs        = "7"
 zip         = { workspace = true }
 safetensors = "0.8"
 once_cell   = "1"
-fancy-regex = "0.21"
+fancy-regex = "0.22"
 # Pure-Rust eSpeak NG from its GitHub main (fixes past the 0.3.0 release).
 espeak-ng   = { git = "https://github.com/eugenehp/espeak-ng-rs", branch = "main", features = ["bundled-data"], optional = true }
 
