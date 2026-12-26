@@ -19,6 +19,14 @@ inputs:
       Space-separated pkg-config modules that must exist afterwards; when one
       is missing, the packages are installed directly.
     required: true
+  libs:
+    description: >-
+      Space-separated shared-library sonames that must resolve (ldconfig -p).
+      A cache restore unpacks files without running maintainer scripts, so
+      sonames provided through update-alternatives (libopenblas.so.0) are
+      missing until a real install runs them.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -42,12 +50,17 @@ runs:
       env:
         PKGS: ${{ inputs.packages }}
         CHECK: ${{ inputs.check }}
+        LIBS: ${{ inputs.libs }}
         APT_OUTCOME: ${{ steps.apt.outcome }}
       run: |
         have() {
           local m
           for m in $CHECK; do
             pkg-config --exists "$m" || { echo "missing: $m"; return 1; }
+          done
+          for m in $LIBS; do
+            # ldconfig -p lines are "<TAB>soname (abi) => path".
+            ldconfig -p | awk -v m="$m" '$1 == m { f = 1 } END { exit !f }' || { echo "missing: $m"; return 1; }
           done
         }
         if have; then
@@ -57,7 +70,10 @@ runs:
         echo "::warning::packages missing after the cached apt step (outcome: $APT_OUTCOME); installing directly"
         for attempt in 1 2 3; do
           # shellcheck disable=SC2086  # PKGS is a space-separated list by design
-          if sudo apt-get update -o Acquire::Retries=5 && sudo apt-get install -y --no-install-recommends --fix-missing $PKGS; then
+          # --reinstall: the restored files may already look installed, and
+          # only a real install runs the maintainer scripts (alternatives).
+          if sudo apt-get update -o Acquire::Retries=5 \
+             && sudo apt-get install -y --no-install-recommends --fix-missing --reinstall $PKGS; then
             break
           fi
           echo "apt attempt $attempt failed"
@@ -67,5 +83,5 @@ runs:
           echo "installed directly"
           exit 0
         fi
-        echo "::error::still missing after 3 apt attempts: $CHECK"
+        echo "::error::still missing after 3 apt attempts: $CHECK $LIBS"
         exit 1

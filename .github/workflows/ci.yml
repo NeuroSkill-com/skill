@@ -190,6 +190,7 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
           check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
 
       # clippy, workspace crates. skill-router (its CPU backend's own feature
       # graph) is linted in parallel by rust-clippy-router: one after the other
@@ -278,6 +279,7 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
           check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
 
       - name: cargo clippy (skill-router, CPU backend)
         env:
@@ -360,6 +362,7 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
           check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
 
       # Determine which crates need testing based on changed files.
       # On PRs: compare against the base branch.
@@ -811,6 +814,7 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: llm-e2e-v8
           check: openssl alsa libpipewire-0.3
+          libs: libopenblas.so.0
 
       - name: Cache HuggingFace model
         uses: actions/cache@v5
@@ -934,6 +938,7 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: lsl-e2e-v3
           check: openssl alsa libpipewire-0.3
+          libs: libopenblas.so.0
 
       - name: Run LSL E2E test
         env:
@@ -1028,6 +1033,7 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
           check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
 
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
