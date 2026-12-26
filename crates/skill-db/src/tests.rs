@@ -874,3 +874,75 @@ fn point_query_fast_path_matches_datafusion() {
         .unwrap();
     assert_eq!(note, None);
 }
+
+/// DELETE by key (key index) deletes what DELETE by an equivalent
+/// condition (DataFusion) deletes; RETURNING and change counts agree.
+#[test]
+fn delete_by_key_matches_scan() {
+    let setup = |c: &Connection| {
+        c.execute_batch(
+            "CREATE TABLE t (id BIGINT PRIMARY KEY, code VARCHAR UNIQUE, v BIGINT);
+             INSERT INTO t SELECT i, 'c' || i, i * 10 FROM range(1, 50) r(i);",
+        )
+        .unwrap();
+    };
+    let (a, b) = (mem(), mem());
+    setup(&a);
+    setup(&b);
+    let ids = |c: &Connection| -> Vec<i64> {
+        c.prepare("SELECT id FROM t ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    for (fast, slow, p) in [
+        (
+            "DELETE FROM t WHERE id = ?",
+            "DELETE FROM t WHERE id = ? AND 1 = 1",
+            params![7i64],
+        ),
+        (
+            "DELETE FROM t WHERE code = ?",
+            "DELETE FROM t WHERE code = ? AND 1 = 1",
+            params!["c9"],
+        ),
+        (
+            "DELETE FROM t AS x WHERE x.id = ?",
+            "DELETE FROM t AS x WHERE x.id = ? AND 1 = 1",
+            params![3i64],
+        ),
+        (
+            "DELETE FROM t WHERE ? = id",
+            "DELETE FROM t WHERE ? = id AND 1 = 1",
+            params![40i64],
+        ),
+        (
+            "DELETE FROM t WHERE id = ?",
+            "DELETE FROM t WHERE id = ? AND 1 = 1",
+            params![999i64],
+        ),
+        (
+            "DELETE FROM t WHERE id = ?",
+            "DELETE FROM t WHERE id = ? AND 1 = 1",
+            params![None::<i64>],
+        ),
+    ] {
+        assert_eq!(a.execute(fast, p).unwrap(), b.execute(slow, p).unwrap(), "{fast}");
+        assert_eq!(ids(&a), ids(&b), "{fast}");
+    }
+    let got: Vec<i64> = a
+        .prepare("DELETE FROM t WHERE id = ? RETURNING v")
+        .unwrap()
+        .query_map([20i64], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(got, vec![200]);
+    // A later lookup finds the shifted rows.
+    let v: i64 = a
+        .query_row("SELECT v FROM t WHERE id = ?", [45i64], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 450);
+}

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! One table: its rows as Arrow record batches (chunks), and an index per
-//! unique key from the encoded key to the row's position.
+//! One table: its rows as Arrow record batches (chunks), and per unique key
+//! one index per chunk from the encoded key to the row within that chunk.
 //!
 //! A row's *position* is its index over all chunks in order. Writes change
-//! only what they touch: an UPDATE rewrites the chunks holding its rows and
-//! re-indexes only keys that changed; a DELETE filters those chunks and
-//! shifts later positions in the indexes; an append adds a chunk. Small
+//! only what they touch, and indexes are per chunk so a write copies (when
+//! an older snapshot still shares them) and adjusts only the indexes of the
+//! chunks it touches: an UPDATE rewrites those chunks and re-indexes only
+//! keys that changed; a DELETE filters them; an append adds a chunk. Small
 //! appended chunks are merged into chunks of up to [`CHUNK_ROWS`] rows.
 
 use std::collections::HashMap;
@@ -25,20 +26,20 @@ pub const CHUNK_ROWS: usize = 8 * 1024;
 /// Appended chunks are merged once a table has this many.
 const MAX_CHUNKS: usize = 64;
 
-/// Encoded key → row position.
+/// Encoded key → row within its chunk.
 pub type KeyIndex = HashMap<Box<[u8]>, u32>;
 
 #[derive(Clone, Debug)]
 pub struct Table {
     pub def: TableDef,
     pub batches: Vec<RecordBatch>,
-    /// One per `def.uniques` entry.
-    keys: Vec<Arc<KeyIndex>>,
+    /// `keys[u][chunk]`: one per `def.uniques` entry, per chunk.
+    keys: Vec<Vec<Arc<KeyIndex>>>,
 }
 
 impl Table {
     pub fn new(def: TableDef) -> Table {
-        let keys = def.uniques.iter().map(|_| Arc::default()).collect();
+        let keys = def.uniques.iter().map(|_| Vec::new()).collect();
         Table {
             def,
             batches: Vec::new(),
@@ -66,17 +67,21 @@ impl Table {
         }
     }
 
-    /// `(chunk, row)` of each position, in the order given.
-    fn locate(&self, positions: &[u32]) -> Vec<(usize, usize)> {
-        let starts: Vec<usize> = self
-            .batches
+    /// Position of each chunk's first row.
+    fn starts(&self) -> Vec<usize> {
+        self.batches
             .iter()
             .scan(0usize, |acc, b| {
                 let s = *acc;
                 *acc += b.num_rows();
                 Some(s)
             })
-            .collect();
+            .collect()
+    }
+
+    /// `(chunk, row)` of each position, in the order given.
+    fn locate(&self, positions: &[u32]) -> Vec<(usize, usize)> {
+        let starts = self.starts();
         positions
             .iter()
             .map(|&p| {
@@ -127,31 +132,54 @@ impl Table {
 
     /// Position of the row whose unique key `u` is `key`.
     pub fn lookup(&self, u: usize, key: &[u8]) -> Option<u32> {
-        self.keys.get(u).and_then(|k| k.get(key)).copied()
+        let mut start = 0usize;
+        for (index, b) in self.keys.get(u)?.iter().zip(&self.batches) {
+            if let Some(&r) = index.get(key) {
+                return Some((start + r as usize) as u32);
+            }
+            start += b.num_rows();
+        }
+        None
     }
 
     /// Whether unique key `u` holds `key`.
     pub fn has_key(&self, u: usize, key: &[u8]) -> bool {
-        self.keys.get(u).is_some_and(|k| k.contains_key(key))
+        self.keys
+            .get(u)
+            .is_some_and(|k| k.iter().any(|index| index.contains_key(key)))
+    }
+
+    /// The index of unique key `u` over one chunk.
+    fn chunk_index(&self, u: usize, batch: &RecordBatch) -> Result<KeyIndex, Error> {
+        let mut index = KeyIndex::with_capacity(batch.num_rows());
+        for (r, k) in self.row_keys(u, batch)?.into_iter().enumerate() {
+            if let Some(k) = k {
+                if index.insert(k, r as u32).is_some() {
+                    return Err(self.duplicate(u));
+                }
+            }
+        }
+        Ok(index)
     }
 
     /// Rebuild every index from the data; fails on a duplicate.
     pub fn rebuild_keys(&mut self) -> Result<(), Error> {
         let mut keys = Vec::with_capacity(self.def.uniques.len());
         for u in 0..self.def.uniques.len() {
-            let mut index = KeyIndex::with_capacity(self.num_rows());
-            let mut pos = 0u32;
-            for b in &self.batches {
-                for k in self.row_keys(u, b)? {
-                    if let Some(k) = k {
-                        if index.insert(k, pos).is_some() {
-                            return Err(self.duplicate(u));
-                        }
+            let chunks = self
+                .batches
+                .iter()
+                .map(|b| self.chunk_index(u, b).map(Arc::new))
+                .collect::<Result<Vec<_>, _>>()?;
+            if chunks.len() > 1 {
+                let mut seen = std::collections::HashSet::with_capacity(self.num_rows());
+                for k in chunks.iter().flat_map(|c| c.keys()) {
+                    if !seen.insert(k) {
+                        return Err(self.duplicate(u));
                     }
-                    pos += 1;
                 }
             }
-            keys.push(Arc::new(index));
+            keys.push(chunks);
         }
         self.keys = keys;
         Ok(())
@@ -196,42 +224,58 @@ impl Table {
         Ok(())
     }
 
-    /// Merge runs of small chunks into chunks of up to [`CHUNK_ROWS`] rows.
+    /// Merge runs of small chunks into chunks of up to [`CHUNK_ROWS`] rows
+    /// (a chunk already that large stays as it is, index and all).
     fn merge_chunks(&mut self) -> Result<(), Error> {
         let schema = self.def.schema();
-        let mut out: Vec<RecordBatch> = Vec::new();
-        let mut run: Vec<RecordBatch> = Vec::new();
+        // Runs of consecutive chunk numbers that fit together.
+        let mut runs: Vec<Vec<usize>> = Vec::new();
         let mut run_rows = 0usize;
-        for b in std::mem::take(&mut self.batches) {
-            if run_rows + b.num_rows() > CHUNK_ROWS && !run.is_empty() {
-                out.push(concat_batches(&schema, &run).map_err(arrow)?);
-                run.clear();
-                run_rows = 0;
+        for (i, b) in self.batches.iter().enumerate() {
+            match runs.last_mut() {
+                Some(run) if run_rows + b.num_rows() <= CHUNK_ROWS => run.push(i),
+                _ => {
+                    runs.push(vec![i]);
+                    run_rows = 0;
+                }
             }
             run_rows += b.num_rows();
-            run.push(b);
         }
-        if !run.is_empty() {
-            out.push(concat_batches(&schema, &run).map_err(arrow)?);
+        let mut batches = Vec::with_capacity(runs.len());
+        let mut keys: Vec<Vec<Arc<KeyIndex>>> = vec![Vec::with_capacity(runs.len()); self.def.uniques.len()];
+        for run in &runs {
+            if let [one] = run.as_slice() {
+                batches.push(self.batches[*one].clone());
+                for (u, k) in keys.iter_mut().enumerate() {
+                    k.push(self.keys[u][*one].clone());
+                }
+                continue;
+            }
+            let parts: Vec<RecordBatch> = run.iter().map(|&i| self.batches[i].clone()).collect();
+            batches.push(concat_batches(&schema, &parts).map_err(arrow)?);
+            for (u, k) in keys.iter_mut().enumerate() {
+                let mut index = KeyIndex::with_capacity(parts.iter().map(RecordBatch::num_rows).sum());
+                let mut offset = 0u32;
+                for &i in run {
+                    index.extend(self.keys[u][i].iter().map(|(key, &r)| (key.clone(), offset + r)));
+                    offset += self.batches[i].num_rows() as u32;
+                }
+                k.push(Arc::new(index));
+            }
         }
-        self.batches = out;
+        self.batches = batches;
+        self.keys = keys;
         Ok(())
     }
 
     pub fn apply(&mut self, op: &Op) -> Result<(), Error> {
         match op {
             Op::Append { batch, .. } => {
-                let start = self.num_rows() as u32;
-                for u in 0..self.def.uniques.len() {
-                    let ks = self.row_keys(u, batch)?;
-                    let index = Arc::make_mut(&mut self.keys[u]);
-                    for (i, k) in ks.into_iter().enumerate() {
-                        if let Some(k) = k {
-                            index.insert(k, start + i as u32);
-                        }
-                    }
-                }
                 if batch.num_rows() > 0 {
+                    for u in 0..self.def.uniques.len() {
+                        let index = self.chunk_index(u, batch)?;
+                        self.keys[u].push(Arc::new(index));
+                    }
                     self.batches.push(batch.clone());
                 }
                 if self.batches.len() > MAX_CHUNKS {
@@ -241,10 +285,10 @@ impl Table {
             Op::Delete { rows, .. } => self.delete(rows)?,
             Op::Update { rows, batch, .. } => self.update(rows, batch)?,
             Op::Replace { batch, .. } => {
-                self.batches = vec![batch.clone()];
-                if batch.num_rows() > CHUNK_ROWS {
-                    self.merge_chunks()?;
-                }
+                self.batches = (0..batch.num_rows())
+                    .step_by(CHUNK_ROWS)
+                    .map(|at| batch.slice(at, CHUNK_ROWS.min(batch.num_rows() - at)))
+                    .collect();
                 self.rebuild_keys()?;
             }
             Op::SetDef(_) | Op::DropTable(_) | Op::SeqCreate { .. } | Op::SeqDrop(_) => {}
@@ -268,30 +312,36 @@ impl Table {
         if rows.is_empty() {
             return Ok(());
         }
-        // Keys of the rows going away, then the chunks without them.
-        let gone = self.rows(rows)?;
-        let gone_keys: Vec<Vec<Option<Box<[u8]>>>> = (0..self.def.uniques.len())
-            .map(|u| self.row_keys(u, &gone))
-            .collect::<Result<_, _>>()?;
         for (chunk, hits) in self.by_chunk(rows) {
             let b = &self.batches[chunk];
             let mut keep = vec![true; b.num_rows()];
-            for (_, r) in hits {
+            for &(_, r) in &hits {
                 keep[r] = false;
             }
-            self.batches[chunk] = filter_record_batch(b, &BooleanArray::from(keep)).map_err(arrow)?;
+            let gone: Vec<u32> = hits.iter().map(|&(_, r)| r as u32).collect();
+            let kept = filter_record_batch(b, &BooleanArray::from(keep)).map_err(arrow)?;
+            // This chunk's indexes: drop the deleted rows' keys, shift the
+            // rows after them down.
+            for u in 0..self.def.uniques.len() {
+                let index = Arc::make_mut(&mut self.keys[u][chunk]);
+                index.retain(|_, r| gone.binary_search(r).is_err());
+                for r in index.values_mut() {
+                    *r -= gone.partition_point(|&g| g < *r) as u32;
+                }
+            }
+            self.batches[chunk] = kept;
         }
-        self.batches.retain(|b| b.num_rows() > 0);
-        // Indexes: drop the deleted keys, shift later positions down.
-        for (u, ks) in gone_keys.into_iter().enumerate() {
-            let index = Arc::make_mut(&mut self.keys[u]);
-            for k in ks.into_iter().flatten() {
-                index.remove(&k);
+        // Drop emptied chunks with their indexes.
+        let empty: Vec<bool> = self.batches.iter().map(|b| b.num_rows() == 0).collect();
+        if empty.iter().any(|&e| e) {
+            for k in &mut self.keys {
+                let mut i = 0;
+                k.retain(|_| {
+                    i += 1;
+                    !empty[i - 1]
+                });
             }
-            for pos in index.values_mut() {
-                let below = rows.partition_point(|&r| r < *pos) as u32;
-                *pos -= below;
-            }
+            self.batches.retain(|b| b.num_rows() > 0);
         }
         Ok(())
     }
@@ -312,19 +362,21 @@ impl Table {
                 .collect::<Result<Vec<_>, _>>()?;
             self.batches[chunk] = RecordBatch::try_new(b.schema(), columns).map_err(arrow)?;
         }
-        // Re-index only keys that changed (same positions).
+        // Re-index only keys that changed (rows keep their places).
+        let at = self.locate(rows);
         for u in 0..self.def.uniques.len() {
             let (before, after) = (self.row_keys(u, &old)?, self.row_keys(u, with)?);
             if before == after {
                 continue;
             }
-            let index = Arc::make_mut(&mut self.keys[u]);
-            for k in before.iter().flatten() {
-                index.remove(k);
-            }
-            for (k, &pos) in after.into_iter().zip(rows) {
+            for (k, &(chunk, _)) in before.iter().zip(&at) {
                 if let Some(k) = k {
-                    index.insert(k, pos);
+                    Arc::make_mut(&mut self.keys[u][chunk]).remove(k);
+                }
+            }
+            for (k, &(chunk, r)) in after.into_iter().zip(&at) {
+                if let Some(k) = k {
+                    Arc::make_mut(&mut self.keys[u][chunk]).insert(k, r as u32);
                 }
             }
         }

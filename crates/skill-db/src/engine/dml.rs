@@ -433,9 +433,9 @@ impl Database {
                     }
                 }
                 let mut delete: Vec<u32> = Vec::new();
-                for u in 0..def.uniques.len() {
+                for (u, ks) in keys.iter().enumerate() {
                     for i in (0..n).filter(|&i| keep[i]) {
-                        if let Some(p) = keys[u][i].as_ref().and_then(|k| table.lookup(u, k)) {
+                        if let Some(p) = ks[i].as_ref().and_then(|k| table.lookup(u, k)) {
                             delete.push(p);
                         }
                     }
@@ -717,7 +717,17 @@ impl Database {
         if let Some(sel) = &del.selection {
             text.push_str(&format!(" WHERE {sel}"));
         }
-        let (rows, _) = self.rowid_query(base, &def.name, &text)?;
+        // `WHERE <key> = <literal>` on one table: straight from the key index.
+        let direct = match &del.selection {
+            Some(sel) if from.len() == 1 && first.joins.is_empty() && del.using.is_none() => {
+                super::fast::key_match(table, &tref, sel)
+            }
+            _ => None,
+        };
+        let rows = match direct {
+            Some(rows) => rows,
+            None => self.rowid_query(base, &def.name, &text)?.0,
+        };
         let changes = rows.len();
         let out = match &del.returning {
             Some(items) => {

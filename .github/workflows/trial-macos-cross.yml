@@ -3,9 +3,11 @@ name: Trial — macOS build on Linux (compile, sign, notarize, DMG)
 # Proves out building the whole macOS release on Linux runners (macOS minutes
 # cost ~10x Linux). macOS is used only to pack the SDK and to check the result.
 #
-#   sdk     (macOS Intel, ~1 min) packs the runner's own MacOSX.sdk as a short-lived
-#                            artifact, so there is no SDK to host and it only
-#                            ever comes off Apple hardware.
+#   sdk     (macOS Intel, ~1 min) packs the runner's own MacOSX.sdk into the
+#                            Actions cache, so there is no SDK to host and it
+#                            only ever comes off Apple hardware. Once a week:
+#                            `sdk-cache` (Linux) finds this week's copy and the
+#                            macOS job is skipped.
 #   compile (Linux)          `cargo xtask build --zig`: cargo-zigbuild with zig
 #                            as C/C++ compiler + linker and SDKROOT for the
 #                            frameworks. Two workarounds, both explained where
@@ -13,13 +15,15 @@ name: Trial — macOS build on Linux (compile, sign, notarize, DMG)
 #                            (step below), and scripts/zig-macos-linker.sh for
 #                            -force_load (xtask sets it).
 #   package (Linux)          scripts/package-macos-linux.sh: rcodesign signs
-#                            (Developer ID .p12) and notarizes + staples (App
-#                            Store Connect API key) the .app, libdmg-hfsplus
+#                            (Developer ID .p12) the .app, libdmg-hfsplus
 #                            builds the DMG with the same layout as dmgbuild,
-#                            then the DMG is signed, notarized and stapled.
+#                            rcodesign signs and staples it.
+#   notarize (macOS Intel, short) `xcrun notarytool` with the Apple ID
+#                            credentials, between the Linux phases: once for
+#                            the .app (stapled on Linux), once for the DMG.
 #   verify  (macOS, no build) Apple's own tools on the DMG: hdiutil verify,
 #                            Gatekeeper (spctl), stapler, codesign --deep
-#                            --strict on the mounted app, and a launch.
+#                            --strict on the mounted app; arm64 also launches.
 #
 # Deliberately `workflow_dispatch` only and never on the release path; it
 # publishes nothing (artifacts stay on the run). `package` uses the Release
@@ -38,18 +42,25 @@ on:
   workflow_dispatch:
     inputs:
       notarize:
-        description: Notarize and staple (needs the Release environment's App Store Connect key)
+        description: Notarize and staple (needs the Release environment's Apple ID secrets)
         type: boolean
         default: true
       verify_runner:
         description: >-
-          Runner for the final check. macos-15 (arm64) also launches the app;
-          macos-15-intel checks everything else when the arm64 pool is short.
+          Runner for the final check. macos-15-intel checks everything but the
+          launch and starts at once; macos-15 (arm64) also launches the app,
+          when its often-short pool has a runner (choose it for a release).
         type: choice
-        default: macos-15
+        default: macos-15-intel
         options:
-          - macos-15
           - macos-15-intel
+          - macos-15
+      compile_cache:
+        description: >-
+          Compile cache (kache, own store). Off measures a clean build, as the
+          release jobs always are.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -59,8 +70,30 @@ env:
   TARGET: aarch64-apple-darwin
 
 jobs:
+  # This week's packed SDK in the Actions cache? Then no macOS job is needed
+  # to pack it. Weekly so runner image SDK updates arrive.
+  sdk-cache:
+    name: Find the packed SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      hit: ${{ steps.find.outputs.cache-hit }}
+    steps:
+      - id: key
+        run: echo "key=macos-sdk-v1-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - id: find
+        uses: actions/cache/restore@v5
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          lookup-only: true
+          enableCrossOsArchive: true
+
   sdk:
     name: Pack MacOSX.sdk
+    needs: sdk-cache
+    if: needs.sdk-cache.outputs.hit != 'true'
     # Intel: the SDK is the same, and the hosted arm64 pool runs short ("not
     # acquired by Runner of type hosted" — the first trial run died there).
     runs-on: macos-15-intel
@@ -76,16 +109,17 @@ jobs:
           tar -C "$(dirname "$sdk")" -chf - "$(basename "$sdk")" | xz -T0 -6 > MacOSX.sdk.tar.xz
           ls -lh MacOSX.sdk.tar.xz
 
-      - uses: actions/upload-artifact@v7
+      # Saved from macOS, restored on Linux: both sides need enableCrossOsArchive.
+      - uses: actions/cache/save@v5
         with:
-          name: macos-sdk
+          key: ${{ needs.sdk-cache.outputs.key }}
           path: MacOSX.sdk.tar.xz
-          retention-days: 1
-          compression-level: 0
+          enableCrossOsArchive: true
 
   compile:
     name: Compile on Linux — aarch64-apple-darwin
-    needs: sdk
+    needs: [sdk-cache, sdk]
+    if: always() && needs.sdk-cache.result == 'success' && (needs.sdk.result == 'success' || needs.sdk.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -115,6 +149,19 @@ jobs:
       - name: Rust target
         run: rustup target add "$TARGET"
 
+      # kache = the compile cache (rustc outputs), in a store of its own (one
+      # writer per prefix). Rust only: cargo-zigbuild sets CC/CXX to zig, and
+      # C/C++ caching would wrap them. The release jobs build without it.
+      - name: Compiler cache (kache)
+        if: inputs.compile_cache
+        uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+        with:
+          version: v2.4.0
+          cache-key-prefix: kache-macos-cross
+          max-size: 4GiB
+          pr-comment: false
+          cache-c-cpp: false
+
       # cargo-zigbuild drives zig as cc/c++/ar/linker; pip's ziglang is the
       # install cargo-zigbuild documents. 0.15.1 specifically:
       #   0.14 prefixes the sysroot onto every absolute -L path (target/…/out
@@ -130,9 +177,12 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v5
         with:
-          name: macos-sdk
+          key: ${{ needs.sdk-cache.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Unpack the SDK
         run: |
@@ -361,7 +411,7 @@ jobs:
     name: Verify the DMG on macOS (no build)
     needs: [package-dmg, notarize-dmg]
     if: always() && needs.package-dmg.result == 'success' && (needs.notarize-dmg.result == 'success' || needs.notarize-dmg.result == 'skipped')
-    runs-on: ${{ inputs.verify_runner || 'macos-15' }}
+    runs-on: ${{ inputs.verify_runner || 'macos-15-intel' }}
     timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v8

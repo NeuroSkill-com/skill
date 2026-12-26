@@ -17,7 +17,8 @@ use datafusion::arrow::datatypes::{Field, Schema};
 use datafusion::arrow::row::{RowConverter, SortField};
 use datafusion::sql::sqlparser::ast::{BinaryOperator, Expr, SelectItem, SetExpr, Statement, TableFactor};
 
-use super::{arrow, dml, sql, Output, State};
+use super::catalog::TableDef;
+use super::{arrow, dml, sql, Output, State, Table};
 use crate::Error;
 
 /// The answer to `stmt` if it is a point query on a unique key, else `None`.
@@ -39,38 +40,8 @@ pub fn point_query(state: &State, stmt: &Statement) -> Option<Result<Output, Err
         .as_ref()
         .map_or_else(|| sql::object_name(name), |a| sql::ident(&a.name));
 
-    // A column reference: bare, or qualified by the table (or its alias).
-    let column = |e: &Expr| -> Option<usize> {
-        let col = match e {
-            Expr::Identifier(i) => sql::ident(i),
-            Expr::CompoundIdentifier(parts)
-                if parts.len() == 2 && sql::ident(&parts[0]).eq_ignore_ascii_case(&qualifier) =>
-            {
-                sql::ident(&parts[1])
-            }
-            _ => return None,
-        };
-        def.column_index(&col)
-    };
-
-    // WHERE <unique column> = <literal>
-    let Some(Expr::BinaryOp {
-        left,
-        op: BinaryOperator::Eq,
-        right,
-    }) = &sel.selection
-    else {
-        return None;
-    };
-    let (key_col, lit) = match (column(left), column(right)) {
-        (Some(c), None) => (c, dml::literal_value(right)?),
-        (None, Some(c)) => (c, dml::literal_value(left)?),
-        _ => return None,
-    };
-    let u = def
-        .uniques
-        .iter()
-        .position(|u| u.columns.len() == 1 && u.columns[0].eq_ignore_ascii_case(&def.columns[key_col].name))?;
+    let column = |e: &Expr| column(def, &qualifier, e);
+    let positions = key_match(table, &qualifier, sel.selection.as_ref()?)?;
 
     // The select list: `*`, or plain columns (optionally aliased).
     let mut picks: Vec<(usize, String)> = Vec::new();
@@ -100,19 +71,6 @@ pub fn point_query(state: &State, stmt: &Statement) -> Option<Result<Output, Err
         return None;
     }
 
-    // The literal as the key column's type (as DataFusion would coerce it);
-    // one that does not fit goes to DataFusion.
-    let ty = def.columns[key_col].data_type();
-    let positions: Vec<u32> = if lit.is_null() {
-        Vec::new() // `= NULL` matches nothing
-    } else {
-        let value = lit.cast_to(&ty).ok()?;
-        let array: ArrayRef = value.to_array_of_size(1).ok()?;
-        let conv = RowConverter::new(vec![SortField::new(ty)]).ok()?;
-        let rows = conv.convert_columns(&[array]).ok()?;
-        table.lookup(u, rows.row(0).as_ref()).into_iter().collect()
-    };
-
     Some((|| {
         let row = table.rows(&positions)?;
         let schema = Arc::new(Schema::new(
@@ -129,4 +87,53 @@ pub fn point_query(state: &State, stmt: &Statement) -> Option<Result<Output, Err
             changes: 0,
         })
     })())
+}
+
+/// A column of `def` that `e` names: bare, or qualified by `qualifier` (the
+/// table's name or alias).
+fn column(def: &TableDef, qualifier: &str, e: &Expr) -> Option<usize> {
+    let col = match e {
+        Expr::Identifier(i) => sql::ident(i),
+        Expr::CompoundIdentifier(parts)
+            if parts.len() == 2 && sql::ident(&parts[0]).eq_ignore_ascii_case(qualifier) =>
+        {
+            sql::ident(&parts[1])
+        }
+        _ => return None,
+    };
+    def.column_index(&col)
+}
+
+/// Positions of the rows `selection` picks when it is `<single-column
+/// unique key> = <literal>` (either way round), from the key index; `None`
+/// for any other condition, or a literal that does not fit the column's type.
+pub fn key_match(table: &Table, qualifier: &str, selection: &Expr) -> Option<Vec<u32>> {
+    let def = &table.def;
+    let Expr::BinaryOp {
+        left,
+        op: BinaryOperator::Eq,
+        right,
+    } = selection
+    else {
+        return None;
+    };
+    let (key_col, lit) = match (column(def, qualifier, left), column(def, qualifier, right)) {
+        (Some(c), None) => (c, dml::literal_value(right)?),
+        (None, Some(c)) => (c, dml::literal_value(left)?),
+        _ => return None,
+    };
+    let u = def
+        .uniques
+        .iter()
+        .position(|u| u.columns.len() == 1 && u.columns[0].eq_ignore_ascii_case(&def.columns[key_col].name))?;
+    if lit.is_null() {
+        return Some(Vec::new()); // `= NULL` matches nothing
+    }
+    // The literal as the column's type, as DataFusion would coerce it.
+    let ty = def.columns[key_col].data_type();
+    let value = lit.cast_to(&ty).ok()?;
+    let array: ArrayRef = value.to_array_of_size(1).ok()?;
+    let conv = RowConverter::new(vec![SortField::new(ty)]).ok()?;
+    let rows = conv.convert_columns(&[array]).ok()?;
+    Some(table.lookup(u, rows.row(0).as_ref()).into_iter().collect())
 }
