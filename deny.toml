@@ -50,6 +50,8 @@ ignore = [
     # on the history and calendar pages), so `unmaintained = "workspace"`
     # matches it. Same entry as .cargo/audit.toml.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no patched release; move to jiff or time later" },
+    # DataFusion 56 turns on arrow's `chrono-tz` unconditionally. Same entry as .cargo/audit.toml.
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, no patched release; pulled in by DataFusion's arrow features" },
 ]
 
 # ── Licenses ──────────────────────────────────────────────────────────────────

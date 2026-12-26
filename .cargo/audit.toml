@@ -56,6 +56,11 @@ ignore = [
     # emotibit device crates. Same entry in deny.toml.
     "RUSTSEC-2026-0543", # chrono — unmaintained
 
+    # ── chrono-tz — unmaintained, no patched release ─────────────────────────
+    # DataFusion 56 turns on arrow's `chrono-tz` feature unconditionally (time
+    # zone casts); skill-db never names a zone. Same entry in deny.toml.
+    "RUSTSEC-2026-0555", # chrono-tz — unmaintained
+
     # ── ttf-parser — unmaintained, no patched release ────────────────────────
     # Arrives with the native app: winit → sctk-adwaita (Linux Wayland window
     # decorations) → ab_glyph → owned_ttf_parser. Not in deny.toml: it is
