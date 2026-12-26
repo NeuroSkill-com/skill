@@ -21,7 +21,7 @@ use super::storage::Op;
 use crate::Error;
 
 /// Rows per merged chunk.
-pub const CHUNK_ROWS: usize = 64 * 1024;
+pub const CHUNK_ROWS: usize = 8 * 1024;
 /// Appended chunks are merged once a table has this many.
 const MAX_CHUNKS: usize = 64;
 

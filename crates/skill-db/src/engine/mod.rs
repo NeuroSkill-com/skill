@@ -19,6 +19,7 @@
 pub mod catalog;
 mod ddl;
 mod dml;
+mod fast;
 mod scan;
 pub mod sql;
 pub mod storage;
@@ -457,9 +458,13 @@ impl Database {
         let out = match &stmt {
             Statement::Query(_) | Statement::Explain { .. } => {
                 let state = tx.as_ref().map_or_else(|| self.snapshot(), |t| t.state.clone());
-                let text = stmt.to_string();
-                let ctx = self.context(&state, &text, None)?;
-                self.query(&ctx, stmt)
+                match fast::point_query(&state, &stmt) {
+                    Some(out) => out,
+                    None => {
+                        let ctx = self.context(&state, "", None)?;
+                        self.query(&ctx, stmt)
+                    }
+                }
             }
             Statement::StartTransaction { .. } => self.begin(conn, tx).map(|()| Output::empty()),
             Statement::Commit { .. } => self.commit(conn, tx).map(|()| Output::empty()),

@@ -68,7 +68,7 @@ pub fn check_not_null(def: &TableDef, batch: &RecordBatch) -> Result<(), Error> 
 }
 
 /// A literal expression's value, without planning (`None` if not a literal).
-fn literal_value(e: &Expr) -> Option<ScalarValue> {
+pub(super) fn literal_value(e: &Expr) -> Option<ScalarValue> {
     match e {
         Expr::Value(v) => Some(match &v.value {
             ast::Value::Null => ScalarValue::Null,

@@ -29,7 +29,7 @@ fn main() {
 
     let sql_text = "SELECT title FROM ev WHERE id = ?";
     let n = 300;
-    let (mut parse, mut bind, mut ctx_t, mut exec) = (0.0, 0.0, 0.0, 0.0);
+    let (mut parse, mut bind, mut snap_t, mut text_t, mut ctx_t, mut exec) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     let t_all = Instant::now();
     for i in 0..n {
         let t = Instant::now();
@@ -44,7 +44,11 @@ fn main() {
 
         let t = Instant::now();
         let state = db.snapshot();
+        snap_t += t.elapsed().as_secs_f64();
+        let t = Instant::now();
         let text = stmt.to_string();
+        text_t += t.elapsed().as_secs_f64();
+        let t = Instant::now();
         let ctx = db.context(&state, &text, None).unwrap();
         ctx_t += t.elapsed().as_secs_f64();
 
@@ -59,10 +63,37 @@ fn main() {
     for (k, v) in [
         ("parse (cached)", parse),
         ("bind+rewrite", bind),
+        ("snapshot", snap_t),
+        ("stmt.to_string", text_t),
         ("context", ctx_t),
         ("plan+execute", exec),
     ] {
         println!("  {k:<16} {:>8.1}  ({:>4.1}%)", us(v), v / total * 100.0);
     }
     println!("  {:<16} {:>8.1}", "total", us(total));
+
+    // context() alone, many times in a row.
+    let state = db.snapshot();
+    let t = Instant::now();
+    for _ in 0..10_000 {
+        std::hint::black_box(db.context(&state, "", None).unwrap());
+    }
+    println!(
+        "  context() alone {:>8.2} µs",
+        t.elapsed().as_secs_f64() / 10_000.0 * 1e6
+    );
+    // A point query end to end through the public API (fast path).
+    let t = Instant::now();
+    for i in 0..2_000 {
+        let s: String = c
+            .query_row("SELECT title FROM ev WHERE id = ?", [(i * 331 % 100_000) as i64], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        std::hint::black_box(s);
+    }
+    println!(
+        "  point query (API, fast path) {:>8.2} µs",
+        t.elapsed().as_secs_f64() / 2_000.0 * 1e6
+    );
 }

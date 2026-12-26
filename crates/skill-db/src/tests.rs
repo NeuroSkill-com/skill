@@ -802,3 +802,75 @@ fn explain_point_query() {
         println!("{}\n{}", r.get::<_, String>(0).unwrap(), r.get::<_, String>(1).unwrap());
     }
 }
+
+/// Point queries answered from the key index give what DataFusion gives —
+/// each run as written (fast path) and with `AND 1 = 1` (DataFusion) — and
+/// shapes the fast path does not take still answer correctly.
+#[test]
+fn point_query_fast_path_matches_datafusion() {
+    let c = mem();
+    c.execute_batch(
+        "CREATE TABLE t (id BIGINT PRIMARY KEY, code VARCHAR UNIQUE, v DOUBLE, note VARCHAR);
+         INSERT INTO t VALUES (1, 'a', 1.5, NULL), (2, 'b', 2.5, 'two'), (3, 'c', NULL, 'three');",
+    )
+    .unwrap();
+    let rows = |sql: &str, p: &[&dyn ToSql]| -> Vec<Vec<String>> {
+        let mut s = c.prepare(sql).unwrap();
+        let n = {
+            let mut r = s.query(p).unwrap();
+            let mut out = Vec::new();
+            while let Some(row) = r.next().unwrap() {
+                out.push(
+                    (0..row.column_count())
+                        .map(|i| format!("{}={:?}", row.column_name(i).unwrap(), row.get_ref(i).unwrap()))
+                        .collect::<Vec<_>>(),
+                );
+            }
+            out
+        };
+        n
+    };
+    for (sql, p) in [
+        ("SELECT * FROM t WHERE id = ?", params![2i64]),
+        ("SELECT note, v FROM t WHERE id = ?", params![1i64]),
+        ("SELECT t.note AS n FROM t WHERE t.id = ?", params![3i64]),
+        ("SELECT x.v FROM t AS x WHERE x.code = ?", params!["b"]),
+        ("SELECT id FROM t WHERE code = ?", params!["zz"]),
+        ("SELECT id FROM t WHERE id = ?", params!["3"]),
+        ("SELECT id FROM t WHERE ? = id", params![1i64]),
+        ("SELECT id FROM t WHERE id = ?", params![None::<i64>]),
+    ] {
+        let fast = rows(sql, p);
+        let slow = rows(&format!("{sql} AND 1 = 1"), p);
+        assert_eq!(fast, slow, "{sql}");
+    }
+    // Not point queries: must still be right (DataFusion answers).
+    let n: i64 = c
+        .query_row("SELECT count(*) FROM t WHERE id = ?", [2i64], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 1);
+    let v: f64 = c
+        .query_row("SELECT v * 2 FROM t WHERE id = ?", [2i64], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 5.0);
+    let ids: Vec<i64> = c
+        .prepare("SELECT id FROM t WHERE id = 2 OR id = 3 ORDER BY id DESC")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(ids, vec![3, 2]);
+    // Inside a transaction the fast path sees the transaction's rows.
+    c.execute_batch("BEGIN TRANSACTION").unwrap();
+    c.execute("UPDATE t SET note = 'changed' WHERE id = 1", []).unwrap();
+    let note: String = c
+        .query_row("SELECT note FROM t WHERE id = ?", [1i64], |r| r.get(0))
+        .unwrap();
+    assert_eq!(note, "changed");
+    c.execute_batch("ROLLBACK").unwrap();
+    let note: Option<String> = c
+        .query_row("SELECT note FROM t WHERE id = ?", [1i64], |r| r.get(0))
+        .unwrap();
+    assert_eq!(note, None);
+}
