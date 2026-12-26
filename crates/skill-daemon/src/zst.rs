@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 //! zstd for the terminal logs, in pure Rust (`structured-zstd`). The frames
 //! are standard: logs the C library wrote before decode the same.
@@ -13,7 +13,9 @@ pub(crate) fn decode(data: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// One frame of `data` at zstd `level`.
+/// One frame of `data` at zstd `level`. Only the Unix terminal recorder
+/// writes logs (tty_finalizer, tty_backfill are `cfg(unix)`).
+#[cfg(any(unix, test))]
 pub(crate) fn encode(data: &[u8], level: i32) -> Vec<u8> {
     structured_zstd::encoding::compress_slice_to_vec(
         data,
