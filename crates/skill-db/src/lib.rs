@@ -24,7 +24,8 @@
 //! # Migrating from SQLite and DuckDB
 //!
 //! [`open_store`] imports, once, `<name>.sqlite` (read by `sqlite_file`, with
-//! no SQLite library) and — with the `legacy-duckdb` feature — `<name>.duckdb`
+//! no SQLite library) and — with the `legacy-duckdb` feature, off by default
+//! (without it a `<name>.duckdb` is logged and left alone) — `<name>.duckdb`
 //! into the tables the store's DDL just created, matching columns by name and
 //! coercing types. Row counts are verified, the import is recorded in
 //! `_skill_import`, and only then is the old file renamed to `*.bak` — kept,
@@ -251,6 +252,14 @@ pub fn open_store(path: &Path, schema: &StoreSchema<'_>) -> anyhow::Result<Conn>
             "[skill-db] DuckDB import into {} failed, will retry next start: {e:#}",
             path.display()
         ),
+    }
+    #[cfg(not(feature = "legacy-duckdb"))]
+    if legacy_duckdb_path(path).exists() {
+        eprintln!(
+            "[skill-db] {} is a store from 0.1.4 or earlier; this build has no DuckDB importer \
+             (skill-db feature `legacy-duckdb`), so it is left as it is",
+            legacy_duckdb_path(path).display()
+        );
     }
     match import_sqlite(&conn, &legacy_sqlite_path(path), schema.import_tables) {
         Ok(Some(_)) => imported = true,

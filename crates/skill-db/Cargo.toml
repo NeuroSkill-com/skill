@@ -6,9 +6,11 @@ license = "GPL-3.0-only"
 description = "Embedded SQL stores for NeuroSkill: DataFusion over in-memory Arrow tables, persisted as Parquet + a write-ahead log"
 
 [features]
-default = ["legacy-duckdb"]
-# One-time import of the `*.duckdb` files earlier releases wrote. Brings the
-# DuckDB C++ library back; drop once no supported release still wrote them.
+default = []
+# One-time import of the `*.duckdb` files releases up to 0.1.4 wrote. Off by
+# default since 0.1.5-rc.5: DuckDB's C++ was 20-25 min of every release build
+# (and on its critical path). Without it a `*.duckdb` file is left untouched
+# and logged, so a build with this feature can still import it later.
 legacy-duckdb = ["dep:duckdb"]
 
 [dependencies]

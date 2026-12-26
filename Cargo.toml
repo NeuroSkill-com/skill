@@ -263,7 +263,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # `links = "duckdb"`, so every crate that links it must agree on it.  (bids-rs
 # no longer does: bids-layout dropped its DuckDB index in 0.0.5.)
 # Only the one-time import of pre-skill-db stores uses it (skill-db's
-# `legacy-duckdb`), so no `json` extension: no store had a JSON column, and
+# `legacy-duckdb`, off by default: shipped builds no longer compile DuckDB),
+# so no `json` extension: no store had a JSON column, and
 # the real-data import test passes without it (2026-12-26). Less C++ to build.
 duckdb = { version = "1.20001", features = ["bundled"] }
 # DataFusion — the SQL engine under skill-db's stores (Arrow tables in memory,
@@ -519,7 +520,13 @@ opt-level = 1
 # Built for size as well as speed: every shipped binary is this profile.
 #   * lto = "thin"         — cross-crate optimisation, in parallel and in a
 #                            fraction of fat LTO's memory
-#   * codegen-units = 1    — wider monomorphisation merging (~2-5%)
+#   * codegen-units = 16   — each big crate (skill-app, threers, skill-daemon)
+#                            is optimised on all cores instead of one; thin
+#                            LTO still optimises across the pieces. 1 merged
+#                            a little more (~2-5% smaller/faster, by repute)
+#                            but held those crates to one core each: in the
+#                            rc.4 release they were 8-14 min apiece on 3-4
+#                            core runners.
 #   * strip = "symbols"    — drops the symbol table (macOS ~50 MB, Linux ~70 MB
 #                            of a ~230-290 MB binary; Windows keeps symbols in
 #                            a separate .pdb, so it gains little here)
@@ -529,5 +536,5 @@ opt-level = 1
 # — and took 44 min to thin's 22 (final step 24.4 vs 6.3 min, 12.3 GB).
 # Backtraces from a release build show addresses rather than function names.
 lto           = "thin"
-codegen-units = 1
+codegen-units = 16
 strip         = "symbols"

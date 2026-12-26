@@ -15,6 +15,7 @@
 mod embeddings_unix_ms_migration_tests;
 #[path = "hooks_log_tests.rs"]
 mod hooks_log_tests;
+#[cfg(feature = "legacy-duckdb")]
 #[path = "import_real_duckdb.rs"]
 mod import_real_duckdb;
 #[path = "import_real_stores.rs"]

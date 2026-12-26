@@ -104,6 +104,10 @@ target-dir = "target"
 # so end users don't need a separate install.
 # On non-Windows platforms cmake ignores this variable.
 CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreadedDLL"
+# threers without the modules skill-app never uses (geometry nodes, the
+# three.js shim, particles, origami, the robot loader, …): ~100k fewer lines
+# in its largest dependency. threers' build.rs reads it (native targets only).
+THREERS_LEAN = "1"
 
 # ── macOS: cmake / sccache paths ──────────────────────────────────────────────
 # Homebrew cmake/sccache are not on the default PATH when cargo invokes build

@@ -7,7 +7,7 @@
 //! for f in *.duckdb *.duckdb.wal 20*/eeg.duckdb 20*/eeg.duckdb.wal; do
 //!   [ -e "$f" ] && for d in src run; do mkdir -p "$F/$d/$(dirname $f)"; cp "$f" "$F/$d/$f"; done
 //! done
-//! SKILL_DUCK_FIXTURE=$F cargo test -p skill-data --test it import_real_duckdb:: -- --ignored --nocapture
+//! SKILL_DUCK_FIXTURE=$F cargo test -p skill-data --features legacy-duckdb --test it import_real_duckdb:: -- --ignored --nocapture
 //! ```
 //!
 //! `src/` is read as is (read-only, the expected rows); `run/` is opened

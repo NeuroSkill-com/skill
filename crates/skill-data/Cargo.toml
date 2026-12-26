@@ -17,6 +17,7 @@ skill-gpu       = { path = "../skill-gpu" }
 serde      = { version = "1", features = ["derive"] }
 serde_json = "1"
 skill-db = { path = "../skill-db" }
+duckdb = { workspace = true, optional = true }
 csv         = "1"
 parquet     = { version = "60", default-features = false, features = ["arrow", "snap", "zstd"], optional = true }
 arrow-array = { version = "60", optional = true }
@@ -28,6 +29,10 @@ skill-time  = { path = "../skill-time" }
 [features]
 gps = ["skill-health/gps"]
 parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema"]
+# tests/import_real_duckdb.rs: reads the pre-skill-db stores with DuckDB to
+# compare, and needs skill-db's importer. A feature rather than a
+# dev-dependency so ordinary test builds don't compile DuckDB's C++.
+legacy-duckdb = ["dep:duckdb", "skill-db/legacy-duckdb"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 macos-focus = "0.0.1"
@@ -37,8 +42,6 @@ grayscale = "0.0.1"
 tempfile = "3"
 # Tests write legacy *.sqlite fixtures to exercise the one-time import.
 rusqlite = { workspace = true }
-# tests/import_real_duckdb.rs reads the pre-skill-db stores to compare.
-duckdb = { workspace = true }
 # The tests of the Parquet recordings (tests/session_parquet_tests.rs) need
 # `parquet`, which nothing turns on for this crate's own tests otherwise: CI
 # compiled them out and ran none.

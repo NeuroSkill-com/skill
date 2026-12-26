@@ -143,12 +143,15 @@ runs:
     # dev/clippy-profile artifacts, not release-profile ones, so kache-action here
     # would cost a restore/save per job for ~0 hits. Do not add sccache/kache here
     # without a remote (S3) store that main can populate with release artifacts.
+    # Nothing is saved from a tag run either: the next tag can't read it, and
+    # the ~0.75 GB per platform would only push ci.yml's caches out of the
+    # repository's 10 GB (rc.4 left 1.7 GB of such entries).
     - name: Cache Cargo registry + build artifacts
       uses: Swatinem/rust-cache@v2.9.1
       with:
         workspaces: ". -> target"
         shared-key: ${{ inputs.cache-key }}
-        save-if: ${{ inputs.cache-save-if }}
+        save-if: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.cache-save-if || 'false' }}
         cache-targets: false
         cache-on-failure: false
 
