@@ -8,6 +8,58 @@ Past releases are archived in [`changes/releases/`](changes/releases/).
 
 ## [Unreleased]
 
+## [0.1.5-rc.4] — 2026-12-26
+
+### Refactor
+
+- CI: rlx-lock in the frontend tier; fail Dependabot PRs that move rlx/threers pins
+- rlx 6fde88c3, rlx-models c1a3700f (scripts/rlx bump; fixes Dependabot's split rlx pins)
+- deps(cargo): bump the cargo-all group with 11 updates
+- Bumps the cargo-all group with 11 updates:
+- | Package | From | To |
+- Updates `thiserror` from 2.0.21 to 2.0.23
+- Updates `base64` from 0.22.1 to 0.23.1
+- Updates `zip` from 9.10.0 to 9.10.1
+- Updates `tokio` from 1.54.2 to 1.55.0
+- Updates `dirs` from 6.0.0 to 7.0.0
+- Updates `tungstenite` from 0.29.0 to 0.30.0
+- Updates `uuid` from 1.29.3 to 1.30.0
+- Updates `notify-rust` from 4.19.0 to 4.19.1
+- Updates `llmfit-core` from 1.1.26 to 1.1.27
+- Updates `xcap` from 0.10.2 to 0.11.0
+- Updates `fancy-regex` from 0.21.0 to 0.22.0
+- ---
+- Signed-off-by: dependabot[bot] <support@github.com>
+- Bumps the xtask-all group in /xtask with 2 updates: [base64](https://github.com/marshallpierce/rust-base64) and [sha2](https://github.com/RustCrypto/hashes).
+- Updates `sha2` from 0.10.9 to 0.11.3
+- skill-db: chunked tables, per-chunk key index, key-lookup shortcut; trial: SDK cache, kache, Intel verify; drop duckdb json
+- macOS: own bindings (skill-objc) instead of objc2 framework crates; tests for location, clipboard, frontmost app
+- skill-db: checkpoint every store at daemon shutdown; real-data DuckDB import test
+- skill-daemon: SAFETY comments on Windows unsafe blocks; zst::encode only where used
+- skill-daemon: SAFETY comments on Windows unsafe blocks; zst::encode only where used; LSMinimumSystemVersion 14.0; trial verify retries
+- trial: notarize with the release's Apple ID via notarytool between Linux phases
+- CI: reinstall OpenBLAS when the cached apt step leaves libopenblas.so.0 missing
+- CI: verify libopenblas.so.0 after cached apt installs; reinstall when missing
+- CI: changed-crates.sh drops removed skill-jobs; skips missing crates
+- CI: drop removed skill-jobs from the integration-test list; skip missing crates
+- CI: fresh apt cache keys; Rust 1.101 clippy fixes
+- Rust 1.101 clippy fixes; trial cross-compile: thin LTO + resource log
+- CI: apt fallback + fresh cache keys, parallel skill-router clippy, swap for the cross compile, clippy fixes
+- trial-macos-cross: SDK on Intel runner, selectable verify runner
+- Add macOS-on-Linux trial workflow
+- linux
+- updated
+- deprndabot
+- fix linux
+- updated ui
+- fix dependabot
+- updated windows CI
+- updated rlx
+- bump: drop the removed settings-index step
+- update neuroskill
+- migrating to threers
+- added *VEP
+
 ## [0.1.5-rc.3] — 2026-12-25
 
 ### UI
@@ -1131,38 +1183,11 @@ Past releases are archived in [`changes/releases/`](changes/releases/).
 - **Fewer wrong tool calls on tricky wording.** The planner now skips a tool when the request rules it out: "don't check my calendar", "without looking at my calendar", "I'm in Paris, what's the weather here?" (searches Paris, not your location), "the time difference between London and Tokyo". It also catches indirect asks: "am I free at 3pm?", "my next meeting", "am I stressed?", "my heart rate", "where are we?", and a bare "what's the weather?" (meaning here). Arithmetic and questions like "who painted the Mona Lisa?" no longer trigger a web search or a location lookup, unless you ask for a search. Translations still search: without a search the model got "good morning" wrong in Spanish.
 - **A model stuck on tool calls now answers in prose.** When the model kept repeating calls that had already run, or returned nothing after a result, the chat showed the raw JSON of the last tool result. The daemon now asks for one last answer with no tools available, given the question and the results so far. The raw result is shown only if that fails too.
 
-## [0.1.0-rc.10] — 2026-10-31
-
-### Bugfixes
-
-- **Settings → EXG no longer offers an FFT backend that gives wrong answers.** The FFT-backend list showed every backend that is built in and present, so it offered the Neural Engine (`ane`), whose float16 FFT is off by about 1% of the signal amplitude and is refused when picked. The daemon now runs the correctness check on every backend once at startup, in the background, and remembers each result. The list leaves out backends that failed. Picking one directly is still refused, with the reason.
-- **The `date` tool no longer makes the model call local time "UTC".** Its result put `iso_utc` next to a `timezone.name` that was only the UTC offset again (chrono can't name the local zone), so Qwen3.5-0.8B answered "…in the UTC timezone" for a local time. The result now includes a readable `local_time`, the real zone name (e.g. `America/New_York`, from the OS) and a one-line note on which time to report. The model now answers "15:31:48 on Saturday, October 31, 2026, in America/New_York (Eastern Time)".
-
-### Build
-
-- **`cargo deny check` passes with no warnings.**
-  - It failed outright because the `skill-accel` crate (new in 0.1.0-rc.9) had no GPL-3.0-only license exception in `deny.toml`.
-  - Removed two quick-xml advisory ignores (RUSTSEC-2026-0194/0195) that no longer match anything: only fixed quick-xml 0.41/0.42 remain. Removed from `.cargo/audit.toml` too, keeping the two ignore lists in sync.
-  - Allowed the bids-rs git source used by BIDS export.
-  - `mw75`'s deprecated `GPL-3.0` license ID is now clarified to `GPL-3.0-only`, so its exception no longer needs the deprecated alias.
-
-- **The LLM-catalog sync script now records real file sizes.** It asked Hugging Face for each repo's file list without `blobs=true`, which leaves sizes out, so every added entry silently copied an existing entry's size (a 0.59 GB projector was listed at 3.8 GB). It now fetches sizes. It also names quantized projectors by their quant (`Q8_0`, not `MMPROJ`), and no longer marks a new Q4_K_M or BF16 projector "recommended" in a family that already has a curated pick (LFM2.5-VL would have shown two recommended models).
-- **Every release now publishes its LLM catalog.** A new workflow (`release-catalog.yml`) runs on each release tag and attaches `llm_catalog.json` + `llm_catalog.json.sha256` to the release. It also mirrors them to `rc-latest`, the same way as `latest.json`. Stable: `releases/latest/download/llm_catalog.json`; RC channel: `releases/download/rc-latest/llm_catalog.json`. It needs no build, so it publishes in about a minute and survives a failed platform build. The catalog is validated first (`node scripts/ci.mjs publish-llm-catalog`), and the CI self-test in pre-push runs the same validation: every model has a known family and a size, the default model exists and isn't a vision projector, no duplicates.
-- **The published catalog says what it is compatible with.** A `compatibility` block comes first: `schema` (catalog layout, now 1), `min_app_version` (oldest app that reads this layout: 0.0.131-rc.10), `bundled_in` (the release version, tag, commit and platforms it shipped in) and `runtime.rlx` (the rlx revision those models were validated against). Everything after it is byte-for-byte the catalog compiled into the app, which ignores the extra block.
-
-### LLM
-
-- **LLM catalog: 41 new quantizations of catalogued models.** Synced from Hugging Face. Nothing was removed and the default model (Qwen3.5-0.8B Q4_K_M) is unchanged. New entries:
-  - Qwen3-0.6B: unsloth BF16 and UD Q2–Q8 K_XL quants.
-  - LFM2.5-VL-1.6B: Q4_K_M, Q5_K_M and Q6_K.
-  - LFM2.5-1.2B-Instruct: QAD Q4_0.
-  - Bonsai-27B and Ternary-Bonsai-27B: dspark Q4_1, F16, dspark BF16 and Ternary PQ2_0 / Q2_g64, plus BF16 and Q8_0 vision projectors.
-- Hugging Face download counts refreshed (140 repos).
-
 ## Earlier releases
 
-The 173 releases before this point are kept in full under [`changes/releases/`](changes/releases/), one file each.
+The 174 releases before this point are kept in full under [`changes/releases/`](changes/releases/), one file each.
 
+- [0.1.0-rc.10](changes/releases/0.1.0-rc.10.md)
 - [0.1.0-rc.9](changes/releases/0.1.0-rc.9.md)
 - [0.1.0-rc.8](changes/releases/0.1.0-rc.8.md)
 - [0.1.0-rc.7](changes/releases/0.1.0-rc.7.md)
