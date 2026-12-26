@@ -200,6 +200,16 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
 
+      # A cache restore unpacks files without running maintainer scripts, so
+      # libopenblas.so.0 (an update-alternatives link) is missing until a real
+      # install runs them: test binaries then fail to start (exit 127).
+      - name: Ensure OpenBLAS runtime library
+        run: |
+          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
+            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
+            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
+          fi
+
       - name: Verify system libraries
         run: |
           # Fail here, with a clear message, rather than minutes later inside a *-sys build script.
@@ -301,6 +311,16 @@ jobs:
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
+
+      # A cache restore unpacks files without running maintainer scripts, so
+      # libopenblas.so.0 (an update-alternatives link) is missing until a real
+      # install runs them: test binaries then fail to start (exit 127).
+      - name: Ensure OpenBLAS runtime library
+        run: |
+          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
+            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
+            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
+          fi
 
       - name: Verify system libraries
         run: |
@@ -794,6 +814,16 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: llm-e2e-v8
 
+      # A cache restore unpacks files without running maintainer scripts, so
+      # libopenblas.so.0 (an update-alternatives link) is missing until a real
+      # install runs them: test binaries then fail to start (exit 127).
+      - name: Ensure OpenBLAS runtime library
+        run: |
+          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
+            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
+            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
+          fi
+
       - name: Cache HuggingFace model
         uses: actions/cache@v5
         with:
@@ -922,6 +952,16 @@ jobs:
             protobuf-compiler libopenblas-dev
           version: lsl-e2e-v3
 
+      # A cache restore unpacks files without running maintainer scripts, so
+      # libopenblas.so.0 (an update-alternatives link) is missing until a real
+      # install runs them: test binaries then fail to start (exit 127).
+      - name: Ensure OpenBLAS runtime library
+        run: |
+          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
+            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
+            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
+          fi
+
       - name: Run LSL E2E test
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
@@ -1012,6 +1052,16 @@ jobs:
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
+
+      # A cache restore unpacks files without running maintainer scripts, so
+      # libopenblas.so.0 (an update-alternatives link) is missing until a real
+      # install runs them: test binaries then fail to start (exit 127).
+      - name: Ensure OpenBLAS runtime library
+        run: |
+          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
+            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
+            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
+          fi
 
       - name: Verify system libraries
         run: |
