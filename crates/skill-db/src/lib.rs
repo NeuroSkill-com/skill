@@ -189,6 +189,22 @@ pub fn open(path: &Path) -> DbResult<Conn> {
     Ok(conn)
 }
 
+/// Checkpoint every open database: its WAL is folded into fresh Parquet
+/// files, so the next start loads them without replaying a log. For a clean
+/// shutdown — the registry is a static, so nothing drops (and checkpoints)
+/// the instances when the process exits. Returns how many were written.
+pub fn checkpoint_all() -> usize {
+    let dbs: Vec<(PathBuf, Arc<Database>)> = registry().iter().map(|(k, e)| (k.clone(), e.db.clone())).collect();
+    let mut done = 0;
+    for (path, db) in dbs {
+        match db.checkpoint() {
+            Ok(()) => done += 1,
+            Err(e) => eprintln!("[skill-db] checkpoint of {} failed: {e}", path.display()),
+        }
+    }
+    done
+}
+
 /// Number of instances currently registered (open databases).
 pub fn open_instances() -> usize {
     registry().len()

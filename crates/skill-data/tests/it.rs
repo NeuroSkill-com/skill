@@ -15,6 +15,8 @@
 mod embeddings_unix_ms_migration_tests;
 #[path = "hooks_log_tests.rs"]
 mod hooks_log_tests;
+#[path = "import_real_duckdb.rs"]
+mod import_real_duckdb;
 #[path = "import_real_stores.rs"]
 mod import_real_stores;
 #[path = "screenshot_store_tests.rs"]

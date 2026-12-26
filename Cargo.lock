@@ -14438,6 +14438,7 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "csv",
+ "duckdb",
  "grayscale",
  "libc",
  "macos-focus",

@@ -635,3 +635,23 @@ fn correlated_scalar_subquery_with_order_by_limit() {
         vec![(2, String::new(), 0, 20), (1, "first question".into(), 3, 13)]
     );
 }
+
+#[test]
+fn checkpoint_all_leaves_an_empty_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ck.skdb");
+    let c = open(&path).unwrap();
+    c.execute_batch("CREATE TABLE t (x BIGINT); INSERT INTO t VALUES (1), (2)")
+        .unwrap();
+    assert!(checkpoint_all() >= 1);
+    // The next generation's WAL is empty, and the data is in Parquet.
+    let files: Vec<String> = std::fs::read_dir(&path)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(files.iter().any(|f| f.ends_with(".parquet")), "{files:?}");
+    let wal = files.iter().find(|f| f.starts_with("wal.")).unwrap();
+    assert_eq!(std::fs::metadata(path.join(wal)).unwrap().len(), 0);
+    assert_eq!(count(&c, "t"), 2);
+}

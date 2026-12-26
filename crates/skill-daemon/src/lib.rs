@@ -639,13 +639,13 @@ pub async fn serve(shutdown: impl std::future::Future<Output = ()> + Send + 'sta
         .store(true, std::sync::atomic::Ordering::Relaxed);
 
     shutdown_reached(ShutdownStep::Data);
-    // 4. Checkpoint the activity WAL so the database is clean on next start.
-    {
-        let sd = shutdown_state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
-        if let Some(store) = skill_data::activity_store::ActivityStore::open(&sd) {
-            store.optimize();
-        }
-    }
+    // 4. Checkpoint every open store (labels, activity, screenshots, chats,
+    //    the day's EEG, …): their WALs fold into Parquet, so the next start
+    //    loads them without replaying a log.
+    let stores = tokio::task::spawn_blocking(skill_data::duck::checkpoint_all)
+        .await
+        .unwrap_or(0);
+    info!("checkpointed {stores} stores");
 
     // Clean up PID file
     let _ = std::fs::remove_file(&pid_path);
