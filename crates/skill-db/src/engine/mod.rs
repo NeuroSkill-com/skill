@@ -19,34 +19,33 @@
 pub mod catalog;
 mod ddl;
 mod dml;
+mod scan;
 pub mod sql;
 pub mod storage;
+pub mod table;
 mod udf;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, RwLock};
 
-use datafusion::arrow::array::{ArrayRef, RecordBatch, UInt64Array};
-use datafusion::arrow::compute::{concat_batches, filter_record_batch, interleave};
-use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
-use datafusion::arrow::row::{RowConverter, SortField};
-use datafusion::datasource::MemTable;
+use datafusion::arrow::array::{ArrayRef, RecordBatch};
+use datafusion::arrow::datatypes::{Schema, SchemaRef};
+use datafusion::execution::session_state::{SessionState, SessionStateBuilder};
 use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion::sql::parser::Statement as DfStatement;
 use datafusion::sql::sqlparser::ast::Statement;
 
 use catalog::{SeqDef, TableDef};
 use storage::{Op, Wal};
+pub use table::Table;
 pub use udf::Sequences;
 
 use crate::Error;
 
 /// WAL size that triggers a checkpoint after a commit.
 const CHECKPOINT_BYTES: u64 = 32 << 20;
-/// Small appended batches are merged once a table has this many.
-const MAX_BATCHES: usize = 64;
 /// The hidden row-position column exposed to UPDATE/DELETE planning.
 pub const ROWID: &str = "__rowid";
 
@@ -75,6 +74,19 @@ fn arrow(e: datafusion::arrow::error::ArrowError) -> Error {
     Error::Sql(e.to_string())
 }
 
+/// One query: the shared DataFusion state and what it sees.
+pub struct Query {
+    ctx: SessionContext,
+    frame: scan::Frame,
+}
+
+impl Query {
+    /// Make `provider` visible as `name` to this query only.
+    pub fn register(&mut self, name: &str, provider: Arc<dyn datafusion::catalog::TableProvider>) {
+        self.frame.extra.insert(name.to_owned(), provider);
+    }
+}
+
 /// Result of one statement.
 #[derive(Debug, Clone)]
 pub struct Output {
@@ -99,160 +111,6 @@ impl Output {
             ..Output::empty()
         }
     }
-}
-
-type KeySet = HashSet<Box<[u8]>>;
-
-/// One table's rows and unique-key sets.
-#[derive(Clone, Debug)]
-pub struct Table {
-    pub def: TableDef,
-    pub batches: Vec<RecordBatch>,
-    /// One set per `def.uniques` entry: the encoded keys present.
-    keys: Vec<Arc<KeySet>>,
-}
-
-impl Table {
-    fn new(def: TableDef) -> Table {
-        let keys = def.uniques.iter().map(|_| Arc::default()).collect();
-        Table {
-            def,
-            batches: Vec::new(),
-            keys,
-        }
-    }
-
-    pub fn num_rows(&self) -> usize {
-        self.batches.iter().map(RecordBatch::num_rows).sum()
-    }
-
-    /// All rows as one batch.
-    pub fn data(&self) -> Result<RecordBatch, Error> {
-        match self.batches.as_slice() {
-            [one] => Ok(one.clone()),
-            _ => concat_batches(&self.def.schema(), &self.batches).map_err(arrow),
-        }
-    }
-
-    fn compact(&mut self) -> Result<(), Error> {
-        if self.batches.len() > 1 {
-            self.batches = vec![self.data()?];
-        }
-        Ok(())
-    }
-
-    /// Encoded key of each row of `batch` for unique key `u` (`None` where a
-    /// key column is NULL: NULLs never conflict).
-    fn row_keys(&self, u: usize, batch: &RecordBatch) -> Result<Vec<Option<Box<[u8]>>>, Error> {
-        let cols: Vec<usize> = (self.def.uniques[u].columns.iter())
-            .filter_map(|c| self.def.column_index(c))
-            .collect();
-        let arrays: Vec<ArrayRef> = cols.iter().map(|&c| batch.column(c).clone()).collect();
-        let fields = arrays.iter().map(|a| SortField::new(a.data_type().clone())).collect();
-        let conv = RowConverter::new(fields).map_err(arrow)?;
-        let rows = conv.convert_columns(&arrays).map_err(arrow)?;
-        Ok((0..batch.num_rows())
-            .map(|i| {
-                if arrays.iter().any(|a| a.is_null(i)) {
-                    None
-                } else {
-                    Some(Box::from(rows.row(i).as_ref()))
-                }
-            })
-            .collect())
-    }
-
-    /// Rebuild every key set from the data; fails on a duplicate.
-    fn rebuild_keys(&mut self) -> Result<(), Error> {
-        let data = self.data()?;
-        let mut keys = Vec::with_capacity(self.def.uniques.len());
-        for u in 0..self.def.uniques.len() {
-            let mut set = KeySet::with_capacity(data.num_rows());
-            for k in self.row_keys(u, &data)?.into_iter().flatten() {
-                if !set.insert(k) {
-                    return Err(self.duplicate(u));
-                }
-            }
-            keys.push(Arc::new(set));
-        }
-        self.keys = keys;
-        Ok(())
-    }
-
-    fn duplicate(&self, u: usize) -> Error {
-        let def = &self.def.uniques[u];
-        let kind = if def.primary { "primary key" } else { "unique" };
-        Error::Sql(format!(
-            "Constraint Error: Duplicate key in \"{}\" ({}) violates {kind} constraint",
-            self.def.name,
-            def.columns.join(", ")
-        ))
-    }
-
-    /// Position of each existing row by its key for unique `u`.
-    fn key_positions(&self, u: usize) -> Result<HashMap<Box<[u8]>, usize>, Error> {
-        let data = self.data()?;
-        Ok(self
-            .row_keys(u, &data)?
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, k)| k.map(|k| (k, i)))
-            .collect())
-    }
-
-    fn apply(&mut self, op: &Op) -> Result<(), Error> {
-        match op {
-            Op::Append { batch, .. } => {
-                for u in 0..self.def.uniques.len() {
-                    let ks = self.row_keys(u, batch)?;
-                    let set = Arc::make_mut(&mut self.keys[u]);
-                    set.extend(ks.into_iter().flatten());
-                }
-                self.batches.push(batch.clone());
-                if self.batches.len() > MAX_BATCHES {
-                    self.compact()?;
-                }
-            }
-            Op::Delete { rows, .. } => {
-                let data = self.data()?;
-                let mut keep = vec![true; data.num_rows()];
-                for &r in rows {
-                    if let Some(k) = keep.get_mut(r as usize) {
-                        *k = false;
-                    }
-                }
-                let mask = datafusion::arrow::array::BooleanArray::from(keep);
-                self.batches = vec![filter_record_batch(&data, &mask).map_err(arrow)?];
-                self.rebuild_keys()?;
-            }
-            Op::Update { rows, batch, .. } => {
-                let data = self.data()?;
-                self.batches = vec![overwrite_rows(&data, rows, batch)?];
-                self.rebuild_keys()?;
-            }
-            Op::Replace { batch, .. } => {
-                self.batches = vec![batch.clone()];
-                self.rebuild_keys()?;
-            }
-            Op::SetDef(_) | Op::DropTable(_) | Op::SeqCreate { .. } | Op::SeqDrop(_) => {}
-        }
-        Ok(())
-    }
-}
-
-/// `data` with the rows at `rows` (ascending positions) replaced by the rows
-/// of `with`, in order.
-pub fn overwrite_rows(data: &RecordBatch, rows: &[u32], with: &RecordBatch) -> Result<RecordBatch, Error> {
-    let mut idx: Vec<(usize, usize)> = (0..data.num_rows()).map(|i| (0, i)).collect();
-    for (j, &r) in rows.iter().enumerate() {
-        if let Some(slot) = idx.get_mut(r as usize) {
-            *slot = (1, j);
-        }
-    }
-    let columns = (0..data.num_columns())
-        .map(|c| interleave(&[data.column(c).as_ref(), with.column(c).as_ref()], &idx).map_err(arrow))
-        .collect::<Result<Vec<_>, _>>()?;
-    RecordBatch::try_new(data.schema(), columns).map_err(arrow)
 }
 
 /// Everything a reader sees: the tables at one point in time.
@@ -379,6 +237,7 @@ pub struct Database {
     writer: WriterLock,
     wal: Mutex<Option<Wal>>,
     parsed: Mutex<HashMap<String, Arc<Vec<Statement>>>>,
+    base: std::sync::OnceLock<SessionState>,
 }
 
 impl std::fmt::Debug for Database {
@@ -396,6 +255,7 @@ impl Database {
             writer: WriterLock::default(),
             wal: Mutex::new(None),
             parsed: Mutex::default(),
+            base: std::sync::OnceLock::new(),
         }
     }
 
@@ -406,9 +266,7 @@ impl Database {
         let loaded = storage::load(dir)?;
         let mut state = State::default();
         for t in loaded.tables {
-            let mut table = Table::new(t.def);
-            table.batches = t.batches;
-            table.rebuild_keys()?;
+            let table = Table::with_batches(t.def, t.batches)?;
             state.tables.insert(table.def.name.clone(), Arc::new(table));
         }
         let mut seqs = loaded.sequences;
@@ -438,6 +296,7 @@ impl Database {
             writer: WriterLock::default(),
             wal: Mutex::new(Some(wal)),
             parsed: Mutex::default(),
+            base: std::sync::OnceLock::new(),
         };
         if loaded.wal_len > CHECKPOINT_BYTES / 4 {
             db.checkpoint()?;
@@ -520,37 +379,48 @@ impl Database {
         wal.as_ref().map_or(0, Wal::bytes)
     }
 
-    /// A DataFusion context over `state`, with the tables `sql` names (all of
-    /// them for `information_schema`), and `rowid_table` exposed with the
-    /// hidden [`ROWID`] column.
-    pub fn context(&self, state: &State, sql: &str, rowid_table: Option<&str>) -> Result<SessionContext, Error> {
-        let config = SessionConfig::new()
-            .with_target_partitions(1)
-            .with_information_schema(true)
-            .with_default_catalog_and_schema("memory", "main")
-            .set_str("datafusion.sql_parser.default_null_ordering", "nulls_last")
-            .set_str("datafusion.sql_parser.dialect", "duckdb")
-            .set_str("datafusion.explain.show_statistics", "false");
-        let ctx = SessionContext::new_with_config(config);
-        udf::register(&ctx, &self.seqs);
-        let lower = sql.to_ascii_lowercase();
-        let all = lower.contains("information_schema");
-        for (name, t) in &state.tables {
-            if !all && !lower.contains(&name.to_ascii_lowercase()) {
-                continue;
-            }
-            let provider = if rowid_table.is_some_and(|r| r.eq_ignore_ascii_case(name)) {
-                with_rowid(t)?
-            } else {
-                MemTable::try_new(t.def.schema(), vec![t.batches.clone()]).map_err(df)?
-            };
-            ctx.register_table(name.as_str(), Arc::new(provider)).map_err(df)?;
-        }
-        Ok(ctx)
+    /// DataFusion's state for this database — built-in and our functions,
+    /// settings, and the snapshot catalog ([`scan::SnapCatalogList`]) —
+    /// built once; a query clones it (an Arc).
+    fn base_state(&self) -> SessionState {
+        self.base
+            .get_or_init(|| {
+                let config = SessionConfig::new()
+                    .with_target_partitions(1)
+                    .with_information_schema(true)
+                    .with_create_default_catalog_and_schema(false)
+                    .with_default_catalog_and_schema("memory", "main")
+                    .set_str("datafusion.sql_parser.default_null_ordering", "nulls_last")
+                    .set_str("datafusion.sql_parser.dialect", "duckdb")
+                    .set_str("datafusion.explain.show_statistics", "false");
+                let ctx = SessionContext::new_with_config(config);
+                udf::register(&ctx, &self.seqs);
+                SessionStateBuilder::new_from_existing(ctx.state())
+                    .with_catalog_list(Arc::new(scan::SnapCatalogList))
+                    .build()
+            })
+            .clone()
+    }
+
+    /// A query over `state`'s tables, with `rowid_table` exposed with the
+    /// hidden [`ROWID`] column. (`_sql` is unused: every table is resolvable.)
+    pub fn context(&self, state: &State, _sql: &str, rowid_table: Option<&str>) -> Result<Query, Error> {
+        Ok(Query {
+            ctx: SessionContext::new_with_state(self.base_state()),
+            frame: scan::Frame {
+                tables: state.tables.clone(),
+                rowid: rowid_table.map(str::to_owned),
+                extra: BTreeMap::new(),
+            },
+        })
     }
 
     /// Plan and run a read-only statement (already bound and rewritten).
-    pub fn query(&self, ctx: &SessionContext, stmt: Statement) -> Result<Output, Error> {
+    pub fn query(&self, q: &Query, stmt: Statement) -> Result<Output, Error> {
+        // Tables resolve from this query's frame while it is planned (the
+        // physical plan, built below too, captures each table's snapshot).
+        let _frame = q.frame.enter();
+        let ctx = &q.ctx;
         block(async {
             let plan = ctx
                 .state()
@@ -821,22 +691,4 @@ impl Drop for Database {
             }
         }
     }
-}
-
-/// The table's rows plus a [`ROWID`] column holding each row's position.
-fn with_rowid(t: &Table) -> Result<MemTable, Error> {
-    let base = t.def.schema();
-    let mut fields: Vec<Field> = base.fields().iter().map(|f| f.as_ref().clone()).collect();
-    fields.push(Field::new(ROWID, DataType::UInt64, false));
-    let schema = Arc::new(Schema::new(fields));
-    let mut offset = 0u64;
-    let mut batches = Vec::with_capacity(t.batches.len());
-    for b in &t.batches {
-        let n = b.num_rows() as u64;
-        let mut cols = b.columns().to_vec();
-        cols.push(Arc::new(UInt64Array::from_iter_values(offset..offset + n)));
-        batches.push(RecordBatch::try_new(schema.clone(), cols).map_err(arrow)?);
-        offset += n;
-    }
-    MemTable::try_new(schema, vec![batches]).map_err(df)
 }

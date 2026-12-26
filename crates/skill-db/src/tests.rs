@@ -655,3 +655,150 @@ fn checkpoint_all_leaves_an_empty_wal() {
     assert_eq!(std::fs::metadata(path.join(wal)).unwrap().len(), 0);
     assert_eq!(count(&c, "t"), 2);
 }
+
+/// Random writes against the engine and a plain model, compared after
+/// every step: chunked storage, key-index positions after deletes, key
+/// changes, upserts, point lookups through the index, and WAL replay.
+#[test]
+fn random_writes_match_a_model() {
+    use std::collections::BTreeMap;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rand.skdb");
+    let c = open(&path).unwrap();
+    c.execute_batch("CREATE TABLE t (id BIGINT PRIMARY KEY, k VARCHAR UNIQUE, v BIGINT)")
+        .unwrap();
+    let mut model: BTreeMap<i64, (String, i64)> = BTreeMap::new();
+    // Deterministic xorshift.
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut rnd = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let dump = |c: &Connection| -> Vec<(i64, String, i64)> {
+        c.prepare("SELECT id, k, v FROM t ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let expect = |m: &BTreeMap<i64, (String, i64)>| -> Vec<(i64, String, i64)> {
+        m.iter().map(|(id, (k, v))| (*id, k.clone(), *v)).collect()
+    };
+    for step in 0..400 {
+        match rnd(7) {
+            // multi-row insert of fresh ids (small batches → many chunks)
+            0 | 1 => {
+                let base = 10_000 + step as i64 * 10;
+                let n = 1 + rnd(5) as i64;
+                let values: Vec<String> = (0..n)
+                    .map(|j| format!("({}, 'k{}', {})", base + j, base + j, j))
+                    .collect();
+                c.execute(&format!("INSERT INTO t VALUES {}", values.join(",")), [])
+                    .unwrap();
+                for j in 0..n {
+                    model.insert(base + j, (format!("k{}", base + j), j));
+                }
+            }
+            // update a value by id
+            2 => {
+                if let Some(&id) = model.keys().nth(rnd(model.len().max(1) as u64) as usize) {
+                    c.execute("UPDATE t SET v = v + 1 WHERE id = ?", [id]).unwrap();
+                    model.get_mut(&id).unwrap().1 += 1;
+                }
+            }
+            // delete a range
+            3 => {
+                if let Some(&id) = model.keys().nth(rnd(model.len().max(1) as u64) as usize) {
+                    let hi = id + rnd(30) as i64;
+                    c.execute("DELETE FROM t WHERE id BETWEEN ? AND ?", [id, hi]).unwrap();
+                    model.retain(|&k, _| k < id || k > hi);
+                }
+            }
+            // change a unique key, sometimes to one already taken (must fail)
+            4 => {
+                let ids: Vec<i64> = model.keys().copied().collect();
+                if ids.len() >= 2 {
+                    let a = ids[rnd(ids.len() as u64) as usize];
+                    let b = ids[rnd(ids.len() as u64) as usize];
+                    let target = if rnd(2) == 0 {
+                        model[&b].0.clone()
+                    } else {
+                        format!("new{step}")
+                    };
+                    let r = c.execute("UPDATE t SET k = ? WHERE id = ?", params![target.clone(), a]);
+                    if a != b && model.values().any(|(k, _)| *k == target) {
+                        assert!(r.is_err(), "step {step}: duplicate key accepted");
+                    } else {
+                        r.unwrap();
+                        model.get_mut(&a).unwrap().0 = target;
+                    }
+                }
+            }
+            // upsert
+            5 => {
+                if let Some(&id) = model.keys().nth(rnd(model.len().max(1) as u64) as usize) {
+                    c.execute(
+                        "INSERT INTO t (id, k, v) VALUES (?, ?, 0) ON CONFLICT (id) DO UPDATE SET v = t.v * 2",
+                        params![id, model[&id].0.clone()],
+                    )
+                    .unwrap();
+                    model.get_mut(&id).unwrap().1 *= 2;
+                }
+            }
+            // INSERT OR REPLACE an existing id
+            _ => {
+                if let Some(&id) = model.keys().nth(rnd(model.len().max(1) as u64) as usize) {
+                    let k = model[&id].0.clone();
+                    c.execute("INSERT OR REPLACE INTO t VALUES (?, ?, ?)", params![id, k.clone(), 7])
+                        .unwrap();
+                    model.insert(id, (k, 7));
+                }
+            }
+        }
+        if step % 25 == 0 {
+            assert_eq!(dump(&c), expect(&model), "after step {step}");
+        }
+        // Point lookups go through the key index; check a few.
+        if let Some((&id, (k, v))) = model.iter().nth(rnd(model.len().max(1) as u64) as usize) {
+            let got: (String, i64) = c
+                .query_row("SELECT k, v FROM t WHERE id = ?", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap();
+            assert_eq!(&got, &(k.clone(), *v), "lookup id {id} at step {step}");
+            let by_k: i64 = c
+                .query_row("SELECT id FROM t WHERE k = ?", [k.as_str()], |r| r.get(0))
+                .unwrap();
+            assert_eq!(by_k, id, "lookup k {k} at step {step}");
+        }
+        assert!(c
+            .query_row("SELECT id FROM t WHERE id = ?", [-1i64], |r| r.get::<_, i64>(0))
+            .optional()
+            .unwrap()
+            .is_none());
+    }
+    assert_eq!(dump(&c), expect(&model));
+    // Replay: reopen from the WAL alone.
+    let db = c.database().clone();
+    drop(c);
+    assert!(forget(&path));
+    std::mem::forget(db);
+    let c = open(&path).unwrap();
+    assert_eq!(dump(&c), expect(&model), "after WAL replay");
+    let chunks = c.database().snapshot().table("t").unwrap().batches.len();
+    assert!(chunks >= 1, "{chunks}");
+}
+
+#[test]
+#[ignore = "debug: prints the plan of a point query"]
+fn explain_point_query() {
+    let c = mem();
+    c.execute_batch("CREATE TABLE ev (id BIGINT PRIMARY KEY, title VARCHAR); INSERT INTO ev VALUES (1, 'a'), (2, 'b')")
+        .unwrap();
+    let mut s = c.prepare("EXPLAIN SELECT title FROM ev WHERE id = 2").unwrap();
+    let mut rows = s.query([]).unwrap();
+    while let Some(r) = rows.next().unwrap() {
+        println!("{}\n{}", r.get::<_, String>(0).unwrap(), r.get::<_, String>(1).unwrap());
+    }
+}

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Where a point query's time goes: parse, bind + rewrite, context, plan,
-//! execute — each stage timed on its own over a 100k-row table.
+//! Where a point query's time goes: parse, bind + rewrite, context,
+//! plan + execute — each stage timed on its own over a 100k-row table.
 //!
 //!     cargo run --release -p skill-db --example profile
 
 use std::time::Instant;
 
 use datafusion::common::ScalarValue;
-use skill_db::engine::{block, sql};
+use skill_db::engine::sql;
 
 fn main() {
     let c = skill_db::open_in_memory().unwrap();
@@ -29,7 +29,7 @@ fn main() {
 
     let sql_text = "SELECT title FROM ev WHERE id = ?";
     let n = 300;
-    let (mut parse, mut bind, mut ctx_t, mut plan, mut exec) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let (mut parse, mut bind, mut ctx_t, mut exec) = (0.0, 0.0, 0.0, 0.0);
     let t_all = Instant::now();
     for i in 0..n {
         let t = Instant::now();
@@ -49,22 +49,7 @@ fn main() {
         ctx_t += t.elapsed().as_secs_f64();
 
         let t = Instant::now();
-        let logical = block(
-            ctx.state()
-                .statement_to_plan(datafusion::sql::parser::Statement::Statement(Box::new(stmt))),
-        )
-        .unwrap();
-        plan += t.elapsed().as_secs_f64();
-
-        let t = Instant::now();
-        let out = block(async {
-            ctx.execute_logical_plan(logical)
-                .await
-                .unwrap()
-                .collect()
-                .await
-                .unwrap()
-        });
+        let out = db.query(&ctx, stmt).unwrap().batches;
         exec += t.elapsed().as_secs_f64();
         assert_eq!(out.iter().map(|b| b.num_rows()).sum::<usize>(), 1);
     }
@@ -75,8 +60,7 @@ fn main() {
         ("parse (cached)", parse),
         ("bind+rewrite", bind),
         ("context", ctx_t),
-        ("plan", plan),
-        ("execute", exec),
+        ("plan+execute", exec),
     ] {
         println!("  {k:<16} {:>8.1}  ({:>4.1}%)", us(v), v / total * 100.0);
     }

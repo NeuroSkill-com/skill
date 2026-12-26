@@ -279,9 +279,9 @@ impl Database {
 
     /// Project `items` over `rows` of `def` — RETURNING.
     fn returning(&self, def: &TableDef, rows: RecordBatch, items: &[SelectItem]) -> Result<Output, Error> {
-        let ctx = self.context(&State::default(), "", None)?;
+        let mut ctx = self.context(&State::default(), "", None)?;
         let provider = MemTable::try_new(def.schema(), vec![vec![rows]]).map_err(df)?;
-        ctx.register_table(def.name.as_str(), Arc::new(provider)).map_err(df)?;
+        ctx.register(&def.name, Arc::new(provider));
         let list = items.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         let mut stmt = sql::parse(&format!("SELECT {list} FROM {}", quote(&def.name)))?.remove(0);
         sql::rewrite(&mut stmt);
@@ -381,7 +381,7 @@ impl Database {
         for i in 0..n {
             for u in 0..def.uniques.len() {
                 let Some(k) = &keys[u][i] else { continue };
-                if table.keys[u].contains(k) {
+                if table.has_key(u, k) {
                     hits[i] = Some((u, true));
                     break;
                 }
@@ -434,13 +434,9 @@ impl Database {
                 }
                 let mut delete: Vec<u32> = Vec::new();
                 for u in 0..def.uniques.len() {
-                    if !(0..n).any(|i| keep[i] && keys[u][i].as_ref().is_some_and(|k| table.keys[u].contains(k))) {
-                        continue;
-                    }
-                    let pos = table.key_positions(u)?;
                     for i in (0..n).filter(|&i| keep[i]) {
-                        if let Some(&p) = keys[u][i].as_ref().and_then(|k| pos.get(k)) {
-                            delete.push(p as u32);
+                        if let Some(p) = keys[u][i].as_ref().and_then(|k| table.lookup(u, k)) {
+                            delete.push(p);
                         }
                     }
                 }
@@ -497,14 +493,13 @@ impl Database {
                 })?,
             None => hits.iter().flatten().next().map_or(0, |h| h.0),
         };
-        let pos = table.key_positions(target_u)?;
         // New row → existing row it updates. A key repeated within the batch
         // updates the row once per occurrence; the last one wins.
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         let mut fresh: Vec<usize> = Vec::new();
         for i in 0..n {
-            match keys[target_u][i].as_ref().and_then(|k| pos.get(k)) {
-                Some(&p) => pairs.push((i, p)),
+            match keys[target_u][i].as_ref().and_then(|k| table.lookup(target_u, k)) {
+                Some(p) => pairs.push((i, p as usize)),
                 None if hits[i].is_some() => {
                     return Err(table.duplicate(hits[i].map_or(target_u, |h| h.0)));
                 }
@@ -514,7 +509,6 @@ impl Database {
         let mut ops = Vec::new();
         let mut updated_out = None;
         if !pairs.is_empty() {
-            let data = table.data()?;
             let k_field = Field::new("__k", DataType::UInt64, false);
             let ks: ArrayRef = Arc::new(UInt64Array::from_iter_values(0..pairs.len() as u64));
             let with_k = |b: RecordBatch| -> Result<RecordBatch, Error> {
@@ -524,30 +518,20 @@ impl Database {
                 cols.push(ks.clone());
                 RecordBatch::try_new(Arc::new(Schema::new(fields)), cols).map_err(arrow)
             };
-            let existing_idx = UInt32Array::from(pairs.iter().map(|&(_, p)| p as u32).collect::<Vec<_>>());
-            let existing = RecordBatch::try_new(
-                data.schema(),
-                data.columns()
-                    .iter()
-                    .map(|c| take(c, &existing_idx, None).map_err(arrow))
-                    .collect::<Result<Vec<_>, _>>()?,
-            )
-            .map_err(arrow)?;
+            let existing = table.rows(&pairs.iter().map(|&(_, p)| p as u32).collect::<Vec<_>>())?;
             let excluded = take_rows(&pairs.iter().map(|&(i, _)| i).collect::<Vec<_>>())?;
 
-            let ctx = self.context(&State::default(), "", None)?;
+            let mut ctx = self.context(&State::default(), "", None)?;
             let t = with_k(existing.clone())?;
-            ctx.register_table(
-                def.name.as_str(),
+            ctx.register(
+                &def.name,
                 Arc::new(MemTable::try_new(t.schema(), vec![vec![t]]).map_err(df)?),
-            )
-            .map_err(df)?;
+            );
             let e = with_k(excluded)?;
-            ctx.register_table(
+            ctx.register(
                 "excluded",
                 Arc::new(MemTable::try_new(e.schema(), vec![vec![e]]).map_err(df)?),
-            )
-            .map_err(df)?;
+            );
             let names: Vec<String> = def.columns.iter().map(|c| c.name.clone()).collect();
             let mut assigned: Vec<(usize, String)> = Vec::new();
             for a in assignments {
@@ -587,11 +571,7 @@ impl Database {
             if !by_row.is_empty() {
                 let res_idx = UInt32Array::from(by_row.values().map(|&r| r as u32).collect::<Vec<_>>());
                 let row_idx = UInt32Array::from(by_row.keys().map(|&p| p as u32).collect::<Vec<_>>());
-                let mut cols = data
-                    .columns()
-                    .iter()
-                    .map(|c| take(c, &row_idx, None).map_err(arrow))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let mut cols = table.rows(row_idx.values())?.columns().to_vec();
                 for (j, (ci, _)) in assigned.iter().enumerate() {
                     let v = take(res.column(j + 1), &res_idx, None).map_err(arrow)?;
                     cols[*ci] = cast_column(&v, &def.columns[*ci].data_type(), &def.name, &def.columns[*ci].name)?;
@@ -681,13 +661,7 @@ impl Database {
             };
             return Ok((Vec::new(), out));
         }
-        let data = table.data()?;
-        let idx = UInt32Array::from(rows.clone());
-        let mut cols = data
-            .columns()
-            .iter()
-            .map(|c| take(c, &idx, None).map_err(arrow))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut cols = table.rows(&rows)?.columns().to_vec();
         for (j, (ci, _)) in assigned.iter().enumerate() {
             cols[*ci] = cast_column(
                 res.column(j + 1),
@@ -705,9 +679,7 @@ impl Database {
                 .any(|u| u.columns.iter().any(|c| c.eq_ignore_ascii_case(&def.columns[*ci].name)))
         });
         if touches_key {
-            let mut probe = table.as_ref().clone();
-            probe.batches = vec![super::overwrite_rows(&data, &rows, &updated)?];
-            probe.rebuild_keys()?;
+            table.validate_update(&rows, &updated)?;
         }
         let changes = rows.len();
         let out = match &upd.returning {
@@ -749,16 +721,7 @@ impl Database {
         let changes = rows.len();
         let out = match &del.returning {
             Some(items) => {
-                let data = table.data()?;
-                let idx = UInt32Array::from(rows.clone());
-                let gone = RecordBatch::try_new(
-                    def.schema(),
-                    data.columns()
-                        .iter()
-                        .map(|c| take(c, &idx, None).map_err(arrow))
-                        .collect::<Result<Vec<_>, _>>()?,
-                )
-                .map_err(arrow)?;
+                let gone = table.rows(&rows)?;
                 let mut out = self.returning(def, gone, items)?;
                 out.changes = changes;
                 out
