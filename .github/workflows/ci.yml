@@ -540,8 +540,10 @@ jobs:
       - uses: ./.github/actions/xtask
 
       # The frontend tier of `cargo xtask check` — the same list `scripts/cli.sh test
-      # frontend` runs locally: translations, catalog/README/HF-cache sync, and the
-      # ci step (workflow references, VERSION sync, test targets, xtask's own tests).
+      # frontend` runs locally: the rlx lock guard (GitHub pins, one revision per
+      # repo — what the local hooks check, which bots never run), translations,
+      # catalog/README/HF-cache sync, and the ci step (workflow references,
+      # VERSION sync, test targets, xtask's own tests).
       - name: Frontend checks (cargo xtask check frontend)
         id: frontend_checks
         shell: bash
@@ -551,6 +553,24 @@ jobs:
           cargo xtask check frontend --continue
           end_ts="$(date +%s)"
           echo "duration_sec=$((end_ts - start_ts))" >> "$GITHUB_OUTPUT"
+
+      # Git-pinned rlx, rlx-models and threers move only via `scripts/rlx bump`
+      # (dependabot.yml ignores them). That ignore stops Dependabot proposing
+      # them, not re-resolving them: a grouped bump re-resolves `branch = "main"`
+      # git deps and moved 33 of 46 rlx packages (2026-12-26; PR #111 before).
+      - name: Dependabot leaves rlx / threers pins alone
+        if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 origin "$BASE"
+          pins() { git show "$1:Cargo.lock" | grep -oE 'github\.com/(MIT-RLX/[a-z-]+|eugenehp/threers)(\.git)?\?[^#"]*#[0-9a-f]{40}' | sort -u; }
+          if ! diff <(pins "$BASE") <(pins HEAD); then
+            echo "::error file=Cargo.lock::This update moves git-pinned rlx/threers revisions (diff above). Restore them with 'cargo update -p <crate> --precise <rev>'; move them with scripts/rlx bump."
+            exit 1
+          fi
 
       - name: Collect Frontend health metrics
         if: always()

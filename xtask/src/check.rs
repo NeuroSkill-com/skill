@@ -15,7 +15,7 @@
 //!   fast      the inner loop: format, lint, unit tests, clippy, tier-1 Rust tests
 //!   push      pre-push hook: like `full`, but only for what the push changes
 //!   full      every check CI runs on Linux, plus deny
-//!   frontend  CI's translation/catalog/xtask job (no workspace build needed)
+//!   frontend  CI's rlx-lock/translation/catalog/xtask job (no workspace build needed)
 //!
 //! Steps whose tool is not installed are skipped with a note (CI runs them).
 
@@ -567,7 +567,7 @@ const TIERS: &[(&str, &[&str])] = &[
             "rust",
         ],
     ),
-    ("frontend", &["i18n", "i18n-locales", "catalogs", "ci"]),
+    ("frontend", &["rlx-lock", "i18n", "i18n-locales", "catalogs", "ci"]),
 ];
 
 fn list() {
