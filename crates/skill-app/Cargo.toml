@@ -58,15 +58,15 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "signal", "macro
 # Updates: the signed manifest and archive (minisign, as the Tauri updater),
 # unpacked in place.
 minisign-verify = "0.3"
-base64 = "0.22"
+base64 = "0.23"
 qrcodegen = "1.8"
 flate2 = "1"
 tar = "0.4"
 semver = "1"
-dirs = "6"
+dirs = "7"
 skill-constants = { path = "../skill-constants" }
 # The daemon's events (a WebSocket on 127.0.0.1): no TLS.
-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 log = "0.4"
 env_logger = "0.11"
 zip = { workspace = true }
