@@ -171,8 +171,15 @@ jobs:
           cache-key-prefix: kache-linux-ci-clippy
           max-size: 3GiB
           pr-comment: false
-          # DuckDB's bundled C++ (libduckdb-sys build script) — see rust-check.
+          # C/C++ objects of cc-built dependencies too — see rust-check.
           cache-c-cpp: true
+
+      # Store saved by this job: drop entries no build has used for two
+      # weeks (crates since removed, such as DuckDB), so they are not
+      # carried into every later save. kache-action only evicts by size.
+      - name: Trim kache store
+        shell: bash
+        run: kache gc --max-age 14d || echo "::warning::kache gc failed; store kept as is"
 
       # Cached apt install with a pkg-config check and a direct-install
       # fallback (.github/actions/linux-apt): the cache action alone can
@@ -260,8 +267,15 @@ jobs:
           cache-key-prefix: kache-linux-ci-clippy-router
           max-size: 2GiB
           pr-comment: false
-          # DuckDB's bundled C++ (libduckdb-sys build script) — see rust-check.
+          # C/C++ objects of cc-built dependencies too — see rust-check.
           cache-c-cpp: true
+
+      # Store saved by this job: drop entries no build has used for two
+      # weeks (crates since removed, such as DuckDB), so they are not
+      # carried into every later save. kache-action only evicts by size.
+      - name: Trim kache store
+        shell: bash
+        run: kache gc --max-age 14d || echo "::warning::kache gc failed; store kept as is"
 
       # Cached apt install with a pkg-config check and a direct-install
       # fallback (.github/actions/linux-apt): the cache action alone can
@@ -340,11 +354,18 @@ jobs:
           cache-key-prefix: kache-linux-ci
           max-size: 4GiB
           pr-comment: false
-          # libduckdb-sys builds DuckDB's bundled C++ in its build script: ~10 min
-          # of compile per build, never cached with this off, and the single
-          # biggest cost in this job (kache: 73% of crates hit but only 23% of
-          # compile cost). Room for its objects is why max-size went 3 → 4 GiB.
+          # C/C++ objects of cc-built dependencies too. Turned on for DuckDB's
+          # bundled C++ (~10 min a build uncached, and why max-size went 3 → 4
+          # GiB); no CI build compiles DuckDB since skill-db's `legacy-duckdb`
+          # went opt-in (2026-12-26), and the trim step below drops its objects.
           cache-c-cpp: true
+
+      # Store saved by this job: drop entries no build has used for two
+      # weeks (crates since removed, such as DuckDB), so they are not
+      # carried into every later save. kache-action only evicts by size.
+      - name: Trim kache store
+        shell: bash
+        run: kache gc --max-age 14d || echo "::warning::kache gc failed; store kept as is"
 
       # Cached apt install with a pkg-config check and a direct-install
       # fallback (.github/actions/linux-apt): the cache action alone can
@@ -614,7 +635,7 @@ jobs:
 
 
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
-      # Required by the C/C++ dependencies' builds (cc/cmake: DuckDB, …).
+      # Required by the C/C++ dependencies' builds (cc/cmake).
       - name: Set up MSVC developer environment
         uses: ./.github/actions/msvc-env
 
@@ -683,6 +704,13 @@ jobs:
           max-size: 3GiB
           pr-comment: false
 
+      # Store saved by this job: drop entries no build has used for two
+      # weeks (crates since removed, such as DuckDB), so they are not
+      # carried into every later save. kache-action only evicts by size.
+      - name: Trim kache store
+        shell: bash
+        run: kache gc --max-age 14d || echo "::warning::kache gc failed; store kept as is"
+
       - uses: ./.github/actions/xtask
         with:
           toolchain: "false"
@@ -716,50 +744,10 @@ jobs:
           if ($failed) { exit 1 }
           Write-Host "[ok] All PowerShell scripts parse cleanly."
 
-      # ── Standalone LLVM 19 for bindgen ──────────────────────────────────────
-      # VS2022's bundled Clang 19 is an MSVC-compat build (clang-cl) whose
-      # mmintrin.h references __builtin_ia32_* GCC-style intrinsics that
-      # clang-cl doesn't implement, causing bindgen to panic
-      # with ~20 "use of undeclared identifier '__builtin_ia32_…'" errors.
-      #
-      # Fix: standalone LLVM 19 (non-MSVC-compat) implements all those builtins
-      # AND its headers match the same version VS2022 ships, so there is no
-      # version mismatch.  .github/actions/llvm-windows downloads directly
-      # from the LLVM GitHub releases (no Chocolatey dependency), caches it
-      # keyed on the version string, and installs to C:\LLVM
-      # (a path without spaces, which avoids quoting issues in env vars).
-      #
-      # clang-sys checks LIBCLANG_PATH before PATH, so the explicit export
-      # below guarantees bindgen finds standalone LLVM's libclang.dll even
-      # when the MSVC environment has already put VS's clang-cl on PATH.
-      - name: Install LLVM 19
-        uses: ./.github/actions/llvm-windows
-        with:
-          version: "19.1.7"
-          directory: C:\LLVM
-
-      - name: Export LIBCLANG_PATH
-        shell: powershell
-        run: |
-          # .github/actions/llvm-windows sets LLVM_PATH to the install root.
-          # libclang.dll lives in the bin/ subdirectory for Windows builds
-          # downloaded from LLVM GitHub releases.
-          $dll = Get-ChildItem "C:\LLVM" -Recurse -Filter "libclang.dll" `
-                   -ErrorAction SilentlyContinue |
-                   Select-Object -First 1
-          if (-not $dll) {
-            Write-Error "libclang.dll not found under C:\LLVM"
-            exit 1
-          }
-          $dir = Split-Path $dll.FullName
-          "LIBCLANG_PATH=$dir" |
-            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "[ok] LIBCLANG_PATH=$dir  (libclang.dll at $($dll.FullName))"
-          
-          # Also set LLVM_CONFIG to help with toolchain detection
-          "LLVM_CONFIG=C:\LLVM\bin\llvm-config.exe" |
-            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "[ok] LLVM_CONFIG=C:\LLVM\bin\llvm-config.exe"
+      # No LLVM: nothing in the Windows graph uses bindgen/libclang any more
+      # (`cargo tree -i clang-sys --target x86_64-pc-windows-msvc` is empty,
+      # all features too), and the linker is MSVC's link.exe. The standalone
+      # LLVM 19 install this job used to cache took 786 MB of the repo's cache.
 
       # clippy replaces check — clippy performs the same compilation plus lint
       # passes, so running both wastes a full compile cycle.
@@ -767,9 +755,6 @@ jobs:
       # on release/`windows` builds, not PR CI (avoids CUDA here).
       - name: cargo clippy
         shell: bash
-        env:
-          LIBCLANG_PATH: ${{ env.LIBCLANG_PATH }}
-          LLVM_CONFIG:   ${{ env.LLVM_CONFIG }}
         run: |
           set -euo pipefail
           run_cmd() {
@@ -819,7 +804,7 @@ jobs:
           max-size: 4GiB
           pr-comment: false
           save-cache: false
-          # Read rust-check's cached DuckDB C++ objects too.
+          # Read rust-check's cached C/C++ objects too.
           cache-c-cpp: true
 
       # Install all system deps in one cached step (includes mold + clang
@@ -942,7 +927,7 @@ jobs:
           max-size: 4GiB
           pr-comment: false
           save-cache: false
-          # Read rust-check's cached DuckDB C++ objects too.
+          # Read rust-check's cached C/C++ objects too.
           cache-c-cpp: true
 
       # rlsl is pure Rust (no liblsl system dependency) so only the minimal

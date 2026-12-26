@@ -1,0 +1,74 @@
+name: Cache janitor
+
+# Keeps the repository's Actions cache (10 GB, shared by every workflow) to
+# what a later run can actually restore. GitHub evicts least-recently-used
+# entries once the total passes 10 GB, so dead entries push out live ones —
+# on 2026-12-26 half of the 10.3 GB was dead:
+#
+#   * kache stores: kache-action saves a new key per run
+#     (`<prefix>-v<version>-<os>-<arch>-<hash>`) and restores the newest by
+#     prefix, so every older key of a prefix is never read again (one stale
+#     copy each, up to 2.2 GB for kache-linux-ci). Kept: the newest per
+#     prefix and ref.
+#   * apt caches (`cache-apt-pkgs_<hash>`): the same, newest per ref kept.
+#   * anything saved on a tag ref: only that tag's runs can restore it, and a
+#     tag is built once (rc.4 left 1.7 GB).
+#   * pull-request refs: only that PR's runs read them; dropped once a day
+#     unused.
+#
+# Runs after CI and Release finish, daily, and by hand.
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cache-janitor
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune dead caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete superseded, tag and stale PR caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/actions/caches?per_page=100" \
+            --jq '.actions_caches[]' | jq -s . > caches.json
+          day_ago=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
+          jq -r --arg day_ago "$day_ago" '
+            def family:
+              if (.key | test("^kache-.+-[0-9a-f]{16}$")) then (.key | sub("-[0-9a-f]{16}$"; ""))
+              elif (.key | test("^cache-apt-pkgs_")) then "cache-apt-pkgs"
+              else null end;
+            (.[] | select(.ref | test("refs/tags/")) | "\(.id) \(.size_in_bytes) tag \(.key)"),
+            (.[] | select((.ref | test("^refs/pull/")) and .last_accessed_at < $day_ago)
+                 | "\(.id) \(.size_in_bytes) stale-pr \(.key)"),
+            ( map(select((.ref | test("refs/tags/") | not) and family != null))
+              | group_by([family, .ref])[]
+              | sort_by(.created_at) | .[:-1][]
+              | "\(.id) \(.size_in_bytes) superseded \(.key)" )
+          ' caches.json | sort -u > dead.txt
+          freed=0
+          while read -r id size why key; do
+            if gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null 2>&1; then
+              echo "deleted ($why, $((size / 1048576)) MB): $key"
+              freed=$((freed + size))
+            else
+              echo "already gone: $key"
+            fi
+          done < dead.txt
+          total=$(jq '[.[].size_in_bytes] | add // 0' caches.json)
+          echo "Freed $((freed / 1048576)) MB of $((total / 1048576)) MB." | tee -a "$GITHUB_STEP_SUMMARY"

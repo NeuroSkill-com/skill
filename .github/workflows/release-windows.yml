@@ -332,50 +332,18 @@ jobs:
             exit 1
           }
 
-      # ── Standalone LLVM 19 for bindgen + lld-link ────��────────────────────────
-      # VS2022's bundled clang-cl can't handle __builtin_ia32_* intrinsics in
-      # mmintrin.h, causing bindgen to fail.  Standalone LLVM 19 fixes this
-      # and also provides lld-link for faster linking.
+      # No LLVM: nothing in the Windows graph uses bindgen/libclang any more
+      # (`cargo tree -i clang-sys --target x86_64-pc-windows-msvc` is empty),
+      # and nothing sets lld-link as the linker, so the standalone LLVM 19 this
+      # job installed went unused. MSVC's link.exe links the release.
       #
-      - name: Install LLVM 19
-        uses: ./.github/actions/llvm-windows
-        with:
-          version: "19.1.7"
-          directory: C:\LLVM
-
-      - name: Export LLVM env vars
-        shell: powershell
-        run: |
-          $dll = Get-ChildItem "C:\LLVM" -Recurse -Filter "libclang.dll" `
-                   -ErrorAction SilentlyContinue |
-                   Select-Object -First 1
-          if (-not $dll) {
-            Write-Error "libclang.dll not found under C:\LLVM"
-            exit 1
-          }
-          $bin = Split-Path $dll.FullName
-
-          @(
-            "LIBCLANG_PATH=$bin",
-            "LLVM_CONFIG=C:\LLVM\bin\llvm-config.exe"
-          ) | ForEach-Object {
-            $_ | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            Write-Host "[ok] $_"
-          }
-
-          # NOTE: this step used to pin the linker to MSVC link.exe and set
-          # SKILL_NO_LLD below, on the theory that lld-link could not resolve
-          # Windows SDK import libraries like combase.lib. That diagnosis was
-          # wrong. `combase.lib` does not exist in the Windows SDK at all — the
-          # WinRT exports live in combase.dll but are imported from
-          # runtimeobject.lib — so BOTH linkers correctly reported a missing
-          # file. The real fault was `#[link(name = "combase")]` in
-          # webbluetooth-windows 0.0.1, fixed upstream in 0.0.2.
-          #
-          # lld-link links the fixed graph fine (verified by cross-linking the
-          # whole BLE subgraph against a real Windows SDK), and it is materially
-          # faster on a job that is link-bound. Do not re-pin the linker without
-          # reading the actual linker error first.
+      # About lld-link, should it come back: an earlier step pinned link.exe
+      # and set SKILL_NO_LLD on the theory that lld-link could not resolve
+      # Windows SDK import libraries like combase.lib. That diagnosis was
+      # wrong: `combase.lib` is not in the Windows SDK at all (the WinRT
+      # exports are imported from runtimeobject.lib), so both linkers
+      # correctly reported a missing file. The fault was `#[link(name =
+      # "combase")]` in webbluetooth-windows 0.0.1, fixed in 0.0.2.
 
       # ── Compile Rust (shared compile-product recipe) ─────────────────────────
       #
@@ -383,8 +351,6 @@ jobs:
       - name: Compile (Rust)
         shell: bash
         env:
-          LIBCLANG_PATH:     ${{ env.LIBCLANG_PATH }}
-          LLVM_CONFIG:       ${{ env.LLVM_CONFIG }}
           # Dynamic CRT: native deps (DirectML, ONNX Runtime)
           # ship as pre-built /MD DLLs.  Using /MD everywhere avoids CRT
           # mismatch.  The NSIS installer bundles the VC++ Redist DLLs
