@@ -349,9 +349,15 @@ jobs:
 
           # Filter for crates that have integration tests (tests/*.rs).
           # skill-llm E2E is excluded — it's gated by manual dispatch.
-          INT_CRATES="skill-eeg skill-data skill-headless skill-jobs skill-history skill-settings skill-router skill-label-index skill-skills skill-tools skill-commands skill-llm"
+          INT_CRATES="skill-eeg skill-data skill-headless skill-history skill-settings skill-router skill-label-index skill-skills skill-tools skill-commands skill-llm"
           INT_FLAGS=""
           for c in $INT_CRATES; do
+            # A crate removed or renamed since this list was written would make
+            # cargo reject the whole run ("did not match any packages").
+            if [[ ! -d "crates/$c" ]]; then
+              echo "::warning::INT_CRATES names $c, which is not in crates/"
+              continue
+            fi
             if echo "$CRATE_FLAGS" | grep -qw "\-p $c"; then
               INT_FLAGS="$INT_FLAGS -p $c"
             fi
