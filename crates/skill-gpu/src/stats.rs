@@ -447,7 +447,7 @@ mod macos {
                     let tiler_f = dict_pct(d, "Tiler Utilization %").unwrap_or(0.0);
                     let overall_f = dict_pct(d, "Device Utilization %")
                         .or_else(|| dict_pct(d, "GPU Activity(%)"))
-                        .unwrap_or_else(|| (render_f + tiler_f) / 2.0);
+                        .unwrap_or((render_f + tiler_f) / 2.0);
 
                     let vram_free = dict_i64(d, "vramFreeBytes").map(|v| v.max(0) as u64);
                     let vram_used = dict_i64(d, "vramUsedBytesCurrent").map(|v| v.max(0) as u64);

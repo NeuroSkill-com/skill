@@ -334,7 +334,7 @@ impl EdaAnalyzer {
             self.events.pop_front();
         }
         let span = self.first_valid_t.map_or(0.0, |first| (end - first).min(RATE_WINDOW_S));
-        let rate = (span >= RATE_MIN_SPAN_S).then(|| self.events.len() as f64 * 60.0 / span);
+        let rate = (span >= RATE_MIN_SPAN_S).then_some(self.events.len() as f64 * 60.0 / span);
         let amplitude = (!self.events.is_empty())
             .then(|| self.events.iter().map(|&(_, a)| a).sum::<f64>() / self.events.len() as f64);
         (rate, amplitude)
