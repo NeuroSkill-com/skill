@@ -256,8 +256,7 @@ tribev2             = { version = "0.1.0", default-features = false, features = 
 rlx                 = { workspace = true, features = ["metal"] }
 skill-exg           = { path = "../skill-exg", features = ["neurorvq-metal", "eegdino-metal", "lumamba-metal"] }
 skill-eeg           = { path = "../skill-eeg", features = ["rlx-fft-metal"] }
-objc2               = "0.6"
-objc2-app-kit       = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSPasteboard"] }
+skill-objc          = { path = "../skill-objc" }
 
 [lints]
 workspace = true

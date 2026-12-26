@@ -50,8 +50,7 @@ required-features = ["text-embeddings-rlx", "bench-tools"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 skill-vision = { path = "../skill-vision" }
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication"] }
+skill-objc = { path = "../skill-objc" }
 
 [features]
 # Opt-in: builds the model-, GPU- and measurement-dependent integration tests

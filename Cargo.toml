@@ -19,6 +19,7 @@ members = [
     "crates/skill-constants",
     "crates/skill-daemon",
     "crates/skill-daemon-common",
+    "crates/skill-objc",
     "crates/skill-data",
     "crates/skill-devices",
     "crates/skill-i18n",

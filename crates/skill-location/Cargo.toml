@@ -14,9 +14,7 @@ thiserror   = { workspace = true }
 ureq = { version = "3", features = ["json"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDate", "NSError", "NSObjCRuntime", "NSObject", "NSRunLoop", "NSString", "NSThread"] }
-objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocation", "CLLocationManager", "CLLocationManagerDelegate", "CLError"] }
+skill-objc = { path = "../skill-objc" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }

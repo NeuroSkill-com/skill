@@ -86,10 +86,7 @@ workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 
-# neuroskill:// links on macOS arrive as Apple Events (src/mac_links.rs).
+# neuroskill:// links (Apple Events), system notifications, window effects
+# (src/mac_links.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry"] }
-# System notifications (src/mac_links.rs: UNUserNotificationCenter).
-block2 = "0.6"
-objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationTrigger"] }
+skill-objc = { path = "../skill-objc" }

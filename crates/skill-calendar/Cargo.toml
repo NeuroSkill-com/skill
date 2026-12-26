@@ -10,10 +10,7 @@ anyhow     = { workspace = true }
 serde      = { workspace = true, features = ["derive"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSDate", "NSEnumerator", "NSError", "NSPredicate", "NSString"] }
-objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "block2", "EKCalendar", "EKCalendarItem", "EKEvent", "EKEventStore", "EKObject", "EKRecurrenceRule", "EKTypes"] }
+skill-objc = { path = "../skill-objc" }
 
 [lints]
 workspace = true

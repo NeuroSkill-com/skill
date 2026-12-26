@@ -196,7 +196,7 @@ fn read_captured_image(path: &Path) -> Option<CapturedImage> {
 ///
 /// Uses `CGWindowListCopyWindowInfo` (linked via CoreGraphics.framework,
 /// always available on macOS) and the frontmost PID from the
-/// `NSWorkspace` shared instance (linked via AppKit.framework).
+/// `NSWorkspace` shared instance (AppKit, linked by skill-objc).
 #[cfg(target_os = "macos")]
 fn macos_frontmost_window_id() -> Option<u64> {
     use std::ffi::c_void;
@@ -290,16 +290,14 @@ fn macos_frontmost_window_id() -> Option<u64> {
 
     // ── Get frontmost PID from NSWorkspace ──
     // NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier
-    // All of these are already linked via objc2-app-kit.
     let front_pid: i32 = {
-        use objc2::msg_send;
-        use objc2::runtime::AnyObject;
-        use objc2_app_kit::NSWorkspace;
+        use skill_objc::{class, msg_send, AnyObject, Id};
 
-        let workspace = NSWorkspace::sharedWorkspace();
         // SAFETY: NSWorkspace and NSRunningApplication are stable AppKit APIs.
-        // `frontmostApplication` returns a nullable NSRunningApplication.
-        // `processIdentifier` returns a pid_t (i32).
+        // `sharedWorkspace` always exists; `frontmostApplication` returns a
+        // nullable NSRunningApplication; `processIdentifier` returns a pid_t.
+        let workspace: Id = unsafe { msg_send![class!(NSWorkspace), sharedWorkspace] };
+        // SAFETY: as above — a nullable NSRunningApplication.
         let front_app: Option<&AnyObject> = unsafe { msg_send![&workspace, frontmostApplication] };
         let front_app = front_app?;
         // SAFETY: `front_app` is a valid NSRunningApplication; processIdentifier returns pid_t.

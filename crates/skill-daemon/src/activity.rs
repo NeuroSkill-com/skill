@@ -184,15 +184,14 @@ fn ax_poll_active_window() -> Option<ActiveWindowInfo> {
 
     // ── Step 1: frontmost app info from NSWorkspace (zero permissions) ────────
     let (pid, app_name, app_path) = {
-        use objc2::msg_send;
-        use objc2::runtime::AnyObject;
-        use objc2_app_kit::NSWorkspace;
+        use skill_objc::{class, msg_send, string, AnyObject, Id};
 
-        // SAFETY: NSWorkspace and NSRunningApplication are stable AppKit APIs.
-        // Returned Objective-C objects have autorelease lifetime tied to the
-        // current thread's autorelease pool which the OS maintains.
+        // SAFETY: NSWorkspace and NSRunningApplication are stable AppKit APIs:
+        // the shared workspace always exists, the front app and its name and
+        // URL are nullable objects, processIdentifier is a pid_t. Returned
+        // objects are retained (Id) or borrowed only within this block.
         unsafe {
-            let workspace = NSWorkspace::sharedWorkspace();
+            let workspace: Id = msg_send![class!(NSWorkspace), sharedWorkspace];
             let front_app: Option<&AnyObject> = msg_send![&workspace, frontmostApplication];
             let front_app = front_app?;
 
@@ -201,30 +200,14 @@ fn ax_poll_active_window() -> Option<ActiveWindowInfo> {
                 return None;
             }
 
-            let name_obj: Option<&AnyObject> = msg_send![front_app, localizedName];
-            let app_name = name_obj
-                .map(|n| {
-                    let bytes: *const c_char = msg_send![n, UTF8String];
-                    if bytes.is_null() {
-                        String::new()
-                    } else {
-                        CStr::from_ptr(bytes).to_string_lossy().into_owned()
-                    }
-                })
-                .unwrap_or_default();
+            let name_obj: Option<Id> = msg_send![front_app, localizedName];
+            let app_name = name_obj.map(|n| string(&n)).unwrap_or_default();
 
-            let url_obj: Option<&AnyObject> = msg_send![front_app, executableURL];
+            let url_obj: Option<Id> = msg_send![front_app, executableURL];
             let app_path = url_obj
                 .and_then(|u| {
-                    let path_obj: Option<&AnyObject> = msg_send![u, path];
-                    path_obj.map(|p| {
-                        let bytes: *const c_char = msg_send![p, UTF8String];
-                        if bytes.is_null() {
-                            String::new()
-                        } else {
-                            CStr::from_ptr(bytes).to_string_lossy().into_owned()
-                        }
-                    })
+                    let path_obj: Option<Id> = msg_send![&u, path];
+                    path_obj.map(|p| string(&p))
                 })
                 .unwrap_or_default();
 
@@ -540,10 +523,8 @@ fn poll_secondary_windows() -> Vec<SecondaryWindowInfo> {
 
         // Identify the frontmost app's PID so we can skip its windows.
         let frontmost_pid: i32 = {
-            use objc2::msg_send;
-            use objc2::runtime::AnyObject;
-            use objc2_app_kit::NSWorkspace;
-            let workspace = NSWorkspace::sharedWorkspace();
+            use skill_objc::{class, msg_send, AnyObject, Id};
+            let workspace: Id = msg_send![class!(NSWorkspace), sharedWorkspace];
             let front_app: Option<&AnyObject> = msg_send![&workspace, frontmostApplication];
             front_app.map(|a| msg_send![a, processIdentifier]).unwrap_or(-1)
         };
@@ -2326,6 +2307,29 @@ fn unix_secs() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    /// The frontmost app is read through NSWorkspace (None without the
+    /// Accessibility permission, which the test host may lack); the other
+    /// windows' scan runs too. Debug builds check every message's types.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn frontmost_app_is_read() {
+        if let Some(w) = super::poll_active_window() {
+            assert!(!w.app_name.is_empty() && !w.app_path.is_empty(), "{w:?}");
+        }
+        let _ = super::poll_secondary_windows();
+    }
+
+    /// The pasteboard is read through AppKit (read only: the clipboard is
+    /// not touched): a change count, and a known content type.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pasteboard_is_read() {
+        let count = super::ns_pasteboard_change_count().unwrap();
+        assert!(count >= 0);
+        let (kind, _size) = super::ns_pasteboard_classify();
+        assert!(["image", "file", "text"].contains(&kind), "{kind}");
+    }
+
     use super::*;
 
     /// Build an engine from the built-in default patterns.
@@ -2715,15 +2719,42 @@ mod tests {
 
 // ── Clipboard monitor (macOS only) ───────────────────────────────────────────
 
-/// Read NSPasteboard.changeCount via objc2 — increments every time the
+/// Read NSPasteboard.changeCount (skill-objc) — increments every time the
 /// pasteboard contents change, no IPC, no permission prompt. Replaces the
 /// previous `osascript "the clipboard info"` which forked a subprocess every
 /// 2 seconds even when nothing had been copied.
 #[cfg(target_os = "macos")]
 fn ns_pasteboard_change_count() -> Option<i64> {
-    use objc2_app_kit::NSPasteboard;
-    let pb = NSPasteboard::generalPasteboard();
-    Some(pb.changeCount() as i64)
+    use skill_objc::{class, msg_send, Id};
+    // SAFETY: the general pasteboard always exists; changeCount is an NSInteger.
+    let count: isize = unsafe {
+        let pb: Id = msg_send![class!(NSPasteboard), generalPasteboard];
+        msg_send![&pb, changeCount]
+    };
+    Some(count as i64)
+}
+
+/// The NSPasteboardType constants: plain UTIs (`NSPasteboardTypePNG` is
+/// `public.png`, …).
+#[cfg(target_os = "macos")]
+const PB_PNG: &str = "public.png";
+#[cfg(target_os = "macos")]
+const PB_TIFF: &str = "public.tiff";
+#[cfg(target_os = "macos")]
+const PB_FILE_URL: &str = "public.file-url";
+#[cfg(target_os = "macos")]
+const PB_STRING: &str = "public.utf8-plain-text";
+
+/// The general pasteboard's data of `uti`, if it holds that type.
+#[cfg(target_os = "macos")]
+fn ns_pasteboard_data(uti: &str) -> Option<skill_objc::Id> {
+    use skill_objc::{class, msg_send, ns_string, Id};
+    // SAFETY: the general pasteboard always exists; dataForType: takes an
+    // NSString UTI and returns NSData or nil.
+    unsafe {
+        let pb: Id = msg_send![class!(NSPasteboard), generalPasteboard];
+        msg_send![&pb, dataForType: &*ns_string(uti)]
+    }
 }
 
 /// Native (no-osascript, no-permission-prompt) read of pasteboard content
@@ -2735,18 +2766,19 @@ fn ns_pasteboard_change_count() -> Option<i64> {
 /// to "text" (the activity store doesn't distinguish text variants).
 #[cfg(target_os = "macos")]
 fn ns_pasteboard_classify() -> (&'static str, u64) {
-    use objc2_app_kit::{
-        NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
-    };
-
-    let pb = NSPasteboard::generalPasteboard();
+    use skill_objc::{array, class, msg_send, string, Id};
 
     // `types()` returns the UTI list currently on the pasteboard, ordered by
     // richness. We probe in the same order the old osascript classifier did:
-    // image first (PNG/TIFF), then file URL, then any text. Compare as
-    // Rust strings since NSPasteboardType is a typedef for NSString and
-    // we don't want to depend on objc2 protocol traits.
-    let Some(types) = pb.types() else {
+    // image first (PNG/TIFF), then file URL, then any text. NSPasteboardType
+    // is a typedef for NSString, so the UTIs compare as Rust strings.
+    // SAFETY: the general pasteboard always exists; `types` is an NSArray
+    // of NSString or nil.
+    let types: Option<Id> = unsafe {
+        let pb: Id = msg_send![class!(NSPasteboard), generalPasteboard];
+        msg_send![&pb, types]
+    };
+    let Some(types) = types else {
         return ("text", 0);
     };
 
@@ -2754,37 +2786,31 @@ fn ns_pasteboard_classify() -> (&'static str, u64) {
     let mut have_tiff = false;
     let mut have_file_url = false;
     let mut have_string = false;
-    for i in 0..types.count() {
-        let item = types.objectAtIndex(i);
-        let s = item.to_string();
-        match s.as_str() {
-            "public.png" => have_png = true,
-            "public.tiff" => have_tiff = true,
-            "public.file-url" => have_file_url = true,
-            "public.utf8-plain-text" => have_string = true,
+    for item in array(&types) {
+        match string(&item).as_str() {
+            PB_PNG => have_png = true,
+            PB_TIFF => have_tiff = true,
+            PB_FILE_URL => have_file_url = true,
+            PB_STRING => have_string = true,
             _ => {}
         }
     }
 
-    // SAFETY: NSPasteboardType* constants are static Objective-C string references
-    // defined by the framework; accessing them is always safe.
-    let (content_type, probe_type): (&'static str, Option<&objc2_app_kit::NSPasteboardType>) = unsafe {
-        if have_png {
-            ("image", Some(NSPasteboardTypePNG))
-        } else if have_tiff {
-            ("image", Some(NSPasteboardTypeTIFF))
-        } else if have_file_url {
-            ("file", Some(NSPasteboardTypeFileURL))
-        } else if have_string {
-            ("text", Some(NSPasteboardTypeString))
-        } else {
-            ("text", None)
-        }
+    let (content_type, probe_type) = if have_png {
+        ("image", Some(PB_PNG))
+    } else if have_tiff {
+        ("image", Some(PB_TIFF))
+    } else if have_file_url {
+        ("file", Some(PB_FILE_URL))
+    } else if have_string {
+        ("text", Some(PB_STRING))
+    } else {
+        ("text", None)
     };
 
     let content_size = probe_type
-        .and_then(|t| pb.dataForType(t))
-        .map(|d| d.length() as u64)
+        .and_then(ns_pasteboard_data)
+        .map(|d| skill_objc::data_len(&d) as u64)
         .unwrap_or(0);
 
     (content_type, content_size)
@@ -2863,17 +2889,13 @@ fn run_clipboard_monitor(state: AppState, store: Arc<ActivityStore>) {
 /// Returns the path to the temp file, or None if extraction fails.
 #[cfg(target_os = "macos")]
 fn extract_clipboard_image_to_temp() -> Option<std::path::PathBuf> {
-    use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
-
     let tmp_dir = std::env::temp_dir();
     let tmp_path = tmp_dir.join(format!("skill_clipboard_{}.png", unix_secs()));
 
     // Read PNG data straight from NSPasteboard — no osascript subprocess,
     // no Apple Events permission prompt, no temp-file race.
-    let pb = NSPasteboard::generalPasteboard();
-    // SAFETY: NSPasteboardTypePNG is a static Objective-C string constant defined by AppKit.
-    let data = pb.dataForType(unsafe { NSPasteboardTypePNG })?;
-    let bytes = data.to_vec();
+    let data = ns_pasteboard_data(PB_PNG)?;
+    let bytes = skill_objc::data_bytes(&data);
     if bytes.is_empty() {
         return None;
     }
