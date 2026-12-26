@@ -15633,7 +15633,7 @@ dependencies = [
 [[package]]
 name = "threers"
 version = "0.1.8"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#6756b0b6dcf99f33f42f140f9a314dec89d5b9e8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#08bdc121cf9f70c51ff12015d6c06d6465c32b40"
 dependencies = [
  "arboard",
  "bytemuck",
@@ -15660,12 +15660,12 @@ dependencies = [
 [[package]]
 name = "threers-captions"
 version = "0.1.8"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#6756b0b6dcf99f33f42f140f9a314dec89d5b9e8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#08bdc121cf9f70c51ff12015d6c06d6465c32b40"
 
 [[package]]
 name = "threers-codec"
 version = "0.1.8"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#6756b0b6dcf99f33f42f140f9a314dec89d5b9e8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#08bdc121cf9f70c51ff12015d6c06d6465c32b40"
 dependencies = [
  "rayon",
  "threers-captions",
@@ -15674,17 +15674,17 @@ dependencies = [
 [[package]]
 name = "threers-math"
 version = "0.1.8"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#6756b0b6dcf99f33f42f140f9a314dec89d5b9e8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#08bdc121cf9f70c51ff12015d6c06d6465c32b40"
 
 [[package]]
 name = "threers-spell"
 version = "0.1.8"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#6756b0b6dcf99f33f42f140f9a314dec89d5b9e8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#08bdc121cf9f70c51ff12015d6c06d6465c32b40"
 
 [[package]]
 name = "threers-ui"
 version = "0.1.8"
-source = "git+https://github.com/eugenehp/threers.git?branch=main#6756b0b6dcf99f33f42f140f9a314dec89d5b9e8"
+source = "git+https://github.com/eugenehp/threers.git?branch=main#08bdc121cf9f70c51ff12015d6c06d6465c32b40"
 dependencies = [
  "accesskit",
  "js-sys",

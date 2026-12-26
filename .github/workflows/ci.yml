@@ -124,12 +124,24 @@ jobs:
       # Docker layers, and mono — none of which this project needs.
       # Without this, the Rust build cache restore + compile fills the ~14 GB
       # runner disk and causes "No space left on device" failures.
+      # The preinstalled SDKs (~25 GB) are moved aside, which is instant on
+      # the same filesystem, and deleted in the background while the job
+      # restores caches: deleting them in line took ~2 min of every job.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
-                      /opt/hostedtoolcache/CodeQL
-          sudo docker image prune -af 2>/dev/null || true
+          trash=/var/tmp/free-disk-space
+          sudo mkdir -p "$trash"
+          for d in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                   /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                   /opt/hostedtoolcache/CodeQL; do
+            [ -e "$d" ] || continue
+            if [ "$(stat -c %d "$d")" = "$(stat -c %d "$trash")" ]; then
+              sudo mv "$d" "$trash/$(echo "$d" | tr / _)"
+            else
+              sudo rm -rf "$d"
+            fi
+          done
+          sudo nohup sh -c "rm -rf '$trash'; docker image prune -af" >/dev/null 2>&1 &
           df -h /
 
       - uses: actions/checkout@v6
@@ -225,12 +237,24 @@ jobs:
       # Docker layers, and mono — none of which this project needs.
       # Without this, the Rust build cache restore + compile fills the ~14 GB
       # runner disk and causes "No space left on device" failures.
+      # The preinstalled SDKs (~25 GB) are moved aside, which is instant on
+      # the same filesystem, and deleted in the background while the job
+      # restores caches: deleting them in line took ~2 min of every job.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
-                      /opt/hostedtoolcache/CodeQL
-          sudo docker image prune -af 2>/dev/null || true
+          trash=/var/tmp/free-disk-space
+          sudo mkdir -p "$trash"
+          for d in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                   /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                   /opt/hostedtoolcache/CodeQL; do
+            [ -e "$d" ] || continue
+            if [ "$(stat -c %d "$d")" = "$(stat -c %d "$trash")" ]; then
+              sudo mv "$d" "$trash/$(echo "$d" | tr / _)"
+            else
+              sudo rm -rf "$d"
+            fi
+          done
+          sudo nohup sh -c "rm -rf '$trash'; docker image prune -af" >/dev/null 2>&1 &
           df -h /
 
       - uses: actions/checkout@v6
@@ -314,12 +338,24 @@ jobs:
       # Docker layers, and mono — none of which this project needs.
       # Without this, the Rust build cache restore + compile fills the ~14 GB
       # runner disk and causes "No space left on device" failures.
+      # The preinstalled SDKs (~25 GB) are moved aside, which is instant on
+      # the same filesystem, and deleted in the background while the job
+      # restores caches: deleting them in line took ~2 min of every job.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
-                      /opt/hostedtoolcache/CodeQL
-          sudo docker image prune -af 2>/dev/null || true
+          trash=/var/tmp/free-disk-space
+          sudo mkdir -p "$trash"
+          for d in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                   /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                   /opt/hostedtoolcache/CodeQL; do
+            [ -e "$d" ] || continue
+            if [ "$(stat -c %d "$d")" = "$(stat -c %d "$trash")" ]; then
+              sudo mv "$d" "$trash/$(echo "$d" | tr / _)"
+            else
+              sudo rm -rf "$d"
+            fi
+          done
+          sudo nohup sh -c "rm -rf '$trash'; docker image prune -af" >/dev/null 2>&1 &
           df -h /
 
       - uses: actions/checkout@v6
@@ -703,6 +739,9 @@ jobs:
           cache-key-prefix: kache-windows-ci
           max-size: 3GiB
           pr-comment: false
+          # Build scripts and other executables: 126 of them compiled every
+          # run with this off (kache: "user-facing executable").
+          cache-executables: true
 
       # Store saved by this job: drop entries no build has used for two
       # weeks (crates since removed, such as DuckDB), so they are not
@@ -1002,12 +1041,24 @@ jobs:
       - name: Fetch skills submodule
         run: git submodule update --init --depth=1 skills
 
+      # The preinstalled SDKs (~25 GB) are moved aside, which is instant on
+      # the same filesystem, and deleted in the background while the job
+      # restores caches: deleting them in line took ~2 min of every job.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
-                      /opt/hostedtoolcache/CodeQL
-          sudo docker image prune -af 2>/dev/null || true
+          trash=/var/tmp/free-disk-space
+          sudo mkdir -p "$trash"
+          for d in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                   /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                   /opt/hostedtoolcache/CodeQL; do
+            [ -e "$d" ] || continue
+            if [ "$(stat -c %d "$d")" = "$(stat -c %d "$trash")" ]; then
+              sudo mv "$d" "$trash/$(echo "$d" | tr / _)"
+            else
+              sudo rm -rf "$d"
+            fi
+          done
+          sudo nohup sh -c "rm -rf '$trash'; docker image prune -af" >/dev/null 2>&1 &
           df -h /
 
       - name: Install Rust toolchain
@@ -1093,14 +1144,16 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install cargo-audit
-        run: cargo install --locked cargo-audit
+      # Prebuilt, checksum-verified binaries (the latest releases, as
+      # `cargo install` gave): building both from source took 4.6 of this
+      # job's 5 minutes.
+      - name: Install cargo-audit + cargo-deny
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-audit,cargo-deny
 
       - name: cargo audit
         run: cargo audit --deny warnings
-
-      - name: Install cargo-deny
-        run: cargo install --locked cargo-deny
 
       - name: cargo deny
         run: cargo deny check -A no-license-field -A parse-error -A license-not-encountered

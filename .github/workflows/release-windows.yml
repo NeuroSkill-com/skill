@@ -10,12 +10,20 @@ on:
       dry_run:
         type: boolean
         default: false
+      linker:
+        type: string
+        default: rust-lld
   workflow_dispatch:
     inputs:
       dry_run:
         description: 'CI test only — build unsigned, stage nothing'
         type: boolean
         default: true
+      linker:
+        description: 'Linker for the Rust build'
+        type: choice
+        options: [rust-lld, link.exe]
+        default: rust-lld
 
 permissions:
   contents: read
@@ -334,10 +342,10 @@ jobs:
 
       # No LLVM: nothing in the Windows graph uses bindgen/libclang any more
       # (`cargo tree -i clang-sys --target x86_64-pc-windows-msvc` is empty),
-      # and nothing sets lld-link as the linker, so the standalone LLVM 19 this
-      # job installed went unused. MSVC's link.exe links the release.
+      # so the standalone LLVM 19 this job installed went unused. The linker is
+      # rust-lld, which ships with Rust (see Compile below).
       #
-      # About lld-link, should it come back: an earlier step pinned link.exe
+      # About lld-link: an earlier step pinned link.exe
       # and set SKILL_NO_LLD on the theory that lld-link could not resolve
       # Windows SDK import libraries like combase.lib. That diagnosis was
       # wrong: `combase.lib` is not in the Windows SDK at all (the WinRT
@@ -356,8 +364,17 @@ jobs:
           # mismatch.  The NSIS installer bundles the VC++ Redist DLLs
           # app-locally so end users don't need a separate install.
           CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreadedDLL
+          # rust-lld (LLVM's lld-link, shipped with the Rust toolchain, so no
+          # LLVM install) instead of MSVC's link.exe: the final link of
+          # skill-app is the job's longest single step. `link.exe` is the way
+          # back (the workflow_dispatch choice, or `linker:` from release.yml).
+          LINKER: ${{ inputs.linker || 'rust-lld' }}
         run: |
           set -euo pipefail
+          if [ "$LINKER" = rust-lld ]; then
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld
+          fi
+          echo "linker: $LINKER"
           cargo xtask build \
             --target x86_64-pc-windows-msvc \
             --release --locked --timings
