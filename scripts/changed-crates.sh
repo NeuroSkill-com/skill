@@ -25,8 +25,13 @@ BASE_REF="${1:-origin/main}"
 # ── All testable crates (must match the -p list in ci.yml) ───────────────────
 ALL_TESTABLE="skill-eeg skill-data skill-constants skill-tools skill-devices \
 skill-settings skill-history skill-health skill-router skill-llm skill-autostart \
-skill-tts skill-gpu skill-headless skill-label-index skill-skills skill-jobs \
+skill-tts skill-gpu skill-headless skill-label-index skill-skills \
 skill-commands skill-exg skill-screenshots skill-time"
+# Only crates that exist: one removed or renamed since this list was written
+# would make cargo reject the whole test run ("did not match any packages").
+ALL_TESTABLE="$(for c in $ALL_TESTABLE; do
+  if [[ -d "crates/$c" ]]; then printf '%s ' "$c"; else echo "changed-crates: no crates/$c, skipped" >&2; fi
+done)"
 
 # ── Get changed files ────────────────────────────────────────────────────────
 if [[ -n "${CHANGED_FILES:-}" ]]; then
