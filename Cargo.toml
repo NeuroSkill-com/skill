@@ -262,6 +262,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # DuckDB — one version for the whole graph: libduckdb-sys declares
 # `links = "duckdb"`, so every crate that links it must agree on it.  (bids-rs
 # no longer does: bids-layout dropped its DuckDB index in 0.0.5.)
+# Only the one-time import of pre-skill-db stores uses it (skill-db's
+# `legacy-duckdb`), so no `json` extension: no store had a JSON column, and
+# the real-data import test passes without it (2026-12-26). Less C++ to build.
 duckdb = { version = "1.20001", features = ["bundled"] }
 # DataFusion — the SQL engine under skill-db's stores (Arrow tables in memory,
 # Parquet checkpoints + a write-ahead log on disk). No default features: those
