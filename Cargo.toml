@@ -524,13 +524,17 @@ opt-level = 1
 #
 [profile.release]
 # Built for size as well as speed: every shipped binary is this profile.
-#   * lto = "fat"          — cross-crate dead-code elimination (~5-10%)
+#   * lto = "thin"         — cross-crate optimisation, in parallel and in a
+#                            fraction of fat LTO's memory
 #   * codegen-units = 1    — wider monomorphisation merging (~2-5%)
 #   * strip = "symbols"    — drops the symbol table (macOS ~50 MB, Linux ~70 MB
 #                            of a ~230-290 MB binary; Windows keeps symbols in
 #                            a separate .pdb, so it gains little here)
-# Costs: the link step grows from ~3 min to ~10+ min, and backtraces from a
-# release build show addresses rather than function names.
-lto           = "fat"
+# Thin, not fat (measured 2026-12-26, macOS arm64 app, clean builds): fat LTO
+# made the binary 7.7% smaller (225 vs 243 MB) but peaked at 20.7-27.6 GB in
+# skill-app's final step — more than a 16 GB CI runner, which was killed there
+# — and took 44 min to thin's 22 (final step 24.4 vs 6.3 min, 12.3 GB).
+# Backtraces from a release build show addresses rather than function names.
+lto           = "thin"
 codegen-units = 1
 strip         = "symbols"

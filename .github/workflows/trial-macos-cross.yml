@@ -33,7 +33,6 @@ name: Trial — macOS build on Linux (compile, sign, notarize, DMG)
 #   * rcodesign sets no team identifier on the DMG's own signature (the app's
 #     has it); Apple notarizes and staples the DMG regardless.
 #   * No WidgetKit appex (off in `Build - Mac` too: ENABLE_WIDGETKIT=false).
-#   * Thin LTO instead of the release profile's fat LTO (see the compile step).
 
 on:
   workflow_dispatch:
@@ -98,10 +97,8 @@ jobs:
           sudo docker image prune -af 2>/dev/null || true
           df -h /
 
-      # 16 GB of RAM is not enough at the peak: the release profile builds
-      # each crate as one unit (codegen-units = 1, fat LTO) and four run at
-      # once; the first full run was killed by the runner (exit 143, "received
-      # a shutdown signal") mid-way. Swap lets the peak spill to disk.
+      # Headroom for the release profile's peak (12.3 GB measured in skill-app's
+      # thin-LTO step, four crates compiling at once around it).
       - name: Add swap
         run: |
           sudo fallocate -l 16G /swapfile-build
@@ -165,16 +162,10 @@ jobs:
           done < <(find "$SDKROOT" -name '*.tbd' -type f -print0)
           echo "patched $n stubs"
 
-      # Thin LTO for this trial: the release profile's fat LTO peaks at
-      # 27.6 GB in skill-app's final step (measured locally; every other crate
-      # stays under 4.6 GB), which a 16 GB runner cannot hold even with swap —
-      # two runs were killed there (exit 143, "received a shutdown signal").
-      # The release workflows still use the profile's fat LTO.
-      # The resource log every 30 s streams into the step log, so a killed
-      # runner still leaves evidence of what ran out.
+      # The resource log every 30 s streams into the step log, so a runner
+      # killed mid-build (as fat LTO's 20+ GB final step did, before the
+      # release profile moved to thin LTO) still leaves evidence of what ran out.
       - name: Compile (Rust, cargo-zigbuild)
-        env:
-          CARGO_PROFILE_RELEASE_LTO: thin
         run: |
           ( while sleep 30; do
               echo "::group::resources $(date -u +%H:%M:%S)"

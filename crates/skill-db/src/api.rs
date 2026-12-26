@@ -210,6 +210,12 @@ impl Connection {
         &self.db
     }
 
+    /// The engine instance behind this connection (examples/profile.rs).
+    #[doc(hidden)]
+    pub fn database_for_profiling(&self) -> Arc<Database> {
+        self.db.clone()
+    }
+
     fn run_sql(&self, sql_text: &str, params: &[ScalarValue]) -> Result<Output> {
         if let Some(special) = sql::special(sql_text) {
             if matches!(special, sql::Special::Checkpoint) {
