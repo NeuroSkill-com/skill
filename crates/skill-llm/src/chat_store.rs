@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Persistent LLM chat history — `~/.skill/chats/chat_history.duckdb`.
 //!
 //! Schema
@@ -128,6 +128,120 @@ pub struct SessionSummary {
     pub preview: String,
     pub created_at: i64,
     pub message_count: i64,
+    /// When it was last written to (its newest message; `created_at` without).
+    #[serde(default)]
+    pub last_at: i64,
+    /// What the sidebar calls it: the title, else its first question that is
+    /// more than a greeting, else its first message (see [`label_of`]).
+    #[serde(default)]
+    pub label: String,
+    /// Only small talk ("hey", "thanks"): folded away in the sidebar.
+    #[serde(default)]
+    pub trivial: bool,
+}
+
+/// Greetings and small talk: alone, they say nothing a chat is about.
+pub fn is_small_talk(text: &str) -> bool {
+    let words: Vec<String> = text
+        .to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    if words.is_empty() {
+        return true;
+    }
+    if words.len() > 6 {
+        return false;
+    }
+    const SMALL: &[&str] = &[
+        "hi",
+        "hey",
+        "hello",
+        "yo",
+        "hiya",
+        "howdy",
+        "sup",
+        "thanks",
+        "thank",
+        "you",
+        "thx",
+        "ty",
+        "ok",
+        "okay",
+        "k",
+        "cool",
+        "nice",
+        "great",
+        "good",
+        "morning",
+        "evening",
+        "afternoon",
+        "night",
+        "how",
+        "are",
+        "u",
+        "r",
+        "doing",
+        "is",
+        "it",
+        "going",
+        "what's",
+        "whats",
+        "up",
+        "there",
+        "test",
+        "testing",
+        "bye",
+        "please",
+        "yes",
+        "no",
+        "sure",
+        "lol",
+        "hmm",
+        "and",
+        "the",
+        "a",
+        "i'm",
+        "fine",
+        "well",
+        "again",
+        "oh",
+    ];
+    words.iter().all(|w| SMALL.contains(&w.as_str()))
+}
+
+/// The sidebar's name for a chat: its `title`, else the first of its user
+/// messages that is more than small talk (a line, cut at a word), else the
+/// first message; and whether it is only small talk.
+pub fn label_of(title: &str, user_messages: &[String]) -> (String, bool) {
+    let clean = |m: &str| -> String {
+        let line = m.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        let mut out = String::new();
+        for w in line.split_whitespace() {
+            if out.chars().count() + w.chars().count() + 1 > 60 {
+                out.push('…');
+                break;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(w);
+        }
+        let mut c = out.chars();
+        c.next()
+            .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+            .unwrap_or_default()
+    };
+    let trivial = user_messages.iter().all(|m| is_small_talk(m));
+    if !title.trim().is_empty() {
+        return (title.trim().to_string(), trivial);
+    }
+    let pick = user_messages
+        .iter()
+        .find(|m| !is_small_talk(m))
+        .or(user_messages.first());
+    (pick.map(|m| clean(m)).unwrap_or_default(), trivial)
 }
 
 /// Thin wrapper around a DuckDB [`Connection`] for chat history I/O.
@@ -150,7 +264,7 @@ impl ChatStore {
 
         // Oldest layout: the SQLite file sat in skill_dir itself. Move it next
         // to the new database so the one-time DuckDB import picks it up.
-        let db_path = chats_dir.join("chat_history.duckdb");
+        let db_path = chats_dir.join("chat_history.skdb");
         let legacy_root = skill_dir.join("chat_history.sqlite");
         let legacy = skill_db::legacy_sqlite_path(&db_path);
         if legacy_root.exists() && !legacy.exists() && !db_path.exists() {
@@ -182,6 +296,31 @@ impl ChatStore {
     // ── Session list / rename / delete ────────────────────────────────────────
 
     /// Return all non-archived sessions newest-first, with preview text and message count.
+    /// Each session's label and whether it is small talk, from its first few
+    /// questions (one read for all).
+    fn label_sessions(&mut self, out: &mut [SessionSummary]) {
+        let mut asked: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+        if let Some(oldest) = out.iter().map(|s| s.id).min() {
+            if let Ok(mut q) = self.conn.prepare(
+                "SELECT session_id, content FROM (
+                     SELECT session_id, content,
+                            ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY id) AS n
+                     FROM chat_messages WHERE role = 'user' AND session_id >= ?1
+                 ) WHERE n <= 6 ORDER BY session_id, n",
+            ) {
+                let rows = q.query_map(params![oldest], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)));
+                for (id, text) in rows.into_iter().flatten().flatten() {
+                    asked.entry(id).or_default().push(text);
+                }
+            }
+        }
+        for s in out.iter_mut() {
+            let (label, trivial) = label_of(&s.title, asked.get(&s.id).map(Vec::as_slice).unwrap_or(&[]));
+            s.label = if label.is_empty() { s.preview.clone() } else { label };
+            s.trivial = trivial;
+        }
+    }
+
     pub fn list_sessions(&mut self) -> Vec<SessionSummary> {
         let Ok(mut stmt) = self.conn.prepare(
             "SELECT
@@ -197,7 +336,9 @@ impl ChatStore {
                  ) AS preview,
                  s.created_at,
                  (SELECT COUNT(*) FROM chat_messages WHERE session_id = s.id)
-                     AS message_count
+                     AS message_count,
+                 COALESCE((SELECT MAX(created_at) FROM chat_messages WHERE session_id = s.id), s.created_at)
+                     AS last_at
              FROM chat_sessions s
              WHERE COALESCE(s.archived, 0) = 0
              ORDER BY s.id DESC
@@ -205,17 +346,24 @@ impl ChatStore {
         ) else {
             return Vec::new();
         };
-        stmt.query_map([], |row| {
-            Ok(SessionSummary {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                preview: row.get(2)?,
-                created_at: row.get(3)?,
-                message_count: row.get(4)?,
+        let mut out: Vec<SessionSummary> = stmt
+            .query_map([], |row| {
+                Ok(SessionSummary {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    preview: row.get(2)?,
+                    created_at: row.get(3)?,
+                    message_count: row.get(4)?,
+                    last_at: row.get(5)?,
+                    label: String::new(),
+                    trivial: false,
+                })
             })
-        })
-        .map(|rows| rows.filter_map(std::result::Result::ok).collect())
-        .unwrap_or_default()
+            .map(|rows| rows.filter_map(std::result::Result::ok).collect())
+            .unwrap_or_default();
+        drop(stmt);
+        self.label_sessions(&mut out);
+        out
     }
 
     /// Get per-session generation params as a JSON string (empty = use defaults).
@@ -288,7 +436,9 @@ impl ChatStore {
                  ) AS preview,
                  s.created_at,
                  (SELECT COUNT(*) FROM chat_messages WHERE session_id = s.id)
-                     AS message_count
+                     AS message_count,
+                 COALESCE((SELECT MAX(created_at) FROM chat_messages WHERE session_id = s.id), s.created_at)
+                     AS last_at
              FROM chat_sessions s
              WHERE s.archived = 1
              ORDER BY s.id DESC
@@ -296,17 +446,24 @@ impl ChatStore {
         ) else {
             return Vec::new();
         };
-        stmt.query_map([], |row| {
-            Ok(SessionSummary {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                preview: row.get(2)?,
-                created_at: row.get(3)?,
-                message_count: row.get(4)?,
+        let mut out: Vec<SessionSummary> = stmt
+            .query_map([], |row| {
+                Ok(SessionSummary {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    preview: row.get(2)?,
+                    created_at: row.get(3)?,
+                    message_count: row.get(4)?,
+                    last_at: row.get(5)?,
+                    label: String::new(),
+                    trivial: false,
+                })
             })
-        })
-        .map(|rows| rows.filter_map(std::result::Result::ok).collect())
-        .unwrap_or_default()
+            .map(|rows| rows.filter_map(std::result::Result::ok).collect())
+            .unwrap_or_default();
+        drop(stmt);
+        self.label_sessions(&mut out);
+        out
     }
 
     /// Return the `id` of the most recent session, creating a fresh one if
@@ -438,6 +595,56 @@ impl ChatStore {
         }
     }
 
+    /// Questions asked before, in every conversation (archived too): each
+    /// once, newest first, those starting with `filter` before those only
+    /// containing it (case-insensitive; empty = all). Long pastes are left
+    /// out — a question is what is offered again.
+    pub fn recent_questions(&mut self, filter: &str, limit: usize) -> Vec<String> {
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT content FROM (
+                 SELECT TRIM(content) AS content, MAX(id) AS last
+                 FROM chat_messages
+                 WHERE role = 'user'
+                   AND LENGTH(TRIM(content)) BETWEEN 2 AND 300
+                   AND (?1 = '' OR STRPOS(LOWER(content), LOWER(?1)) > 0)
+                 GROUP BY TRIM(content)
+             )
+             ORDER BY STARTS_WITH(LOWER(content), LOWER(?1)) DESC, last DESC
+             LIMIT ?2",
+        ) else {
+            return Vec::new();
+        };
+        let limit = i64::try_from(limit.min(500)).unwrap_or(500);
+        stmt.query_map(params![filter.trim(), limit], |row| row.get::<_, String>(0))
+            .map(|rows| rows.filter_map(std::result::Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    /// The user's questions with how many times each was asked, most asked
+    /// first (then the newest): what the Ask box offers before anything is
+    /// typed, and how much a question's own history counts for it.
+    pub fn question_counts(&mut self, limit: usize) -> Vec<(String, u32)> {
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT TRIM(content) AS content, COUNT(*) AS times, MAX(id) AS last
+             FROM chat_messages
+             WHERE role = 'user' AND LENGTH(TRIM(content)) BETWEEN 2 AND 300
+             GROUP BY TRIM(content)
+             ORDER BY times DESC, last DESC
+             LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        let limit = i64::try_from(limit.min(1000)).unwrap_or(1000);
+        stmt.query_map(params![limit], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                u32::try_from(row.get::<_, i64>(1)?).unwrap_or(u32::MAX),
+            ))
+        })
+        .map(|rows| rows.filter_map(std::result::Result::ok).collect())
+        .unwrap_or_default()
+    }
+
     /// Load all messages for a session in insertion order, including tool calls.
     pub fn load_session(&mut self, session_id: i64) -> Vec<StoredMessage> {
         let Ok(mut stmt) = self.conn.prepare(
@@ -513,6 +720,115 @@ fn unix_ms() -> i64 {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn small_talk_is_told_from_questions() {
+        for t in ["hey", "Hey, how are you?", "thanks!", "ok", "good morning", "hi there"] {
+            assert!(is_small_talk(t), "{t}");
+        }
+        for t in [
+            "how to focus?",
+            "How focused am I?",
+            "hey, summarize my day",
+            "Why am I tired?",
+        ] {
+            assert!(!is_small_talk(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_chat_is_named_by_its_first_real_question() {
+        let m = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            label_of("", &m(&["hey", "how focused was i this morning?"])),
+            ("How focused was i this morning?".into(), false)
+        );
+        assert_eq!(label_of("", &m(&["hey", "thanks"])), ("Hey".into(), true));
+        assert_eq!(label_of("My title", &m(&["hey"])), ("My title".into(), true));
+        let long = "please compare my focus today with yesterday and the whole of last week in detail";
+        let (l, _) = label_of("", &m(&[long]));
+        assert!(l.ends_with('…') && l.chars().count() <= 61, "{l}");
+        assert_eq!(label_of("", &[]), (String::new(), true));
+    }
+
+    #[test]
+    fn sessions_carry_their_label_and_last_use() {
+        let tmp = std::env::temp_dir().join(format!("skill_chat_labels_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::create_dir_all(&tmp);
+        let mut store = ChatStore::open(&tmp).expect("store");
+        let a = store.new_session();
+        store.save_message(a, "user", "hey", None);
+        store.save_message(a, "assistant", "Hi!", None);
+        let b = store.new_session();
+        store.save_message(b, "user", "hello", None);
+        store.save_message(b, "user", "why am I tired today?", None);
+        let list = store.list_sessions();
+        let find = |id| list.iter().find(|s| s.id == id).unwrap();
+        assert_eq!((find(a).label.as_str(), find(a).trivial), ("Hey", true));
+        assert_eq!(
+            (find(b).label.as_str(), find(b).trivial),
+            ("Why am I tired today?", false)
+        );
+        assert!(find(b).last_at >= find(b).created_at);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn question_counts_put_the_most_asked_first() {
+        let tmp = std::env::temp_dir().join(format!("skill_chat_counts_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::create_dir_all(&tmp);
+        let mut store = ChatStore::open(&tmp).expect("store");
+        let a = store.new_session();
+        store.save_message(a, "user", "How focused am I?", None);
+        store.save_message(a, "assistant", "How focused am I?", None);
+        store.save_message(a, "user", "Why am I tired?", None);
+        store.save_message(a, "user", " How focused am I? ", None);
+        store.save_message(a, "user", "Am I stressed?", None);
+        assert_eq!(
+            store.question_counts(10),
+            [
+                ("How focused am I?".to_string(), 2),
+                ("Am I stressed?".into(), 1),
+                ("Why am I tired?".into(), 1)
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn recent_questions_are_distinct_newest_first_prefix_first() {
+        let tmp = std::env::temp_dir().join(format!("skill_chat_questions_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::create_dir_all(&tmp);
+        let mut store = ChatStore::open(&tmp).expect("store");
+        let a = store.new_session();
+        store.save_message(a, "user", "How focused am I?", None);
+        store.save_message(a, "assistant", "How focused: 80", None);
+        store.save_message(a, "user", "Why am I tired?", None);
+        let b = store.new_session();
+        store.save_message(b, "user", "  How focused am I?  ", None); // again, later
+        store.save_message(b, "user", "Am I focused now?", None);
+        store.save_message(b, "user", &"x".repeat(400), None); // a paste
+
+        assert_eq!(
+            store.recent_questions("", 10),
+            ["Am I focused now?", "How focused am I?", "Why am I tired?"]
+        );
+        // Starting with the text first, then containing it; any case.
+        assert_eq!(store.recent_questions("how foc", 10), ["How focused am I?"]);
+        assert_eq!(
+            store.recent_questions("FOCUSED", 10),
+            ["Am I focused now?", "How focused am I?"]
+        );
+        assert_eq!(
+            store.recent_questions("am", 10),
+            ["Am I focused now?", "How focused am I?", "Why am I tired?"]
+        );
+        assert_eq!(store.recent_questions("", 1).len(), 1);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn test_save_and_load_messages() {

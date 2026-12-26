@@ -41,16 +41,7 @@ sudo apt install -y \
 > fails at the final link with `cannot find -lopenblas` (x86_64 and aarch64
 > alike; on aarch64/Raspberry Pi it also gates the linalg fallback).
 
-## 2) Node.js (LTS) + npm
-
-Install from [https://nodejs.org](https://nodejs.org) (LTS recommended), then verify:
-
-```bash
-node -v
-npm -v
-```
-
-## 3) Rust toolchain
+## 2) Rust toolchain
 
 Install Rust with rustup:
 
@@ -67,7 +58,7 @@ rustc -V
 cargo -V
 ```
 
-## 4) Window, tray and audio libraries
+## 3) Window, tray and audio libraries
 
 The app draws with wgpu (Vulkan or GL) through winit (X11 or Wayland); its
 tray icon runs on GTK with an appindicator; shortcuts and the clipboard use
@@ -87,7 +78,7 @@ At run time the tray needs `libayatana-appindicator3-1` (or the older
 `libappindicator3-1`); without it the app runs without a tray icon, and
 closing the window quits it.
 
-## 5) Bluetooth / device communication deps
+## 4) Bluetooth / device communication deps
 
 NeuroSkill uses BLE on Linux (BlueZ stack):
 
@@ -98,7 +89,7 @@ sudo apt install -y \
   dbus
 ```
 
-## 6) GPU backends (LLM)
+## 5) GPU backends (LLM)
 
 Product Linux builds compile **both** CUDA and wgpu (`--features linux`).
 No CUDA toolkit is required on the build machine (rlx-cuda / cudarc
@@ -111,7 +102,7 @@ On a Raspberry Pi, `auto` means CPU; see [`RASPBERRY_PI.md`](RASPBERRY_PI.md).
 No Vulkan SDK is needed to build: wgpu loads the system Vulkan loader
 (`libvulkan1`, shipped with Mesa / the GPU driver) at run time.
 
-## 7) Optional local tooling
+## 6) Optional local tooling
 
 Useful for diagnostics in this repo:
 
@@ -122,21 +113,19 @@ curl https://install.duckdb.org | sh
 
 (`scripts/verify_day_store.sh` uses the `duckdb` CLI. Quit NeuroSkill first: DuckDB allows one writer per database.)
 
-## 8) Build after prerequisites are installed
+## 7) Build after prerequisites are installed
 
 From the repo root:
 
 ```bash
-npm install
-
 # The app (the daemon inside) + skill-tty, release
-npm run build
+scripts/cli.sh build
 
 # Portable tarball: NeuroSkill/ with neuroskill, resources/, skill-tty
-npm run dist:linux -- --target x86_64-unknown-linux-gnu --skip-build
+scripts/cli.sh dist linux --target x86_64-unknown-linux-gnu --skip-build
 
 # .deb + .rpm with system tools (dpkg-deb + rpmbuild), reusing the build
-npm run dist:linux:system -- --target x86_64-unknown-linux-gnu --skip-build
+scripts/cli.sh dist linux-system --target x86_64-unknown-linux-gnu --skip-build
 ```
 
 Notes:
@@ -166,7 +155,7 @@ If the app otherwise works, this warning is typically non-fatal.
 To force a software-rendering fallback in dev:
 
 ```bash
-LIBGL_ALWAYS_SOFTWARE=1 npm run dev
+LIBGL_ALWAYS_SOFTWARE=1 scripts/cli.sh dev
 ```
 
 ### `Failed to load ayatana-appindicator3 or appindicator3 dynamic library`
@@ -177,7 +166,7 @@ Install the tray runtime dependency and retry:
 sudo apt install -y libayatana-appindicator3-1
 # fallback package on some Ubuntu images:
 # sudo apt install -y libappindicator3-1
-npm run dev
+scripts/cli.sh dev
 ```
 
 ### `[input-monitor] xprintidle not found`

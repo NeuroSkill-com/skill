@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! LLM configuration types — shared between the skill-llm crate and the
 //! main application.
 
@@ -177,6 +177,18 @@ pub struct LlmConfig {
     #[serde(default = "default_gpu_memory_gen_threshold")]
     pub gpu_memory_gen_threshold: f64,
 
+    /// What suggests the rest of a question in the Ask box. The instant local
+    /// model always comes first; the models are opt-in (the tiny one is a
+    /// 0.3 GB download).
+    #[serde(default)]
+    pub suggest: SuggestMode,
+
+    /// The model editors chat with for code (`role: "code"` requests: the
+    /// VS Code extension's chat), loaded beside Ask's when it is another
+    /// file. Empty: the same model as Ask.
+    #[serde(default = "default_code_model")]
+    pub code_model: String,
+
     // ── Model metadata (populated by init.rs from the catalog entry) ──────────
     /// Model parameter count in billions (e.g. 7.0 for a 7B model).
     /// Used at runtime to estimate memory for dynamic context resizing.
@@ -342,6 +354,24 @@ impl LlmConfig {
     }
 }
 
+/// Qwen2.5-Coder 7B: code-specialised, tool-capable, 4.7 GB.
+pub fn default_code_model() -> String {
+    "Qwen2.5.1-Coder-7B-Instruct-Q4_K_M.gguf".into()
+}
+
+/// What suggests the rest of a question in the Ask box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestMode {
+    /// The instant local model only: past questions and a bank, no model.
+    #[default]
+    Local,
+    /// Then a tiny model of its own (Gemma 3 270M), for what nothing local fits.
+    Tiny,
+    /// Then the chat model too, when it is loaded and the tiny one has nothing.
+    Full,
+}
+
 impl Default for LlmConfig {
     fn default() -> Self {
         Self {
@@ -366,6 +396,8 @@ impl Default for LlmConfig {
             offload_kqv: default_offload_kqv(),
             gpu_memory_threshold: default_gpu_memory_threshold(),
             gpu_memory_gen_threshold: default_gpu_memory_gen_threshold(),
+            suggest: SuggestMode::default(),
+            code_model: default_code_model(),
             params_b: 0.0,
             quant: String::new(),
             max_context_length: 0,

@@ -3,11 +3,26 @@ name = "skill-db"
 version = "0.0.1"
 edition = "2021"
 license = "GPL-3.0-only"
-description = "DuckDB instance registry and one-time SQLite import shared by the NeuroSkill stores"
+description = "Embedded SQL stores for NeuroSkill: DataFusion over in-memory Arrow tables, persisted as Parquet + a write-ahead log"
+
+[features]
+default = ["legacy-duckdb"]
+# One-time import of the `*.duckdb` files earlier releases wrote. Brings the
+# DuckDB C++ library back; drop once no supported release still wrote them.
+legacy-duckdb = ["dep:duckdb"]
 
 [dependencies]
 anyhow = { workspace = true }
-duckdb = { workspace = true }
+datafusion = { workspace = true }
+parquet = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+crc32fast = "1"
+futures = "0.3"
+async-trait = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+libc = "0.2"
+duckdb = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

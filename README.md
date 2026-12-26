@@ -41,7 +41,7 @@ Windows, CUDA or Vulkan on Linux. Without a usable GPU they run on the CPU.
 ## Supported devices
 
 <!-- AUTO-GENERATED:SUPPORTED_DEVICES:START -->
-<!-- Run: npm run sync:readme:supported -->
+<!-- Run: scripts/cli.sh sync readme -->
 - **ANT Neuro:** eego 8, eego 24, eego 64, eego mylab, eego sport, eego rt, eego hub
 - **AttentivU:** AttentivU Glasses *(iOS bridge only)*
 - **AWEAR:** AWEAR EEG
@@ -73,7 +73,7 @@ Plus any compatible **LSL** source (e.g. BrainFlow, MATLAB, pylsl).
 Canonical source: `catalogs/exg_catalog.json`
 
 <!-- AUTO-GENERATED:SUPPORTED_MODELS:START -->
-<!-- Run: npm run sync:readme:supported -->
+<!-- Run: scripts/cli.sh sync readme -->
 - **ZUNA** (`Zyphra/ZUNA`)
 - **LUNA Base** (`PulpBio/LUNA`)
 - **LUNA Large** (`PulpBio/LUNA`)
@@ -125,31 +125,31 @@ Long-form documentation lives in `./docs`:
 
 ## Development (quickstart)
 
-Product version lives in the repo-root [`VERSION`](VERSION) file (`npm run bump`
+Product version lives in the repo-root [`VERSION`](VERSION) file (`scripts/cli.sh bump`
 mirrors it into the Cargo workspace version). Release builds enable one OS
 umbrella feature (`apple` / `linux` / `windows`). PR CI runs
 clippy/tests; signed product builds run on release tags or Preview Build.
 Details: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-`npm run setup` checks that Rust is installed, offers to install Node.js 22 into
-`~/.local` if it is missing or older than 22.17, offers to install CMake, protoc
-and the other native build tools (Homebrew on macOS, the system package manager
-on Linux), and installs the scripts' JavaScript dependencies with
-`npm ci`, the same way CI does. On Windows, follow
+`scripts/cli.sh setup` checks that Rust is installed, offers to install CMake,
+protoc and the other native build tools (Homebrew on macOS, the system package
+manager on Linux), and points git at the repo's hooks. The project's commands
+are Rust too (`cargo xtask`, which `scripts/cli.sh` runs), so Rust is all they
+need. On Windows, follow
 [docs/WINDOWS.md](docs/WINDOWS.md) instead.
 
 Install the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) (`curl -LsSf https://hf.co/cli/install.sh | bash` on macOS/Linux, `powershell -ExecutionPolicy ByPass -c "irm https://hf.co/cli/install.ps1 | iex"` on Windows), then:
 
 ```bash
-npm run setup -- --yes
+scripts/cli.sh setup --yes
 hf download Zyphra/ZUNA
-npm run dev        # cargo run -p skill-app
+scripts/cli.sh dev        # cargo run -p skill-app
 ```
 
 Build a release app bundle:
 
 ```bash
-npm run dist:mac   # or dist:linux; dist:win on Windows
+scripts/cli.sh dist mac   # or dist:linux; dist:win on Windows
 ```
 
 ## License

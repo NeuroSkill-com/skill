@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -77,7 +77,7 @@ const onboarding: Record<string, string> = {
   "onboarding.calibrationSkip": "건너뛰고 나중에 트레이 메뉴나 설정에서 캘리브레이션할 수 있습니다.",
   "onboarding.modelsTitle": "권장 모델 다운로드",
   "onboarding.modelsBody":
-    "최상의 로컬 경험을 위해 지금 다운로드하세요: Qwen3.5 4B (Q4_K_M), ZUNA 인코더, NeuTTS, Kitten TTS.",
+    "최상의 로컬 경험을 위해 지금 다운로드하세요: Qwen3.5 4B (Q4_K_M), ZUNA 인코더, NeuTTS.",
   "onboarding.models.downloadAll": "권장 세트 다운로드",
   "onboarding.models.download": "다운로드",
   "onboarding.models.downloading": "다운로드 중…",
@@ -88,8 +88,6 @@ const onboarding: Record<string, string> = {
   "onboarding.models.zunaDesc": "EEG 임베딩, 시맨틱 기록, 하위 뇌 상태 분석에 필요합니다.",
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc": "더 나은 품질과 음성 복제를 지원하는 권장 다국어 음성 엔진.",
-  "onboarding.models.kittenTitle": "Kitten TTS",
-  "onboarding.models.kittenDesc": "가벼운 고속 음성 백엔드, 빠른 대체 수단 및 저사양 시스템에 유용합니다.",
   "onboarding.models.ocrTitle": "OCR 모델",
   "onboarding.models.ocrDesc":
     "스크린샷에서 텍스트를 추출하기 위한 텍스트 감지 + 인식 모델. 캡처한 화면에서 텍스트 검색이 가능합니다 (각 ~10 MB).",

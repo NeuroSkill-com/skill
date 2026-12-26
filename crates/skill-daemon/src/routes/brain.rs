@@ -82,6 +82,13 @@ struct DayRequest {
     day_start: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileStatsRequest {
+    path: String,
+    since: Option<u64>,
+}
+
 // ── Router ───────────────────────────────────────────────────────────────────
 
 pub fn router() -> Router<AppState> {
@@ -99,6 +106,7 @@ pub fn router() -> Router<AppState> {
         .route("/brain/struggle-predict", post(struggle_predict))
         .route("/brain/interruption-recovery", post(interruption_recovery))
         .route("/brain/code-eeg", post(code_eeg))
+        .route("/brain/file-stats", post(file_stats))
         .route("/brain/terminal-impact", post(terminal_impact))
         .route("/brain/context-cost", post(context_cost))
         .route("/brain/terminal-commands", post(terminal_commands))
@@ -262,6 +270,18 @@ async fn code_eeg(State(state): State<AppState>, Json(req): Json<SinceRequest>) 
     let since = req.since.unwrap_or(0);
     run_query(&state, move |s| {
         serde_json::to_value(s.code_eeg_correlation(since)).unwrap_or_default()
+    })
+    .await
+}
+
+/// One file: time, edits, EEG focus beside the overall focus, per day, AI use.
+async fn file_stats(
+    State(state): State<AppState>,
+    Json(req): Json<FileStatsRequest>,
+) -> BrainResult<serde_json::Value> {
+    let since = req.since.unwrap_or(0);
+    run_query(&state, move |s| {
+        serde_json::to_value(s.file_stats(&req.path, since)).unwrap_or_default()
     })
     .await
 }

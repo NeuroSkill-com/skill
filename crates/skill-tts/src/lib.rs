@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! `skill-tts` — TTS engine extracted from the NeuroSkill monolith.
 //!
 //! This crate contains:
@@ -230,7 +230,7 @@ impl TtsProgressEvent {
 
 // ─── espeak-ng data path (legacy stubs) ───────────────────────────────────────
 //
-// kittentts 0.3.0+ and neutts 0.1.0+ bundle espeak-ng data as pure Rust
+// NeuTTS phonemises with espeak-ng-rs, which bundles its data as pure Rust
 // crates (espeak-ng-data-dicts, espeak-ng-data-phonemes).  No external
 // espeak-ng-data directory or C library is needed.
 

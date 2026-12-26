@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Synthesize a fixed sentence with each pluggable engine and write WAVs for an
 //! **external** Whisper intelligibility check (ignored — downloads models).
 //!

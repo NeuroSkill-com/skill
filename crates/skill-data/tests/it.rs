@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 //! One integration-test binary for the whole crate.
 //!
@@ -15,6 +15,8 @@
 mod embeddings_unix_ms_migration_tests;
 #[path = "hooks_log_tests.rs"]
 mod hooks_log_tests;
+#[path = "import_real_duckdb.rs"]
+mod import_real_duckdb;
 #[path = "import_real_stores.rs"]
 mod import_real_stores;
 #[path = "screenshot_store_tests.rs"]

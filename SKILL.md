@@ -1,7 +1,7 @@
 # NeuroSkill™ CLI — Complete Reference
 
 NeuroSkill™ exposes a real-time EEG analysis API through a local WebSocket server and an HTTP tunnel.
-The `cli.ts` script is the fastest way to query it from a terminal, shell script, or any
+The `neuroskill` CLI (`npx neuroskill`) is the fastest way to query it from a terminal, shell script, or any
 automation pipeline.
 
 ---
@@ -113,7 +113,7 @@ NeuroSkill™ runs a local server (auto-discovered via mDNS or `lsof`).  All com
 
 ```
 # Force WebSocket:
-node cli.ts status --ws
+npx neuroskill status --ws
 
 # Direct WebSocket from any language (wscat example):
 wscat -c ws://127.0.0.1:8375
@@ -130,7 +130,7 @@ wscat -c ws://127.0.0.1:8375
 
 ```bash
 # Force HTTP:
-node cli.ts status --http
+npx neuroskill status --http
 
 # curl equivalent of every CLI command:
 curl -s -X POST http://127.0.0.1:8375/ \
@@ -157,7 +157,7 @@ The CLI finds the port automatically via:
 3. `lsof` / `pgrep` fallback (probes each TCP LISTEN port)
 
 ```bash
-node cli.ts status --port 62853    # skip discovery entirely
+npx neuroskill status --port 62853    # skip discovery entirely
 ```
 
 ---
@@ -165,20 +165,17 @@ node cli.ts status --port 62853    # skip discovery entirely
 ## Quick Start
 
 ```bash
-# Prerequisites (run once):
-npm install
-
 # Snapshot of everything:
-node cli.ts status
+npx neuroskill status
 
 # Pipe-friendly JSON output:
-node cli.ts status --json | jq '.scores'
+npx neuroskill status --json | jq '.scores'
 
 # Print full help with examples:
-node cli.ts --help
+npx neuroskill --help
 ```
 
-> **Aliases:** `node cli.ts`, `npx tsx cli.ts`, and `./cli.ts` (after `chmod +x`) all work.
+> Installed globally (`npm install -g neuroskill`), it is just `neuroskill`.
 
 ---
 
@@ -193,9 +190,9 @@ The underlying raw JSON response is **not printed** — it is discarded after th
 summary is rendered.
 
 ```bash
-node cli.ts status        # colored summary, no JSON
-node cli.ts session 0     # trend table, no JSON
-node cli.ts sleep         # stage counts, no JSON
+npx neuroskill status        # colored summary, no JSON
+npx neuroskill session 0     # trend table, no JSON
+npx neuroskill sleep         # stage counts, no JSON
 ```
 
 This is the fastest way to read results at a glance, but data that the summary
@@ -213,11 +210,11 @@ Informational lines (transport, connection, mDNS discovery) go to **stderr** and
 never pollute the JSON stream.
 
 ```bash
-node cli.ts status --json                            # full JSON, no summary
-node cli.ts status --json | jq '.scores.relaxation'     # pipe to jq
-node cli.ts sleep  --json | jq '.summary'
-node cli.ts search --json | jq '.result.results[0].neighbors'
-node cli.ts umap   --json | jq '.result.points | length'
+npx neuroskill status --json                            # full JSON, no summary
+npx neuroskill status --json | jq '.scores.relaxation'     # pipe to jq
+npx neuroskill sleep  --json | jq '.summary'
+npx neuroskill search --json | jq '.result.results[0].neighbors'
+npx neuroskill umap   --json | jq '.result.points | length'
 ```
 
 Use `--json` whenever you need to pipe output to another tool, parse it in a
@@ -231,11 +228,11 @@ Both `print()` and `printResult()` fire. The human-readable summary prints first
 then the complete colorized JSON response is appended below it.
 
 ```bash
-node cli.ts status       --full   # summary + full colorized JSON
-node cli.ts session 0    --full   # trend table + raw first/second/trends objects
-node cli.ts sleep        --full   # stage counts + full epochs[] array
-node cli.ts umap         --full   # cluster analysis + full points[] array
-node cli.ts search       --full   # match summary + all neighbors for every query epoch
+npx neuroskill status       --full   # summary + full colorized JSON
+npx neuroskill session 0    --full   # trend table + raw first/second/trends objects
+npx neuroskill sleep        --full   # stage counts + full epochs[] array
+npx neuroskill umap         --full   # cluster analysis + full points[] array
+npx neuroskill search       --full   # match summary + all neighbors for every query epoch
 ```
 
 `--full` is the inspection mode: use it when you want to see which exact fields the
@@ -269,15 +266,15 @@ summary**. It is only visible with `--full` (colorized) or `--json` (plain).
 | `screenshots` | object | Screenshot/OCR summary counts: `total`, `with_embedding`, `with_ocr`, `with_ocr_embedding`. Also `top_apps_all_time` and `top_apps_24h` arrays (each: `{ app_name, count }`). |
 
 ```bash
-node cli.ts status --json | jq '.history.today_vs_avg'
-node cli.ts status --json | jq '.calibration.actions'
-node cli.ts status --json | jq '.labels.recent'
-node cli.ts status --json | jq '.hooks.latest_trigger'
-node cli.ts status --json | jq '.apps.top_all_time[:5]'
-node cli.ts status --json | jq '.apps.top_24h'
-node cli.ts status --json | jq '.labels.top_all_time'
-node cli.ts status --json | jq '.screenshots'
-node cli.ts status --json | jq '.screenshots.top_apps_24h'
+npx neuroskill status --json | jq '.history.today_vs_avg'
+npx neuroskill status --json | jq '.calibration.actions'
+npx neuroskill status --json | jq '.labels.recent'
+npx neuroskill status --json | jq '.hooks.latest_trigger'
+npx neuroskill status --json | jq '.apps.top_all_time[:5]'
+npx neuroskill status --json | jq '.apps.top_24h'
+npx neuroskill status --json | jq '.labels.top_all_time'
+npx neuroskill status --json | jq '.screenshots'
+npx neuroskill status --json | jq '.screenshots.top_apps_24h'
 ```
 
 #### `session`
@@ -290,10 +287,10 @@ node cli.ts status --json | jq '.screenshots.top_apps_24h'
 | `metrics` | object | All ~50 metric fields — the summary only prints a curated subset |
 
 ```bash
-node cli.ts session 0 --json | jq '.metrics'          # all metric averages
-node cli.ts session 0 --json | jq '.trends'           # all trend directions
-node cli.ts session 0 --json | jq '{r1: .first.relaxation, r2: .second.relaxation}'
-node cli.ts session 0 --json | jq '[.trends | to_entries[] | select(.value == "up") | .key]'
+npx neuroskill session 0 --json | jq '.metrics'          # all metric averages
+npx neuroskill session 0 --json | jq '.trends'           # all trend directions
+npx neuroskill session 0 --json | jq '{r1: .first.relaxation, r2: .second.relaxation}'
+npx neuroskill session 0 --json | jq '[.trends | to_entries[] | select(.value == "up") | .key]'
 ```
 
 #### `sessions`
@@ -303,7 +300,7 @@ node cli.ts session 0 --json | jq '[.trends | to_entries[] | select(.value == "u
 | `sessions[]` | array | Raw session objects — the summary formats them into a table but the JSON contains the same data |
 
 ```bash
-node cli.ts sessions --json | jq '.sessions[0]'
+npx neuroskill sessions --json | jq '.sessions[0]'
 # → { "day": "20260224", "start_utc": 1740412800, "end_utc": 1740415510, "n_epochs": 541 }
 ```
 
@@ -316,10 +313,10 @@ node cli.ts sessions --json | jq '.sessions[0]'
 | `result.analysis.top_days` | array | `[["YYYYMMDD", count], …]` |
 
 ```bash
-node cli.ts search --json | jq '.result.results | length'          # query epoch count
-node cli.ts search --json | jq '.result.results[0].neighbors'      # all neighbors for epoch 0
-node cli.ts search --json | jq '[.result.results[].neighbors[]] | sort_by(.distance) | .[0]'
-node cli.ts search --json | jq '.result.analysis.temporal_distribution'
+npx neuroskill search --json | jq '.result.results | length'          # query epoch count
+npx neuroskill search --json | jq '.result.results[0].neighbors'      # all neighbors for epoch 0
+npx neuroskill search --json | jq '[.result.results[].neighbors[]] | sort_by(.distance) | .[0]'
+npx neuroskill search --json | jq '.result.analysis.temporal_distribution'
 ```
 
 #### `compare`
@@ -333,11 +330,11 @@ node cli.ts search --json | jq '.result.analysis.temporal_distribution'
 | `umap` | object | Enqueued job info: `job_id`, `estimated_secs`, `n_a`, `n_b` |
 
 ```bash
-node cli.ts compare --json | jq '.a'                         # all metrics for A
-node cli.ts compare --json | jq '.b'                         # all metrics for B
-node cli.ts compare --json | jq '.insights.deltas'           # every metric delta
-node cli.ts compare --json | jq '.insights.deltas | to_entries | sort_by(.value.pct) | reverse'
-node cli.ts compare --json | jq '.umap.job_id'               # use with umap --json
+npx neuroskill compare --json | jq '.a'                         # all metrics for A
+npx neuroskill compare --json | jq '.b'                         # all metrics for B
+npx neuroskill compare --json | jq '.insights.deltas'           # every metric delta
+npx neuroskill compare --json | jq '.insights.deltas | to_entries | sort_by(.value.pct) | reverse'
+npx neuroskill compare --json | jq '.umap.job_id'               # use with umap --json
 ```
 
 #### `sleep`
@@ -347,10 +344,10 @@ node cli.ts compare --json | jq '.umap.job_id'               # use with umap --j
 | `epochs[]` | array | Per-epoch classification: `{ utc, stage, rel_delta, rel_theta, rel_alpha, rel_beta }` for every 5-second window. Can be thousands of entries for a full night. |
 
 ```bash
-node cli.ts sleep --json | jq '.epochs | length'             # total epochs
-node cli.ts sleep --json | jq '.epochs[0]'                   # first epoch
-node cli.ts sleep --json | jq '[.epochs[] | select(.stage == 3)] | length'  # N3 epochs
-node cli.ts sleep --json | jq '[.epochs[] | {utc: .utc, stage: .stage}]'    # hypnogram data
+npx neuroskill sleep --json | jq '.epochs | length'             # total epochs
+npx neuroskill sleep --json | jq '.epochs[0]'                   # first epoch
+npx neuroskill sleep --json | jq '[.epochs[] | select(.stage == 3)] | length'  # N3 epochs
+npx neuroskill sleep --json | jq '[.epochs[] | {utc: .utc, stage: .stage}]'    # hypnogram data
 ```
 
 #### `umap`
@@ -360,11 +357,11 @@ node cli.ts sleep --json | jq '[.epochs[] | {utc: .utc, stage: .stage}]'    # hy
 | `result.points[]` | array | 3D coordinates for every embedding epoch: `{ x, y, z, session, utc, label? }`. Typically 500–2000+ entries. |
 
 ```bash
-node cli.ts umap --json | jq '.result.points | length'
-node cli.ts umap --json | jq '.result.points[0]'
+npx neuroskill umap --json | jq '.result.points | length'
+npx neuroskill umap --json | jq '.result.points[0]'
 # → { "x": 1.23, "y": -0.45, "z": 2.01, "session": "A", "utc": 1740380105 }
-node cli.ts umap --json | jq '[.result.points[] | select(.session == "B")]'
-node cli.ts umap --json | jq '[.result.points[] | select(.label != null)]'  # labeled points only
+npx neuroskill umap --json | jq '[.result.points[] | select(.session == "B")]'
+npx neuroskill umap --json | jq '[.result.points[] | select(.label != null)]'  # labeled points only
 ```
 
 #### `search-labels`
@@ -375,9 +372,9 @@ node cli.ts umap --json | jq '[.result.points[] | select(.label != null)]'  # la
 | `results[].context` | string | Long-context string (if set) — only a truncated preview is shown in the summary |
 
 ```bash
-node cli.ts search-labels "deep focus" --json | jq '.results[0].eeg_metrics'
-node cli.ts search-labels "stress" --json | jq '[.results[].eeg_metrics.tbr]'
-node cli.ts search-labels "meditation" --json | jq '.results[0].context'
+npx neuroskill search-labels "deep focus" --json | jq '.results[0].eeg_metrics'
+npx neuroskill search-labels "stress" --json | jq '[.results[].eeg_metrics.tbr]'
+npx neuroskill search-labels "meditation" --json | jq '.results[0].context'
 ```
 
 #### `interactive`
@@ -399,14 +396,14 @@ node cli.ts search-labels "meditation" --json | jq '.results[0].context'
 | `nodes[].ocr_similarity` | number | Cosine similarity between query and OCR text (screenshot nodes only) |
 
 ```bash
-node cli.ts interactive "deep focus" --json | jq '.nodes | length'
-node cli.ts interactive "meditation" --json | jq '.edges | map(.kind) | unique'
-node cli.ts interactive "anxiety" --json | jq '[.nodes[] | select(.kind == "text_label") | .text]'
-node cli.ts interactive "coding" --json | jq '[.nodes[] | select(.kind == "screenshot") | {file: .filename, app: .app_name}]'
-node cli.ts interactive "focus" --dot | dot -Tsvg > graph.svg   # visualize with graphviz
-node cli.ts interactive "stress" --dot | dot -Tpng > graph.png
-node cli.ts interactive "relaxed" --json | jq '.dot' -r | dot -Tsvg > graph.svg  # same via --json
-node cli.ts interactive "work" --json | jq '.svg_3d' -r > graph_3d.svg          # 3D perspective SVG
+npx neuroskill interactive "deep focus" --json | jq '.nodes | length'
+npx neuroskill interactive "meditation" --json | jq '.edges | map(.kind) | unique'
+npx neuroskill interactive "anxiety" --json | jq '[.nodes[] | select(.kind == "text_label") | .text]'
+npx neuroskill interactive "coding" --json | jq '[.nodes[] | select(.kind == "screenshot") | {file: .filename, app: .app_name}]'
+npx neuroskill interactive "focus" --dot | dot -Tsvg > graph.svg   # visualize with graphviz
+npx neuroskill interactive "stress" --dot | dot -Tpng > graph.png
+npx neuroskill interactive "relaxed" --json | jq '.dot' -r | dot -Tsvg > graph.svg  # same via --json
+npx neuroskill interactive "work" --json | jq '.svg_3d' -r > graph_3d.svg          # 3D perspective SVG
 ```
 
 ---
@@ -422,7 +419,7 @@ Like `notify`, `say` produces only a one-line confirmation in default mode.
 | `voice` | string | Voice name used (only present when `--voice` was specified) |
 
 ```bash
-node cli.ts say "Eyes open" --json
+npx neuroskill say "Eyes open" --json
 # → { "command": "say", "ok": true, "spoken": "Eyes open" }
 ```
 
@@ -440,8 +437,8 @@ the full profile objects with all actions, durations, and settings.
 | `profiles[].auto_start` | boolean | Whether the profile auto-starts on window open |
 
 ```bash
-node cli.ts calibrations --json | jq '.profiles[0].actions'
-node cli.ts calibrations get 3 --json | jq '.profile'
+npx neuroskill calibrations --json | jq '.profiles[0].actions'
+npx neuroskill calibrations get 3 --json | jq '.profile'
 ```
 
 ---
@@ -461,7 +458,7 @@ raw fields are only visible via `--json`.
 | `os_active` | boolean | Whether the OS reports DND as active |
 
 ```bash
-node cli.ts dnd --json | jq '{avg: .avg_score, threshold: .threshold, active: .dnd_active}'
+npx neuroskill dnd --json | jq '{avg: .avg_score, threshold: .threshold, active: .dnd_active}'
 ```
 
 ---
@@ -477,11 +474,11 @@ The entire JSON confirmation from the server is suppressed in default mode.
 | `command` | string | Echo of the command name (`"notify"`) |
 
 ```bash
-node cli.ts notify "done" --full
+npx neuroskill notify "done" --full
 # default output:  ⚡ notify "done"
 # --full appends:  { "command": "notify", "ok": true }
 
-node cli.ts notify "done" --json
+npx neuroskill notify "done" --json
 # → { "command": "notify", "ok": true }
 ```
 
@@ -490,7 +487,7 @@ or `--json` is only useful when you need the confirmation in a script:
 
 ```bash
 # Verify notification was delivered before continuing a script:
-node cli.ts notify "build finished" --json | jq -e '.ok' > /dev/null \
+npx neuroskill notify "build finished" --json | jq -e '.ok' > /dev/null \
   && echo "notification sent" || echo "notification failed"
 ```
 
@@ -508,7 +505,7 @@ profiles with their actions, durations, and settings** — is consumed internall
 
 ```bash
 # See all profiles and their full action sequences:
-node cli.ts raw '{"command":"list_calibrations"}' --json
+npx neuroskill raw '{"command":"list_calibrations"}' --json
 # or:
 curl -s -X POST http://127.0.0.1:8375/ \
   -H "Content-Type: application/json" \
@@ -546,21 +543,21 @@ The actual calibration trigger response is suppressed in default mode, just like
 | `command` | string | Echo of the command name (`"run_calibration"`) |
 
 ```bash
-node cli.ts calibrate --full
+npx neuroskill calibrate --full
 # default output:
 #   ⚡ calibrate
 #   profile: Eyes Open/Closed  (a1b2c3d4-…)
 # --full appends:
 #   { "command": "run_calibration", "ok": true }
 
-node cli.ts calibrate --json
+npx neuroskill calibrate --json
 # → { "command": "run_calibration", "ok": true }
 
 # Check all available profile names without starting calibration:
-node cli.ts raw '{"command":"list_calibrations"}' --json | jq '[.profiles[].name]'
+npx neuroskill raw '{"command":"list_calibrations"}' --json | jq '[.profiles[].name]'
 
 # Verify calibration started in a script:
-node cli.ts calibrate --profile "Eyes Open" --json | jq -e '.ok' > /dev/null \
+npx neuroskill calibrate --profile "Eyes Open" --json | jq -e '.ok' > /dev/null \
   && echo "calibration started" || echo "failed — is a Muse connected?"
 ```
 
@@ -577,16 +574,16 @@ The server confirmation is suppressed.
 | `command` | string | Echo of the command name (`"timer"`) |
 
 ```bash
-node cli.ts timer --full
+npx neuroskill timer --full
 # default output:  ⚡ timer
 # --full appends:  { "command": "timer", "ok": true }
 
-node cli.ts timer --json
+npx neuroskill timer --json
 # → { "command": "timer", "ok": true }
 
 # Use in a script after a calibration block:
-node cli.ts calibrate --json | jq -e '.ok' > /dev/null \
-  && node cli.ts timer --json | jq -e '.ok' > /dev/null \
+npx neuroskill calibrate --json | jq -e '.ok' > /dev/null \
+  && npx neuroskill timer --json | jq -e '.ok' > /dev/null \
   && echo "calibration + timer both started"
 ```
 
@@ -600,9 +597,9 @@ node cli.ts calibrate --json | jq -e '.ok' > /dev/null \
 | hook events | objects | Full `{ event: "hook", payload: { hook, scenario, distance, label_id, label_text, triggered_at_utc, command, text, context } }` for each Proactive Hook trigger — the summary shows hook name, distance, and matched label; `--json` gives the complete payload for scripting. |
 
 ```bash
-node cli.ts listen --seconds 10 --json | jq '[.[] | select(.event == "scores")]'
-node cli.ts listen --seconds 5  --json | jq '.[0]'   # first event in full
-node cli.ts listen --seconds 60 --json | jq '[.[] | select(.event == "hook") | .payload]'
+npx neuroskill listen --seconds 10 --json | jq '[.[] | select(.event == "scores")]'
+npx neuroskill listen --seconds 5  --json | jq '.[0]'   # first event in full
+npx neuroskill listen --seconds 60 --json | jq '[.[] | select(.event == "hook") | .payload]'
 ```
 
 ---
@@ -671,23 +668,23 @@ with a live timestamp header — no need for a shell loop:
 
 ```bash
 # Built-in polling (single connection, live updates):
-node cli.ts status --poll 5              # refresh every 5 s
-node cli.ts status --poll 10 --json      # JSON snapshot every 10 s (Ctrl+C to stop)
+npx neuroskill status --poll 5              # refresh every 5 s
+npx neuroskill status --poll 10 --json      # JSON snapshot every 10 s (Ctrl+C to stop)
 
 # One-shot snapshot:
-node cli.ts status --json
+npx neuroskill status --json
 
 # Manual shell loop (opens a new connection each time):
 while true; do
-  node cli.ts status --json | jq '.scores.relaxation'
+  npx neuroskill status --json | jq '.scores.relaxation'
   sleep 5
 done
 
 # Alert when focus drops below 0.4:
 while true; do
-  RELAX=$(node cli.ts status --json | jq '.scores.relaxation')
+  RELAX=$(npx neuroskill status --json | jq '.scores.relaxation')
   if (( $(echo "$FOCUS < 0.4" | bc -l) )); then
-    node cli.ts notify "Relaxation dropped" "Current: $FOCUS"
+    npx neuroskill notify "Relaxation dropped" "Current: $FOCUS"
   fi
   sleep 10
 done
@@ -834,24 +831,24 @@ Use `--poll <n>` to re-poll every N seconds over the same open connection
 (keeps the socket open; press Ctrl+C to stop).
 
 ```bash
-node cli.ts status
-node cli.ts status --json
-node cli.ts status --json | jq '.scores.relaxation'
-node cli.ts status --json | jq '.scores.bands'
-node cli.ts status --json | jq '.device.battery'
-node cli.ts status --json | jq '.signal_quality'
-node cli.ts status --json | jq '.sleep'
-node cli.ts status --json | jq '.history.current_streak_days'
-node cli.ts status --json | jq '.hooks'                      # hook summary + latest trigger
-node cli.ts status --json | jq '.hooks.latest_trigger'       # most recent hook trigger
-node cli.ts status --json | jq '.hooks.latest_trigger.hook'  # which hook fired last
-node cli.ts status --json | jq '.apps.top_24h'               # most-used apps in last 24h
-node cli.ts status --json | jq '.apps.top_all_time[:5]'      # top 5 apps all-time
-node cli.ts status --json | jq '.labels.top_all_time'        # most frequent label texts
-node cli.ts status --json | jq '.screenshots'                # screenshot/OCR counts
-node cli.ts status --json | jq '.screenshots.top_apps_24h'   # top screenshot apps (24h)
-node cli.ts status --poll 5              # refresh every 5 seconds
-node cli.ts status --poll 10 --json      # JSON snapshot every 10 seconds
+npx neuroskill status
+npx neuroskill status --json
+npx neuroskill status --json | jq '.scores.relaxation'
+npx neuroskill status --json | jq '.scores.bands'
+npx neuroskill status --json | jq '.device.battery'
+npx neuroskill status --json | jq '.signal_quality'
+npx neuroskill status --json | jq '.sleep'
+npx neuroskill status --json | jq '.history.current_streak_days'
+npx neuroskill status --json | jq '.hooks'                      # hook summary + latest trigger
+npx neuroskill status --json | jq '.hooks.latest_trigger'       # most recent hook trigger
+npx neuroskill status --json | jq '.hooks.latest_trigger.hook'  # which hook fired last
+npx neuroskill status --json | jq '.apps.top_24h'               # most-used apps in last 24h
+npx neuroskill status --json | jq '.apps.top_all_time[:5]'      # top 5 apps all-time
+npx neuroskill status --json | jq '.labels.top_all_time'        # most frequent label texts
+npx neuroskill status --json | jq '.screenshots'                # screenshot/OCR counts
+npx neuroskill status --json | jq '.screenshots.top_apps_24h'   # top screenshot apps (24h)
+npx neuroskill status --poll 5              # refresh every 5 seconds
+npx neuroskill status --poll 10 --json      # JSON snapshot every 10 seconds
 ```
 
 **HTTP:**
@@ -869,13 +866,13 @@ Full metric breakdown for a single recording session, with first-half → second
 Index `0` = most recent, `1` = previous, and so on.
 
 ```bash
-node cli.ts session          # most recent session (default: 0)
-node cli.ts session 0        # same
-node cli.ts session 1        # previous session
-node cli.ts session 2        # two sessions ago
-node cli.ts session --json
-node cli.ts session 1 --json | jq '.metrics.relaxation'
-node cli.ts session 0 --json | jq '{relaxation: .metrics.relaxation, hr: .metrics.hr, trend: .trends.relaxation}'
+npx neuroskill session          # most recent session (default: 0)
+npx neuroskill session 0        # same
+npx neuroskill session 1        # previous session
+npx neuroskill session 2        # two sessions ago
+npx neuroskill session --json
+npx neuroskill session 1 --json | jq '.metrics.relaxation'
+npx neuroskill session 0 --json | jq '{relaxation: .metrics.relaxation, hr: .metrics.hr, trend: .trends.relaxation}'
 ```
 
 **HTTP (two requests):**
@@ -952,12 +949,12 @@ List every recorded session across all days.  Sessions are contiguous embedding 
 (gap threshold: 120 seconds between epochs).
 
 ```bash
-node cli.ts sessions
-node cli.ts sessions --json
-node cli.ts sessions --json | jq '.sessions | length'
-node cli.ts sessions --json | jq '.sessions[0]'
-node cli.ts sessions --json | jq '[.sessions[] | {day, dur: (.end_utc - .start_utc)}]'
-node cli.ts sessions --trends              # show per-session metric trends
+npx neuroskill sessions
+npx neuroskill sessions --json
+npx neuroskill sessions --json | jq '.sessions | length'
+npx neuroskill sessions --json | jq '.sessions[0]'
+npx neuroskill sessions --json | jq '[.sessions[] | {day, dur: (.end_utc - .start_utc)}]'
+npx neuroskill sessions --trends              # show per-session metric trends
 ```
 
 **HTTP:**
@@ -1003,7 +1000,7 @@ curl -s -X POST http://127.0.0.1:8375/ \
 > **Getting Unix timestamps for other commands:**
 > ```bash
 > # Get start/end of the most recent session:
-> node cli.ts sessions --json | jq '{start: .sessions[0].start_utc, end: .sessions[0].end_utc}'
+> npx neuroskill sessions --json | jq '{start: .sessions[0].start_utc, end: .sessions[0].end_utc}'
 > ```
 
 ---
@@ -1017,10 +1014,10 @@ the response arrives before audio playback begins.
 Requires `espeak-ng` on PATH.  First run downloads a ~30 MB TTS model from HuggingFace Hub.
 
 ```bash
-node cli.ts say "Eyes open. Starting calibration."
-node cli.ts say "Break time. Next: Eyes Closed." --voice Jasper
-node cli.ts say "Calibration complete." --http
-node cli.ts say "Hello!" --json
+npx neuroskill say "Eyes open. Starting calibration."
+npx neuroskill say "Break time. Next: Eyes Closed." --voice Jasper
+npx neuroskill say "Calibration complete." --http
+npx neuroskill say "Hello!" --json
 ```
 
 **HTTP:**
@@ -1058,15 +1055,15 @@ Optional flags:
   the current time (useful for retrospective annotation).
 
 ```bash
-node cli.ts label "meditation start"
-node cli.ts label "eyes closed"
-node cli.ts label "feeling anxious"
-node cli.ts label "coffee just finished"
-node cli.ts label "task switch: coding → email"
-node cli.ts label "phone notification distracted me"
-node cli.ts label --json "focus block start"   # just print the label_id
-node cli.ts label "breathwork" --context "box breathing 4-4-4-4, 10 min"
-node cli.ts label "retrospective note" --at 1740412800
+npx neuroskill label "meditation start"
+npx neuroskill label "eyes closed"
+npx neuroskill label "feeling anxious"
+npx neuroskill label "coffee just finished"
+npx neuroskill label "task switch: coding → email"
+npx neuroskill label "phone notification distracted me"
+npx neuroskill label --json "focus block start"   # just print the label_id
+npx neuroskill label "breathwork" --context "box breathing 4-4-4-4, 10 min"
+npx neuroskill label "retrospective note" --at 1740412800
 ```
 
 **HTTP:**
@@ -1130,43 +1127,43 @@ Supports the following subcommands:
 
 ```bash
 # Status (default) — hooks with scenario + last trigger
-node cli.ts hooks
-node cli.ts hooks --json
-node cli.ts hooks --json | jq '.hooks[] | {name: .hook.name, scenario: .hook.scenario, last: .last_trigger.triggered_at_utc}'
+npx neuroskill hooks
+npx neuroskill hooks --json
+npx neuroskill hooks --json | jq '.hooks[] | {name: .hook.name, scenario: .hook.scenario, last: .last_trigger.triggered_at_utc}'
 
 # List raw hook rules
-node cli.ts hooks list
-node cli.ts hooks list --json
+npx neuroskill hooks list
+npx neuroskill hooks list --json
 
 # Add a new hook
-node cli.ts hooks add "Deep Work Guard" --keywords "focus,deep work,flow" --scenario cognitive --threshold 0.14
-node cli.ts hooks add "Stress Alert" --keywords "stress,anxious,overwhelmed" --scenario emotional --threshold 0.12
+npx neuroskill hooks add "Deep Work Guard" --keywords "focus,deep work,flow" --scenario cognitive --threshold 0.14
+npx neuroskill hooks add "Stress Alert" --keywords "stress,anxious,overwhelmed" --scenario emotional --threshold 0.12
 
 # Update an existing hook
-node cli.ts hooks update "Deep Work Guard" --keywords "focus,flow" --threshold 0.12
+npx neuroskill hooks update "Deep Work Guard" --keywords "focus,flow" --threshold 0.12
 
 # Enable / disable
-node cli.ts hooks enable "Deep Work Guard"
-node cli.ts hooks disable "Deep Work Guard"
+npx neuroskill hooks enable "Deep Work Guard"
+npx neuroskill hooks disable "Deep Work Guard"
 
 # Remove
-node cli.ts hooks remove "Deep Work Guard"
+npx neuroskill hooks remove "Deep Work Guard"
 
 # Suggest threshold from real EEG/label data
-node cli.ts hooks suggest "focus,deep work"
-node cli.ts hooks suggest "focus" --json | jq '.suggestion.suggested'
+npx neuroskill hooks suggest "focus,deep work"
+npx neuroskill hooks suggest "focus" --json | jq '.suggestion.suggested'
 
 # Scenario-focused quick examples:
 # cognitive: deep work overload guard
-node cli.ts hooks suggest "focus,deep work"
+npx neuroskill hooks suggest "focus,deep work"
 # emotional: stress-recovery style labels
-node cli.ts hooks suggest "stress,anxious,overwhelmed"
+npx neuroskill hooks suggest "stress,anxious,overwhelmed"
 # physical: fatigue/body-state style labels
-node cli.ts hooks suggest "fatigue,tired,slump"
+npx neuroskill hooks suggest "fatigue,tired,slump"
 
 # View hook trigger audit log
-node cli.ts hooks log --limit 20 --offset 0
-node cli.ts hooks log --json | jq '.rows[] | {ts: .triggered_at_utc, hook: (.hook_json|fromjson).name, scenario: (.hook_json|fromjson).scenario}'
+npx neuroskill hooks log --limit 20 --offset 0
+npx neuroskill hooks log --json | jq '.rows[] | {ts: .triggered_at_utc, hook: (.hook_json|fromjson).name, scenario: (.hook_json|fromjson).scenario}'
 ```
 
 **HTTP:**
@@ -1217,7 +1214,7 @@ EEG stream → 5 s epoch → embedding vector → cosine distance to hook refere
 
 **Step by step:**
 
-1. **Labels as reference patterns** — When you create labels (`node cli.ts label "deep focus"`),
+1. **Labels as reference patterns** — When you create labels (`npx neuroskill label "deep focus"`),
    the server embeds both the text and the surrounding EEG window.  Each hook's
    `keywords` are matched against label texts to build a set of reference EEG
    embeddings (up to `recent_limit` most recent matches).
@@ -1251,7 +1248,7 @@ This lets you build automation pipelines that react to your brain state in real 
 ```bash
 # ── React to hook triggers in a shell script ──────────────────────────────────
 # Listen for 5 minutes and act on any hook triggers:
-node cli.ts listen --seconds 300 --json | jq -c '.[] | select(.event == "hook") | .payload' | while read -r payload; do
+npx neuroskill listen --seconds 300 --json | jq -c '.[] | select(.event == "hook") | .payload' | while read -r payload; do
   HOOK=$(echo "$payload" | jq -r '.hook')
   DIST=$(echo "$payload" | jq -r '.distance')
   LABEL=$(echo "$payload" | jq -r '.label_text')
@@ -1260,7 +1257,7 @@ node cli.ts listen --seconds 300 --json | jq -c '.[] | select(.event == "hook") 
   # Run custom actions based on hook name:
   case "$HOOK" in
     "Deep Work Guard")
-      node cli.ts notify "Deep Focus Detected" "Distance: $DIST to '$LABEL'"
+      npx neuroskill notify "Deep Focus Detected" "Distance: $DIST to '$LABEL'"
       ;;
     "Stress Alert")
       osascript -e 'display notification "Take a break" with title "Stress Detected"'
@@ -1288,23 +1285,23 @@ EOF
 
 # ── End-to-end workflow: create labels, add hook, listen for triggers ─────────
 # 1. Record some EEG while in a specific state and label it:
-node cli.ts label "deep focus coding"
-node cli.ts label "deep concentration"
+npx neuroskill label "deep focus coding"
+npx neuroskill label "deep concentration"
 
 # 2. Create a hook that fires when your brain returns to that state:
-node cli.ts hooks add "Focus Mode" \
+npx neuroskill hooks add "Focus Mode" \
   --keywords "focus,concentration,deep" \
   --scenario cognitive \
   --threshold 0.15
 
 # 3. Verify the threshold makes sense:
-node cli.ts hooks suggest "focus,concentration,deep"
+npx neuroskill hooks suggest "focus,concentration,deep"
 
 # 4. Listen and watch for triggers:
-node cli.ts listen --seconds 300
+npx neuroskill listen --seconds 300
 
 # 5. Check the audit log after the session:
-node cli.ts hooks log --limit 10
+npx neuroskill hooks log --limit 10
 ```
 
 **Hook trigger event shape (WebSocket):**
@@ -1337,12 +1334,12 @@ Semantic (vector) search across all your EEG annotations.
 The query is embedded and compared against the label HNSW index.
 
 ```bash
-node cli.ts search-labels "deep focus"
-node cli.ts search-labels "relaxed meditation" --k 10
-node cli.ts search-labels "anxiety" --mode context
-node cli.ts search-labels "flow state" --mode both --k 5
-node cli.ts search-labels "creative work" --json | jq '.results[].text'
-node cli.ts search-labels "morning routine" --json | jq '.results[] | {text, sim: .similarity}'
+npx neuroskill search-labels "deep focus"
+npx neuroskill search-labels "relaxed meditation" --k 10
+npx neuroskill search-labels "anxiety" --mode context
+npx neuroskill search-labels "flow state" --mode both --k 5
+npx neuroskill search-labels "creative work" --json | jq '.results[].text'
+npx neuroskill search-labels "morning routine" --json | jq '.results[] | {text, sim: .similarity}'
 ```
 
 **Modes:**
@@ -1439,37 +1436,37 @@ Four output formats — choose exactly one:
 
 ```bash
 # Default summary:
-node cli.ts interactive "deep focus"
+npx neuroskill interactive "deep focus"
 
 # Tune the pipeline:
-node cli.ts interactive "meditation" --k-text 8 --k-eeg 8 --k-labels 5 --reach 15
+npx neuroskill interactive "meditation" --k-text 8 --k-eeg 8 --k-labels 5 --reach 15
 
 # Raw JSON — count nodes:
-node cli.ts interactive "flow state" --json | jq '.nodes | length'
+npx neuroskill interactive "flow state" --json | jq '.nodes | length'
 
 # Extract text_label texts:
-node cli.ts interactive "focus" --json | jq '[.nodes[] | select(.kind == "text_label") | .text]'
+npx neuroskill interactive "focus" --json | jq '[.nodes[] | select(.kind == "text_label") | .text]'
 
 # Extract EEG moment timestamps:
-node cli.ts interactive "anxiety" --json | jq '[.nodes[] | select(.kind == "eeg_point") | .timestamp_unix]'
+npx neuroskill interactive "anxiety" --json | jq '[.nodes[] | select(.kind == "eeg_point") | .timestamp_unix]'
 
 # Extract discovered nearby labels:
-node cli.ts interactive "stress" --json | jq '[.nodes[] | select(.kind == "found_label") | .text]'
+npx neuroskill interactive "stress" --json | jq '[.nodes[] | select(.kind == "found_label") | .text]'
 
 # Extract discovered screenshots:
-node cli.ts interactive "coding" --json | jq '[.nodes[] | select(.kind == "screenshot") | {file: .filename, app: .app_name, ocr_sim: .ocr_similarity}]'
+npx neuroskill interactive "coding" --json | jq '[.nodes[] | select(.kind == "screenshot") | {file: .filename, app: .app_name, ocr_sim: .ocr_similarity}]'
 
 # Render graph as SVG (requires graphviz):
-node cli.ts interactive "deep focus" --dot | dot -Tsvg > graph.svg
+npx neuroskill interactive "deep focus" --dot | dot -Tsvg > graph.svg
 
 # Render graph as PNG:
-node cli.ts interactive "meditation" --dot | dot -Tpng > graph.png
+npx neuroskill interactive "meditation" --dot | dot -Tpng > graph.png
 
 # Pull DOT from JSON output instead:
-node cli.ts interactive "focus" --json | jq -r '.dot' | dot -Tsvg > graph.svg
+npx neuroskill interactive "focus" --json | jq -r '.dot' | dot -Tsvg > graph.svg
 
 # Full inspection (summary + full JSON):
-node cli.ts interactive "anxiety" --full
+npx neuroskill interactive "anxiety" --full
 ```
 
 **Pipeline parameters:**
@@ -1664,12 +1661,12 @@ Auto-range: when no `--start`/`--end` flags are given, the CLI automatically use
 most recent session and prints a `rerun:` line you can copy-paste.
 
 ```bash
-node cli.ts search                                     # auto: last session, k=5
-node cli.ts search --k 10                             # 10 nearest neighbors
-node cli.ts search --start 1740412800 --end 1740415500
-node cli.ts search --start 1740412800 --end 1740415500 --k 20
-node cli.ts search --json | jq '.result.results | length'
-node cli.ts search --json | jq '.result.results[0].neighbors[0]'
+npx neuroskill search                                     # auto: last session, k=5
+npx neuroskill search --k 10                             # 10 nearest neighbors
+npx neuroskill search --start 1740412800 --end 1740415500
+npx neuroskill search --start 1740412800 --end 1740415500 --k 20
+npx neuroskill search --json | jq '.result.results | length'
+npx neuroskill search --json | jq '.result.results[0].neighbors[0]'
 ```
 
 **HTTP:**
@@ -1684,7 +1681,7 @@ curl -s -X POST http://127.0.0.1:8375/ \
 ⚡ search
   range: 1740412800–1740415500 (auto: 2/24/2026 8:00 AM → 8:45 AM, 45m 0s)
   k: 5
-  rerun: node cli.ts search --start 1740412800 --end 1740415500 --k 5
+  rerun: npx neuroskill search --start 1740412800 --end 1740415500 --k 5
 
   Search Results
   query epochs: 541   searched days: 31   total matches: 2705   span: 744.3h
@@ -1761,14 +1758,14 @@ Also enqueues a 3D UMAP projection (use `umap` to get the spatial points).
 Auto-range: uses your last two sessions as A (older) and B (newer).
 
 ```bash
-node cli.ts compare                                    # auto: last 2 sessions
-node cli.ts compare --a-start 1740380100 --a-end 1740382665 \
+npx neuroskill compare                                    # auto: last 2 sessions
+npx neuroskill compare --a-start 1740380100 --a-end 1740382665 \
                     --b-start 1740412800 --b-end 1740415510
-node cli.ts compare --json
-node cli.ts compare --json | jq '{a_relax: .a.relaxation, b_relax: .b.relaxation}'
-node cli.ts compare --json | jq '.insights.deltas.relaxation'
-node cli.ts compare --json | jq '.insights.improved'
-node cli.ts compare --json | jq '.insights.declined'
+npx neuroskill compare --json
+npx neuroskill compare --json | jq '{a_relax: .a.relaxation, b_relax: .b.relaxation}'
+npx neuroskill compare --json | jq '.insights.deltas.relaxation'
+npx neuroskill compare --json | jq '.insights.improved'
+npx neuroskill compare --json | jq '.insights.declined'
 ```
 
 **HTTP:**
@@ -1787,7 +1784,7 @@ curl -s -X POST http://127.0.0.1:8375/ \
 ⚡ compare
   A: 1740380100–1740382665 (auto: 2/23/2026 2:30 PM → 3:12 PM, 42m 45s)
   B: 1740412800–1740415510 (auto: 2/24/2026 8:00 AM → 8:45 AM, 45m 10s)
-  rerun: node cli.ts compare --a-start 1740380100 --a-end 1740382665 ...
+  rerun: npx neuroskill compare --a-start 1740380100 --a-end 1740382665 ...
 
   Compare Insights  (513 vs 541 epochs)
 
@@ -1844,13 +1841,13 @@ Auto-range: all sessions from the last 24 hours.
 By index: `sleep 0` = most recent session, `sleep 1` = previous, etc.
 
 ```bash
-node cli.ts sleep                          # auto: last 24h of sessions
-node cli.ts sleep 0                        # most recent session's sleep data
-node cli.ts sleep 1                        # previous session
-node cli.ts sleep --start 1740380100 --end 1740415510
-node cli.ts sleep --json | jq '.summary'
-node cli.ts sleep --json | jq '.analysis'
-node cli.ts sleep --json | jq '.summary | {n3: .n3_epochs, rem: .rem_epochs}'
+npx neuroskill sleep                          # auto: last 24h of sessions
+npx neuroskill sleep 0                        # most recent session's sleep data
+npx neuroskill sleep 1                        # previous session
+npx neuroskill sleep --start 1740380100 --end 1740415510
+npx neuroskill sleep --json | jq '.summary'
+npx neuroskill sleep --json | jq '.analysis'
+npx neuroskill sleep --json | jq '.summary | {n3: .n3_epochs, rem: .rem_epochs}'
 ```
 
 **HTTP:**
@@ -1864,7 +1861,7 @@ curl -s -X POST http://127.0.0.1:8375/ \
 ```
 ⚡ sleep
   range: 1740380100–1740415510 (auto: 2/23/2026 2:30 PM → 2/24/2026 8:45 AM, 9h 50m)
-  rerun: node cli.ts sleep --start 1740380100 --end 1740415510
+  rerun: npx neuroskill sleep --start 1740380100 --end 1740415510
 
   Sleep Summary
   total: 1054 epochs (87 min)
@@ -1936,20 +1933,20 @@ built-in presets or a fully custom window.
 
 ```bash
 # Show current schedule:
-node cli.ts sleep-schedule
-node cli.ts sleep-schedule --json
+npx neuroskill sleep-schedule
+npx neuroskill sleep-schedule --json
 
 # Update with explicit times:
-node cli.ts sleep-schedule set --bedtime 23:00 --wake 07:00
-node cli.ts sleep-schedule set --bedtime 01:00 --wake 09:00
+npx neuroskill sleep-schedule set --bedtime 23:00 --wake 07:00
+npx neuroskill sleep-schedule set --bedtime 01:00 --wake 09:00
 
 # Apply a named preset:
-node cli.ts sleep-schedule set --preset early_bird
-node cli.ts sleep-schedule set --preset night_owl
+npx neuroskill sleep-schedule set --preset early_bird
+npx neuroskill sleep-schedule set --preset night_owl
 
 # Combine preset with override:
-node cli.ts sleep-schedule set --preset short_sleeper
-node cli.ts sleep-schedule set --bedtime 00:30 --wake 06:30 --preset custom
+npx neuroskill sleep-schedule set --preset short_sleeper
+npx neuroskill sleep-schedule set --bedtime 00:30 --wake 06:30 --preset custom
 ```
 
 **Available presets:**
@@ -2049,13 +2046,13 @@ Results are cached so re-running the same ranges is instant.
 Auto-range: last two sessions (same as `compare`).
 
 ```bash
-node cli.ts umap                           # auto: last 2 sessions
-node cli.ts umap --a-start 1740380100 --a-end 1740382665 \
+npx neuroskill umap                           # auto: last 2 sessions
+npx neuroskill umap --a-start 1740380100 --a-end 1740382665 \
                  --b-start 1740412800 --b-end 1740415510
-node cli.ts umap --json | jq '.result.points | length'
-node cli.ts umap --json | jq '.result.points[0]'
-node cli.ts umap --json | jq '[.result.points[] | select(.session == "A")] | length'
-node cli.ts umap --json | jq '.result.analysis.separation_score'
+npx neuroskill umap --json | jq '.result.points | length'
+npx neuroskill umap --json | jq '.result.points[0]'
+npx neuroskill umap --json | jq '[.result.points[] | select(.session == "A")] | length'
+npx neuroskill umap --json | jq '.result.analysis.separation_score'
 ```
 
 **HTTP (two requests — enqueue then poll):**
@@ -2079,7 +2076,7 @@ done
 ⚡ umap
   A: 1740380100–1740382665 (auto: 2/23/2026 2:30 PM → 3:12 PM, 42m 45s)
   B: 1740412800–1740415510 (auto: 2/24/2026 8:00 AM → 8:45 AM, 45m 10s)
-  rerun: node cli.ts umap --a-start 1740380100 ...
+  rerun: npx neuroskill umap --a-start 1740380100 ...
 
 enqueued job_id=5  n_a=513  n_b=541  est=14s
 ████████████░░░░░░░░░░░░░░░░░░ 40%  epoch 80/200  42ms/ep  ~5s left
@@ -2130,15 +2127,15 @@ and **Proactive Hook triggers**.
 > Requires WebSocket (`--http` mode has no push streaming).
 
 ```bash
-node cli.ts listen                         # 5 seconds (default)
-node cli.ts listen --seconds 30
-node cli.ts listen --seconds 10 --json
-node cli.ts listen --seconds 5 --json | jq '[.[] | select(.event == "scores")]'
-node cli.ts listen --seconds 5 --json | jq 'map(select(.event == "eeg")) | length'
+npx neuroskill listen                         # 5 seconds (default)
+npx neuroskill listen --seconds 30
+npx neuroskill listen --seconds 10 --json
+npx neuroskill listen --seconds 5 --json | jq '[.[] | select(.event == "scores")]'
+npx neuroskill listen --seconds 5 --json | jq 'map(select(.event == "eeg")) | length'
 
 # ── Capture hook triggers ────────────────────────────────────────────────────
-node cli.ts listen --seconds 60 --json | jq '[.[] | select(.event == "hook")]'
-node cli.ts listen --seconds 300 --json | jq '[.[] | select(.event == "hook") | .payload]'
+npx neuroskill listen --seconds 60 --json | jq '[.[] | select(.event == "hook")]'
+npx neuroskill listen --seconds 300 --json | jq '[.[] | select(.event == "hook") | .payload]'
 ```
 
 **Example output:**
@@ -2168,14 +2165,14 @@ widgets, and integrations that only need specific metrics.
 
 ```bash
 # Only receive eeg-bands, keep focus + hr fields, at max 1 Hz:
-node cli.ts subscribe --events eeg-bands --fields focus,hr --max-hz 1
+npx neuroskill subscribe --events eeg-bands --fields focus,hr --max-hz 1
 
 # Receive eeg-bands and hook events, all fields, unlimited rate:
-node cli.ts subscribe --events eeg-bands,hook
+npx neuroskill subscribe --events eeg-bands,hook
 
 # Reset to default (all events, all fields, unlimited):
-node cli.ts subscribe --events '*'
-node cli.ts subscribe                      # same — no args = reset
+npx neuroskill subscribe --events '*'
+npx neuroskill subscribe                      # same — no args = reset
 ```
 
 **WebSocket JSON:**
@@ -2244,9 +2241,9 @@ Send a native OS notification through the NeuroSkill™ app.
 Useful for triggering alerts from automation pipelines.
 
 ```bash
-node cli.ts notify "Session complete"
-node cli.ts notify "Focus done" "Take a 5-minute break"
-node cli.ts notify "High drowsiness detected" "Consider a break"
+npx neuroskill notify "Session complete"
+npx neuroskill notify "Focus done" "Take a 5-minute break"
+npx neuroskill notify "High drowsiness detected" "Consider a break"
 ```
 
 **HTTP:**
@@ -2287,26 +2284,26 @@ defaults to 20 seconds per action.
 
 ```bash
 # List / inspect
-node cli.ts calibrations                         # list all profiles
-node cli.ts calibrations list                    # same as above
-node cli.ts calibrations get 3                   # full detail for profile id=3
-node cli.ts calibrations --json | jq '.profiles[].name'
-node cli.ts calibrations get 3 --json | jq '.profile.actions'
+npx neuroskill calibrations                         # list all profiles
+npx neuroskill calibrations list                    # same as above
+npx neuroskill calibrations get 3                   # full detail for profile id=3
+npx neuroskill calibrations --json | jq '.profiles[].name'
+npx neuroskill calibrations get 3 --json | jq '.profile.actions'
 
 # Create a new profile
-node cli.ts calibrations create "My Protocol" --actions "Eyes Open:20,Eyes Closed:20" --loops 3 --break 5
-node cli.ts calibrations create "Quick Baseline" --actions "Relax:30,Focus:30" --auto-start
-node cli.ts calibrations create "Three Phase" --actions "Rest:15,Concentrate:30,Breathe:10" --loops 2
+npx neuroskill calibrations create "My Protocol" --actions "Eyes Open:20,Eyes Closed:20" --loops 3 --break 5
+npx neuroskill calibrations create "Quick Baseline" --actions "Relax:30,Focus:30" --auto-start
+npx neuroskill calibrations create "Three Phase" --actions "Rest:15,Concentrate:30,Breathe:10" --loops 2
 
 # Update an existing profile (by name or UUID)
-node cli.ts calibrations update "My Protocol" --loops 5 --break 10
-node cli.ts calibrations update "My Protocol" --name "Renamed Protocol"
-node cli.ts calibrations update "My Protocol" --actions "Eyes Open:30,Eyes Closed:30,Breathe:15"
-node cli.ts calibrations update "a1b2c3d4" --loops 4
+npx neuroskill calibrations update "My Protocol" --loops 5 --break 10
+npx neuroskill calibrations update "My Protocol" --name "Renamed Protocol"
+npx neuroskill calibrations update "My Protocol" --actions "Eyes Open:30,Eyes Closed:30,Breathe:15"
+npx neuroskill calibrations update "a1b2c3d4" --loops 4
 
 # Delete a profile (by name or UUID)
-node cli.ts calibrations delete "My Protocol"
-node cli.ts calibrations delete "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+npx neuroskill calibrations delete "My Protocol"
+npx neuroskill calibrations delete "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 ```
 
 **HTTP:**
@@ -2402,10 +2399,10 @@ Open the calibration window and start a profile immediately.
 With `--profile`, matches by profile name (case-insensitive substring) or exact UUID.
 
 ```bash
-node cli.ts calibrate                              # uses active profile
-node cli.ts calibrate --profile "Eyes Open"        # by name
-node cli.ts calibrate --profile default            # by id
-node cli.ts calibrate --json | jq '.ok'
+npx neuroskill calibrate                              # uses active profile
+npx neuroskill calibrate --profile "Eyes Open"        # by name
+npx neuroskill calibrate --profile default            # by id
+npx neuroskill calibrate --json | jq '.ok'
 ```
 
 **HTTP:**
@@ -2434,7 +2431,7 @@ Open the Focus Timer window and auto-start the work phase using the last saved p
 (Pomodoro 25/5, Deep Work 50/10, or Short Focus 15/5).
 
 ```bash
-node cli.ts timer
+npx neuroskill timer
 ```
 
 **HTTP:**
@@ -2478,41 +2475,41 @@ and GPS location fixes recorded by CoreLocation.
 
 ```bash
 # Summary — aggregate counts (last 24h):
-node cli.ts health
-node cli.ts health --json
-node cli.ts health summary --start 1740000000 --end 1740086400
+npx neuroskill health
+npx neuroskill health --json
+npx neuroskill health summary --start 1740000000 --end 1740086400
 
 # Sleep samples:
-node cli.ts health sleep
-node cli.ts health sleep --json | jq '.results[] | {stage: .value, start: .start_utc}'
+npx neuroskill health sleep
+npx neuroskill health sleep --json | jq '.results[] | {stage: .value, start: .start_utc}'
 
 # Workouts:
-node cli.ts health workouts
-node cli.ts health workouts --json | jq '.results[] | {type: .workout_type, cal: .active_calories}'
+npx neuroskill health workouts
+npx neuroskill health workouts --json | jq '.results[] | {type: .workout_type, cal: .active_calories}'
 
 # Heart rate:
-node cli.ts health hr --limit 20
-node cli.ts health hr --json | jq '.results[] | {bpm: .bpm, ctx: .context}'
+npx neuroskill health hr --limit 20
+npx neuroskill health hr --json | jq '.results[] | {bpm: .bpm, ctx: .context}'
 
 # Steps:
-node cli.ts health steps
-node cli.ts health steps --json | jq '.results[].count'
+npx neuroskill health steps
+npx neuroskill health steps --json | jq '.results[].count'
 
 # Scalar metrics:
-node cli.ts health metrics --metric-type restingHeartRate
-node cli.ts health metrics --metric-type hrv --json | jq '.results[].value'
+npx neuroskill health metrics --metric-type restingHeartRate
+npx neuroskill health metrics --metric-type hrv --json | jq '.results[].value'
 
 # List available metric types:
-node cli.ts health metric-types
+npx neuroskill health metric-types
 
 # GPS location fixes:
-node cli.ts health location
-node cli.ts health location --limit 50
-node cli.ts health location --json | jq '.results[] | {lat:.latitude,lon:.longitude,ts:.timestamp}'
-node cli.ts health location --start 1740000000 --end 1740086400 --json
+npx neuroskill health location
+npx neuroskill health location --limit 50
+npx neuroskill health location --json | jq '.results[] | {lat:.latitude,lon:.longitude,ts:.timestamp}'
+npx neuroskill health location --start 1740000000 --end 1740086400 --json
 
 # Sync data from iOS companion:
-node cli.ts health sync '{"steps":[{"start_utc":1740000000,"end_utc":1740086400,"count":9500}]}'
+npx neuroskill health sync '{"steps":[{"start_utc":1740000000,"end_utc":1740086400,"count":9500}]}'
 ```
 
 **HTTP:**
@@ -2673,12 +2670,12 @@ Data flows through the same `health.duckdb` pipeline as Apple HealthKit — quer
 | `oura sync` | Sync last 30 days of Oura Ring data (sleep, activity, readiness, HR, SpO2, workouts) |
 
 ```bash
-node cli.ts oura                                # check token + connectivity
-node cli.ts oura status                         # user info from Oura API
-node cli.ts oura status --json                  # raw JSON
-node cli.ts oura sync                           # sync last 30 days
-node cli.ts oura sync --oura-start 2026-03-01 --oura-end 2026-03-28  # custom date range
-node cli.ts oura sync --json                    # raw JSON response
+npx neuroskill oura                                # check token + connectivity
+npx neuroskill oura status                         # user info from Oura API
+npx neuroskill oura status --json                  # raw JSON
+npx neuroskill oura sync                           # sync last 30 days
+npx neuroskill oura sync --oura-start 2026-03-01 --oura-end 2026-03-28  # custom date range
+npx neuroskill oura sync --json                    # raw JSON response
 ```
 
 **HTTP:**
@@ -2723,11 +2720,11 @@ curl -s -X POST http://127.0.0.1:8375/v1/oura/sync \
 
 > After syncing, query Oura data with standard health commands:
 > ```bash
-> node cli.ts health metrics --metric-type oura_sleep_score
-> node cli.ts health metrics --metric-type oura_readiness_score
-> node cli.ts health hr --limit 20     # includes Oura HR samples
-> node cli.ts health steps             # includes Oura step counts
-> node cli.ts health metric-types      # lists all oura_* metric types
+> npx neuroskill health metrics --metric-type oura_sleep_score
+> npx neuroskill health metrics --metric-type oura_readiness_score
+> npx neuroskill health hr --limit 20     # includes Oura HR samples
+> npx neuroskill health steps             # includes Oura step counts
+> npx neuroskill health metric-types      # lists all oura_* metric types
 > ```
 
 ---
@@ -2742,11 +2739,11 @@ focus threshold, rolling average score, sample window fill, and OS-level Focus s
 With `on` or `off`, immediately activates or deactivates DND, bypassing the EEG threshold.
 
 ```bash
-node cli.ts dnd                                 # show config + live eligibility state
-node cli.ts dnd on                              # force-enable DND (bypass EEG threshold)
-node cli.ts dnd off                             # force-disable DND
-node cli.ts dnd --json                          # raw JSON (pipe to jq)
-node cli.ts dnd --json | jq '{enabled: .enabled, avg_score: .avg_score, threshold: .threshold}'
+npx neuroskill dnd                                 # show config + live eligibility state
+npx neuroskill dnd on                              # force-enable DND (bypass EEG threshold)
+npx neuroskill dnd off                             # force-disable DND
+npx neuroskill dnd --json                          # raw JSON (pipe to jq)
+npx neuroskill dnd --json | jq '{enabled: .enabled, avg_score: .avg_score, threshold: .threshold}'
 ```
 
 **HTTP:**
@@ -2820,10 +2817,10 @@ Use this for commands not yet exposed as named CLI subcommands, or for precise
 control over parameters.
 
 ```bash
-node cli.ts raw '{"command":"status"}'
-node cli.ts raw '{"command":"sessions"}' --json
-node cli.ts raw '{"command":"search","start_utc":1740412800,"end_utc":1740415500,"k":3}'
-node cli.ts raw '{"command":"label","text":"retrospective note","label_start_utc":1740412800}'
+npx neuroskill raw '{"command":"status"}'
+npx neuroskill raw '{"command":"sessions"}' --json
+npx neuroskill raw '{"command":"search","start_utc":1740412800,"end_utc":1740415500,"k":3}'
+npx neuroskill raw '{"command":"label","text":"retrospective note","label_start_utc":1740412800}'
 ```
 
 **HTTP:**
@@ -2869,50 +2866,50 @@ All subcommands route to the WebSocket/HTTP API — no GPU dependency for status
 
 ```bash
 # Server lifecycle
-node cli.ts llm status
-node cli.ts llm start          # loads model — may take several seconds
-node cli.ts llm stop
+npx neuroskill llm status
+npx neuroskill llm start          # loads model — may take several seconds
+npx neuroskill llm stop
 
 # Model management — catalog, add, select, download
-node cli.ts llm catalog
-node cli.ts llm catalog --json | jq '.entries[] | select(.state == "downloaded")'
-node cli.ts llm add bartowski/Phi-4-mini-reasoning-GGUF Phi-4-mini-reasoning-Q4_K_M.gguf
-node cli.ts llm add bartowski/Phi-4-mini-reasoning-GGUF Phi-4-mini-reasoning-Q4_K_M.gguf --mmproj mmproj-Phi-4-mini-reasoning-BF16.gguf
-node cli.ts llm add https://huggingface.co/bartowski/Phi-4-mini-reasoning-GGUF/blob/main/Phi-4-mini-reasoning-Q4_K_M.gguf
-node cli.ts llm select "Qwen_Qwen3.5-4B-Q4_K_M.gguf"
-node cli.ts llm mmproj "mmproj-Qwen_Qwen3.5-4B-BF16.gguf"
-node cli.ts llm mmproj none                    # disable vision projector
-node cli.ts llm autoload-mmproj on
-node cli.ts llm download "Qwen3-1.7B-Q4_K_M.gguf"   # fire-and-forget
-node cli.ts llm pause "Qwen3-1.7B-Q4_K_M.gguf"
-node cli.ts llm resume "Qwen3-1.7B-Q4_K_M.gguf"
-node cli.ts llm cancel "Qwen3-1.7B-Q4_K_M.gguf"
-node cli.ts llm delete "Qwen3-1.7B-Q4_K_M.gguf"
-node cli.ts llm downloads                      # list all downloads with progress
-node cli.ts llm refresh                        # re-probe HF Hub cache
-node cli.ts llm fit                            # check which models fit in RAM/VRAM
+npx neuroskill llm catalog
+npx neuroskill llm catalog --json | jq '.entries[] | select(.state == "downloaded")'
+npx neuroskill llm add bartowski/Phi-4-mini-reasoning-GGUF Phi-4-mini-reasoning-Q4_K_M.gguf
+npx neuroskill llm add bartowski/Phi-4-mini-reasoning-GGUF Phi-4-mini-reasoning-Q4_K_M.gguf --mmproj mmproj-Phi-4-mini-reasoning-BF16.gguf
+npx neuroskill llm add https://huggingface.co/bartowski/Phi-4-mini-reasoning-GGUF/blob/main/Phi-4-mini-reasoning-Q4_K_M.gguf
+npx neuroskill llm select "Qwen_Qwen3.5-4B-Q4_K_M.gguf"
+npx neuroskill llm mmproj "mmproj-Qwen_Qwen3.5-4B-BF16.gguf"
+npx neuroskill llm mmproj none                    # disable vision projector
+npx neuroskill llm autoload-mmproj on
+npx neuroskill llm download "Qwen3-1.7B-Q4_K_M.gguf"   # fire-and-forget
+npx neuroskill llm pause "Qwen3-1.7B-Q4_K_M.gguf"
+npx neuroskill llm resume "Qwen3-1.7B-Q4_K_M.gguf"
+npx neuroskill llm cancel "Qwen3-1.7B-Q4_K_M.gguf"
+npx neuroskill llm delete "Qwen3-1.7B-Q4_K_M.gguf"
+npx neuroskill llm downloads                      # list all downloads with progress
+npx neuroskill llm refresh                        # re-probe HF Hub cache
+npx neuroskill llm fit                            # check which models fit in RAM/VRAM
 
 # Logs
-node cli.ts llm logs
+npx neuroskill llm logs
 
 # ── Interactive multi-turn chat REPL ──────────────────────────────────────────
-node cli.ts llm chat                          # opens interactive REPL
+npx neuroskill llm chat                          # opens interactive REPL
 
 # With a system prompt (persists for the whole session):
-node cli.ts llm chat --system "You are a concise EEG neuroscience assistant."
+npx neuroskill llm chat --system "You are a concise EEG neuroscience assistant."
 
 # With GenParam overrides:
-node cli.ts llm chat --temperature 0.3 --max-tokens 512
+npx neuroskill llm chat --temperature 0.3 --max-tokens 512
 
 # Combined — system prompt + lower temperature for factual answers:
-node cli.ts llm chat \
+npx neuroskill llm chat \
   --system "Answer in one sentence. Only use what you know about EEG." \
   --temperature 0.2
 
 # ── Single-shot chat (pipe-friendly) ─────────────────────────────────────────
-node cli.ts llm chat "What EEG frequency bands are associated with meditation?"
-node cli.ts llm chat "Explain delta waves" --temperature 0.3 --max-tokens 256
-node cli.ts llm chat "Summarize my session" --json   # JSON output: {text, tokens}
+npx neuroskill llm chat "What EEG frequency bands are associated with meditation?"
+npx neuroskill llm chat "Explain delta waves" --temperature 0.3 --max-tokens 256
+npx neuroskill llm chat "Summarize my session" --json   # JSON output: {text, tokens}
 ```
 
 **Interactive REPL commands** (type these at the `You:` prompt):
@@ -3111,22 +3108,22 @@ curl -s -X POST http://127.0.0.1:8375/llm/chat \
 
 ```bash
 # Single-shot with one image
-node cli.ts llm chat "What do you see?" --image screenshot.png
+npx neuroskill llm chat "What do you see?" --image screenshot.png
 
 # Multiple images
-node cli.ts llm chat "Compare these EEG plots" --image session1.png --image session2.png
+npx neuroskill llm chat "Compare these EEG plots" --image session1.png --image session2.png
 
 # With system prompt + GenParams
-node cli.ts llm chat "Describe this headset" \
+npx neuroskill llm chat "Describe this headset" \
   --image headset.jpg \
   --system "You are a hardware expert." \
   --temperature 0.2
 
 # HTTP non-streaming (works without WebSocket)
-node cli.ts llm chat "What's in this scan?" --image brain.png --http
+npx neuroskill llm chat "What's in this scan?" --image brain.png --http
 
 # Interactive REPL with image staging (type /image inside the session)
-node cli.ts llm chat
+npx neuroskill llm chat
 # You: /image eeg_plot.png
 # You: What anomalies do you see in this EEG trace?
 ```
@@ -3408,17 +3405,17 @@ Screenshot images can be viewed at: `http://127.0.0.1:<port>/screenshots/<filena
   the visual HNSW index for visually similar screenshots
 
 ```bash
-node cli.ts search-images "compiler error"
-node cli.ts search-images "login page" --k 5
-node cli.ts search-images "TODO" --mode substring
-node cli.ts search-images "dashboard" --json | jq '.results[].filename'
-node cli.ts search-images "meeting notes" --json | jq '.results[] | {file: .filename, app: .app_name, sim: .similarity}'
-node cli.ts search-images "error stack trace" --mode semantic --k 10
+npx neuroskill search-images "compiler error"
+npx neuroskill search-images "login page" --k 5
+npx neuroskill search-images "TODO" --mode substring
+npx neuroskill search-images "dashboard" --json | jq '.results[].filename'
+npx neuroskill search-images "meeting notes" --json | jq '.results[] | {file: .filename, app: .app_name, sim: .similarity}'
+npx neuroskill search-images "error stack trace" --mode semantic --k 10
 
 # Vision search — find screenshots visually similar to a reference image:
-node cli.ts search-images --by-image reference.png
-node cli.ts search-images --by-image screenshot.jpg --k 5
-node cli.ts search-images --by-image layout-mock.webp --json | jq '.results[].filename'
+npx neuroskill search-images --by-image reference.png
+npx neuroskill search-images --by-image screenshot.jpg --k 5
+npx neuroskill search-images --by-image layout-mock.webp --json | jq '.results[].filename'
 ```
 
 **HTTP:**
@@ -3499,8 +3496,8 @@ curl -s -X POST http://127.0.0.1:8375/ \
 | `results[].similarity` | number | Raw cosine similarity 0–1 (summary shows as percentage) |
 
 ```bash
-node cli.ts search-images "build error" --json | jq '.results[0].ocr_text'
-node cli.ts search-images "meeting" --json | jq '.results[] | {file: .filename, app: .app_name}'
+npx neuroskill search-images "build error" --json | jq '.results[0].ocr_text'
+npx neuroskill search-images "meeting" --json | jq '.results[] | {file: .filename, app: .app_name}'
 ```
 
 ---
@@ -3512,10 +3509,10 @@ Find screenshots near a given unix timestamp.  Returns all screenshots within
 specific EEG moments, labels, or hook triggers.
 
 ```bash
-node cli.ts screenshots-around --at 1740412800
-node cli.ts screenshots-around --at 1740412800 --seconds 120
-node cli.ts screenshots-around --at 1740412800 --json | jq '.results | length'
-node cli.ts screenshots-around --at 1740412800 --json | jq '.results[].filename'
+npx neuroskill screenshots-around --at 1740412800
+npx neuroskill screenshots-around --at 1740412800 --seconds 120
+npx neuroskill screenshots-around --at 1740412800 --json | jq '.results | length'
+npx neuroskill screenshots-around --at 1740412800 --json | jq '.results[].filename'
 ```
 
 **HTTP:**
@@ -3575,16 +3572,16 @@ curl -s -X POST http://127.0.0.1:8375/ \
 
 ```bash
 # Find what was on screen when a label was created:
-LABEL_TS=$(node cli.ts search-labels "deep focus" --json | jq '.results[0].created_at')
-node cli.ts screenshots-around --at $LABEL_TS --seconds 30
+LABEL_TS=$(npx neuroskill search-labels "deep focus" --json | jq '.results[0].created_at')
+npx neuroskill screenshots-around --at $LABEL_TS --seconds 30
 
 # See what you were looking at during a search hit:
-HIT_TS=$(node cli.ts search --json | jq '.result.results[0].neighbors[0].timestamp_unix')
-node cli.ts screenshots-around --at $HIT_TS
+HIT_TS=$(npx neuroskill search --json | jq '.result.results[0].neighbors[0].timestamp_unix')
+npx neuroskill screenshots-around --at $HIT_TS
 
 # View the actual image in a browser:
 PORT=8375
-FILE=$(node cli.ts screenshots-around --at 1740412800 --json | jq -r '.results[0].filename')
+FILE=$(npx neuroskill screenshots-around --at 1740412800 --json | jq -r '.results[0].filename')
 open "http://127.0.0.1:$PORT/screenshots/$FILE"   # macOS
 xdg-open "http://127.0.0.1:$PORT/screenshots/$FILE"  # Linux
 ```
@@ -3602,12 +3599,12 @@ This is the **"EEG → screenshots" cross-modal bridge**: start from brain data,
 discover what was on screen at that moment.
 
 ```bash
-node cli.ts screenshots-for-eeg                             # auto: last session
-node cli.ts screenshots-for-eeg --start 1740412800 --end 1740415500
-node cli.ts screenshots-for-eeg --window 60                  # ±60s around each epoch
-node cli.ts screenshots-for-eeg --limit 20                   # max 20 results
-node cli.ts screenshots-for-eeg --json | jq '.results[].screenshot.filename'
-node cli.ts screenshots-for-eeg --json | jq '.results[] | {eeg: .eeg_timestamp_utc, file: .screenshot.filename, app: .screenshot.app_name}'
+npx neuroskill screenshots-for-eeg                             # auto: last session
+npx neuroskill screenshots-for-eeg --start 1740412800 --end 1740415500
+npx neuroskill screenshots-for-eeg --window 60                  # ±60s around each epoch
+npx neuroskill screenshots-for-eeg --limit 20                   # max 20 results
+npx neuroskill screenshots-for-eeg --json | jq '.results[].screenshot.filename'
+npx neuroskill screenshots-for-eeg --json | jq '.results[] | {eeg: .eeg_timestamp_utc, file: .screenshot.filename, app: .screenshot.app_name}'
 ```
 
 **Options:**
@@ -3690,11 +3687,11 @@ was on screen, discover what your brain was doing at that moment.
 Use this to answer: *"When I was looking at [X], what was my brain doing?"*
 
 ```bash
-node cli.ts eeg-for-screenshots "compiler error"
-node cli.ts eeg-for-screenshots "TODO" --mode substring --k 5
-node cli.ts eeg-for-screenshots "dashboard" --window 120
-node cli.ts eeg-for-screenshots "login page" --json | jq '.results[].labels[].text'
-node cli.ts eeg-for-screenshots "slack message" --json | jq '.results[] | {file: .screenshot.filename, labels: [.labels[].text], session: .session.device_name}'
+npx neuroskill eeg-for-screenshots "compiler error"
+npx neuroskill eeg-for-screenshots "TODO" --mode substring --k 5
+npx neuroskill eeg-for-screenshots "dashboard" --window 120
+npx neuroskill eeg-for-screenshots "login page" --json | jq '.results[].labels[].text'
+npx neuroskill eeg-for-screenshots "slack message" --json | jq '.results[] | {file: .screenshot.filename, labels: [.labels[].text], session: .session.device_name}'
 ```
 
 **Options:**
@@ -3780,23 +3777,23 @@ curl -s -X POST http://127.0.0.1:8375/ \
 ```bash
 # ── Workflow 1: "What was I looking at during my best focus session?" ──────────
 # Find the focus peak, then see the screenshots
-START=$(node cli.ts sessions --json | jq '.sessions[0].start_utc')
-END=$(node cli.ts sessions --json | jq '.sessions[0].end_utc')
-node cli.ts screenshots-for-eeg --start $START --end $END --window 15
+START=$(npx neuroskill sessions --json | jq '.sessions[0].start_utc')
+END=$(npx neuroskill sessions --json | jq '.sessions[0].end_utc')
+npx neuroskill screenshots-for-eeg --start $START --end $END --window 15
 
 # ── Workflow 2: "How did my brain react when I saw error messages?" ────────────
 # Search for error screenshots, get the EEG context
-node cli.ts eeg-for-screenshots "error" --window 120
+npx neuroskill eeg-for-screenshots "error" --window 120
 
 # ── Workflow 3: "Find screenshots similar to this reference image" ─────────────
 # CLIP vision similarity search
-node cli.ts search-images --by-image reference-layout.png --k 10
+npx neuroskill search-images --by-image reference-layout.png --k 10
 
 # ── Workflow 4: "Full cross-modal chain — OCR → screenshots → EEG → labels" ───
 # Search for code review screenshots, get the brain state, then find similar moments
-node cli.ts eeg-for-screenshots "pull request" --json | jq '.results[0].session'
+npx neuroskill eeg-for-screenshots "pull request" --json | jq '.results[0].session'
 # Use the session timestamps for a neural search:
-node cli.ts search --start <session_start> --end <session_end> --k 5
+npx neuroskill search --start <session_start> --end <session_end> --k 5
 ```
 
 ---
@@ -3954,42 +3951,42 @@ All 0–100 (higher = better).
 
 ```bash
 # Current focus level:
-node cli.ts status --json | jq '.scores.relaxation'
+npx neuroskill status --json | jq '.scores.relaxation'
 
 # Is alpha suppressed? (good focus = low alpha)
-node cli.ts status --json | jq '.scores.bands.rel_alpha'
+npx neuroskill status --json | jq '.scores.bands.rel_alpha'
 
 # Focus trend across today's session (did I get better or worse?):
-node cli.ts session 0 --json | jq '{relax_avg: .metrics.relaxation, trend: .trends.relaxation, first_half: .first.relaxation, second_half: .second.relaxation}'
+npx neuroskill session 0 --json | jq '{relax_avg: .metrics.relaxation, trend: .trends.relaxation, first_half: .first.relaxation, second_half: .second.relaxation}'
 
 # Beta/alpha ratio — high = alert/focused, very high = stressed:
-node cli.ts status --json | jq '.scores.bar'
+npx neuroskill status --json | jq '.scores.bar'
 
 # Check spectral centroid — rises with cognitive load:
-node cli.ts status --json | jq '.scores.spectral_centroid'
+npx neuroskill status --json | jq '.scores.spectral_centroid'
 
 # Compare a morning session vs an afternoon session:
-node cli.ts compare \
+npx neuroskill compare \
   --a-start 1740380100 --a-end 1740382665 \
   --b-start 1740412800 --b-end 1740415510 \
   --json | jq '.insights.deltas.relaxation'
 
 # Find all moments in your history that look like deep focus:
-node cli.ts search --start $(node cli.ts sessions --json | jq '.sessions[0].start_utc') \
-                   --end   $(node cli.ts sessions --json | jq '.sessions[0].end_utc') \
+npx neuroskill search --start $(npx neuroskill sessions --json | jq '.sessions[0].start_utc') \
+                   --end   $(npx neuroskill sessions --json | jq '.sessions[0].end_utc') \
                    --json | jq '.result.analysis.neighbor_metrics.relaxation'
 
 # Label a focus block for later retrieval:
-node cli.ts label "deep focus block — no distractions"
+npx neuroskill label "deep focus block — no distractions"
 
 # Search all prior labeled focus moments:
-node cli.ts search-labels "deep focus" --k 10
+npx neuroskill search-labels "deep focus" --k 10
 
 # Alert when focus drops — poll every 30 seconds:
 while true; do
-  R=$(node cli.ts status --json | jq '.scores.relaxation')
+  R=$(npx neuroskill status --json | jq '.scores.relaxation')
   if (( $(echo "$F < 0.35" | bc -l) )); then
-    node cli.ts notify "Focus low" "Current: $F — take a break?"
+    npx neuroskill notify "Focus low" "Current: $F — take a break?"
   fi
   sleep 30
 done
@@ -4001,28 +3998,28 @@ done
 
 ```bash
 # LF/HF ratio — high = sympathetic dominance (stress):
-node cli.ts status --json | jq '.scores.lf_hf_ratio'
+npx neuroskill status --json | jq '.scores.lf_hf_ratio'
 
 # Composite stress index from PPG:
-node cli.ts session 0 --json | jq '.metrics.stress_index'
+npx neuroskill session 0 --json | jq '.metrics.stress_index'
 
 # FAA — negative = frontal alpha withdrawal (linked to anxiety/depression):
-node cli.ts status --json | jq '.scores.faa'
+npx neuroskill status --json | jq '.scores.faa'
 
 # Frontal beta elevation (anxiety marker):
-node cli.ts status --json | jq '[.scores.bar, .scores.faa, .scores.lf_hf_ratio]'
+npx neuroskill status --json | jq '[.scores.bar, .scores.faa, .scores.lf_hf_ratio]'
 
 # Compare stress markers across two sessions:
-node cli.ts compare --json | jq '.insights.deltas | {anxiety_faa: .faa, stress_hr: .hr, lf_hf: .lf_hf_ratio}'
+npx neuroskill compare --json | jq '.insights.deltas | {anxiety_faa: .faa, stress_hr: .hr, lf_hf: .lf_hf_ratio}'
 
 # HRV breakdown (low rmssd = stress):
-node cli.ts session 0 --json | jq '{rmssd: .metrics.rmssd, sdnn: .metrics.sdnn, pnn50: .metrics.pnn50}'
+npx neuroskill session 0 --json | jq '{rmssd: .metrics.rmssd, sdnn: .metrics.sdnn, pnn50: .metrics.pnn50}'
 
 # Label a stressful event for analysis:
-node cli.ts label "stressful presentation — racing thoughts"
+npx neuroskill label "stressful presentation — racing thoughts"
 
 # Find neurally similar stressful moments in history:
-node cli.ts search-labels "stress anxiety overwhelmed" --mode both --k 10
+npx neuroskill search-labels "stress anxiety overwhelmed" --mode both --k 10
 ```
 
 ---
@@ -4031,34 +4028,34 @@ node cli.ts search-labels "stress anxiety overwhelmed" --mode both --k 10
 
 ```bash
 # Last night's sleep summary:
-node cli.ts sleep --json | jq '.summary'
+npx neuroskill sleep --json | jq '.summary'
 
 # Deep sleep percentage (N3 — most restorative):
-node cli.ts sleep --json | jq '(.summary.n3_epochs / .summary.total_epochs * 100 | round | tostring) + "% N3"'
+npx neuroskill sleep --json | jq '(.summary.n3_epochs / .summary.total_epochs * 100 | round | tostring) + "% N3"'
 
 # REM percentage:
-node cli.ts sleep --json | jq '(.summary.rem_epochs / .summary.total_epochs * 100 | round | tostring) + "% REM"'
+npx neuroskill sleep --json | jq '(.summary.rem_epochs / .summary.total_epochs * 100 | round | tostring) + "% REM"'
 
 # Full analysis (efficiency, onset, transitions):
-node cli.ts sleep --json | jq '.analysis'
+npx neuroskill sleep --json | jq '.analysis'
 
 # Sleep for a specific session (e.g. last night's recording):
-node cli.ts sleep 0
+npx neuroskill sleep 0
 
 # Sleep over a custom range (yesterday 10 PM to today 7 AM):
-node cli.ts sleep --start 1740376800 --end 1740405600
+npx neuroskill sleep --start 1740376800 --end 1740405600
 
 # Sleep staging for a past date (get timestamps from sessions list):
-SESSIONS=$(node cli.ts sessions --json | jq '.sessions')
+SESSIONS=$(npx neuroskill sessions --json | jq '.sessions')
 START=$(echo $SESSIONS | jq '.[1].start_utc')
 END=$(echo $SESSIONS | jq '.[1].end_utc')
-node cli.ts sleep --start $START --end $END
+npx neuroskill sleep --start $START --end $END
 
 # Wakefulness and drowsiness during the day:
-node cli.ts status --json | jq '{drowsiness: .scores.drowsiness, wakefulness: .consciousness.wakefulness}'
+npx neuroskill status --json | jq '{drowsiness: .scores.drowsiness, wakefulness: .consciousness.wakefulness}'
 
 # Status includes a 48h sleep summary:
-node cli.ts status --json | jq '.sleep'
+npx neuroskill status --json | jq '.sleep'
 ```
 
 ---
@@ -4067,26 +4064,26 @@ node cli.ts status --json | jq '.sleep'
 
 ```bash
 # Raw TBR (theta/beta ratio) — main cognitive load biomarker, healthy ~1.0:
-node cli.ts status --json | jq '.scores.tbr'
+npx neuroskill status --json | jq '.scores.tbr'
 
 # Cognitive load score (0–1):
-node cli.ts status --json | jq '.scores.cognitive_load'
+npx neuroskill status --json | jq '.scores.cognitive_load'
 
 # PAC theta-gamma — working memory coupling:
-node cli.ts status --json | jq '.scores.pac_theta_gamma'
+npx neuroskill status --json | jq '.scores.pac_theta_gamma'
 
 # Sample entropy — lower = more regular/predictable 
-node cli.ts session 0 --json | jq '.metrics.sample_entropy'
+npx neuroskill session 0 --json | jq '.metrics.sample_entropy'
 
 # Full session trend for TBR and cognitive load:
-node cli.ts session 0 --json | jq '{tbr: .metrics.tbr, cog_load: .metrics.cognitive_load, tbr_trend: .trends.tbr}'
+npx neuroskill session 0 --json | jq '{tbr: .metrics.tbr, cog_load: .metrics.cognitive_load, tbr_trend: .trends.tbr}'
 
 # Compare TBR before and after a task:
-node cli.ts compare --json | jq '.insights.deltas.tbr'
+npx neuroskill compare --json | jq '.insights.deltas.tbr'
 
 # Watch TBR in real time (lower is better for focus):
 while true; do
-  node cli.ts status --json | jq '{tbr: .scores.tbr, relaxation: .scores.relaxation}'
+  npx neuroskill status --json | jq '{tbr: .scores.tbr, relaxation: .scores.relaxation}'
   sleep 10
 done
 ```
@@ -4097,33 +4094,33 @@ done
 
 ```bash
 # Current meditation score:
-node cli.ts status --json | jq '.scores.meditation'
+npx neuroskill status --json | jq '.scores.meditation'
 
 # Alpha peak frequency — rises during deep relaxation:
-node cli.ts status --json | jq '.scores.apf'
+npx neuroskill status --json | jq '.scores.apf'
 
 # FAA — positive = relaxed/approach state:
-node cli.ts status --json | jq '.scores.faa'
+npx neuroskill status --json | jq '.scores.faa'
 
 # Theta elevation (meditative absorption):
-node cli.ts status --json | jq '.scores.bands.rel_theta'
+npx neuroskill status --json | jq '.scores.bands.rel_theta'
 
 # Full session meditation trend:
-node cli.ts session 0 --json | jq '{meditation: .metrics.meditation, relaxation: .metrics.relaxation, trend: .trends.meditation}'
+npx neuroskill session 0 --json | jq '{meditation: .metrics.meditation, relaxation: .metrics.relaxation, trend: .trends.meditation}'
 
 # Complexity during meditation (lower = more ordered):
-node cli.ts session 0 --json | jq '{perm_entropy: .metrics.permutation_entropy, sample_entropy: .metrics.sample_entropy}'
+npx neuroskill session 0 --json | jq '{perm_entropy: .metrics.permutation_entropy, sample_entropy: .metrics.sample_entropy}'
 
 # Label meditation milestones:
-node cli.ts label "entered theta meditation state"
-node cli.ts label "meditation ended — felt deeply rested"
+npx neuroskill label "entered theta meditation state"
+npx neuroskill label "meditation ended — felt deeply rested"
 
 # Find all prior meditation sessions:
-node cli.ts search-labels "meditation" --mode both --k 20
-node cli.ts search-labels "relaxed theta alpha" --mode context --k 10
+npx neuroskill search-labels "meditation" --mode both --k 20
+npx neuroskill search-labels "relaxed theta alpha" --mode context --k 10
 
 # Compare a meditation session to a work session:
-node cli.ts compare \
+npx neuroskill compare \
   --a-start <meditation_start> --a-end <meditation_end> \
   --b-start <work_start> --b-end <work_end> \
   --json | jq '.insights.deltas | {relaxation, meditation: .meditation, alpha: .rel_alpha}'
@@ -4135,42 +4132,42 @@ node cli.ts compare \
 
 ```bash
 # Basic: find concepts related to "deep focus" across all data layers:
-node cli.ts interactive "deep focus"
+npx neuroskill interactive "deep focus"
 
 # Increase reach to capture labels up to 30 minutes from each EEG point:
-node cli.ts interactive "deep focus" --reach 30
+npx neuroskill interactive "deep focus" --reach 30
 
 # More neighbors at each layer for a richer graph:
-node cli.ts interactive "meditation" --k-text 8 --k-eeg 8 --k-labels 5 --reach 20
+npx neuroskill interactive "meditation" --k-text 8 --k-eeg 8 --k-labels 5 --reach 20
 
 # What text labels are semantically closest to "anxiety"?
-node cli.ts interactive "anxiety" --json | jq '[.nodes[] | select(.kind == "text_label") | {text, sim: (1 - .distance | . * 100 | round)}]'
+npx neuroskill interactive "anxiety" --json | jq '[.nodes[] | select(.kind == "text_label") | {text, sim: (1 - .distance | . * 100 | round)}]'
 
 # What nearby labels cluster around EEG moments found via "stress"?
-node cli.ts interactive "stress" --json | jq '[.nodes[] | select(.kind == "found_label") | .text]'
+npx neuroskill interactive "stress" --json | jq '[.nodes[] | select(.kind == "found_label") | .text]'
 
 # Count total discovered nodes by layer:
-node cli.ts interactive "flow state" --json | jq '[.nodes | group_by(.kind)[] | {(.[0].kind): length}] | add'
+npx neuroskill interactive "flow state" --json | jq '[.nodes | group_by(.kind)[] | {(.[0].kind): length}] | add'
 
 # Visualize the graph (requires graphviz):
-node cli.ts interactive "deep focus" --dot | dot -Tsvg -o focus_graph.svg && open focus_graph.svg
-node cli.ts interactive "meditation" --dot | dot -Tpng -o meditation_graph.png
+npx neuroskill interactive "deep focus" --dot | dot -Tsvg -o focus_graph.svg && open focus_graph.svg
+npx neuroskill interactive "meditation" --dot | dot -Tpng -o meditation_graph.png
 
 # Export DOT from JSON if you want both outputs at once:
-RESULT=$(node cli.ts interactive "anxiety" --json)
+RESULT=$(npx neuroskill interactive "anxiety" --json)
 echo "$RESULT" | jq -r '.dot' | dot -Tsvg > anxiety_graph.svg
 echo "$RESULT" | jq '[.nodes[] | select(.kind == "text_label") | .text]'
 
 # Chain with search-labels to verify what's in the text index first:
-node cli.ts search-labels "deep focus" --k 5 --json | jq '.results[].text'
+npx neuroskill search-labels "deep focus" --k 5 --json | jq '.results[].text'
 # Then run interactive to cross-modal bridge into EEG:
-node cli.ts interactive "deep focus" --k-text 5 --k-eeg 5
+npx neuroskill interactive "deep focus" --k-text 5 --k-eeg 5
 
 # Use --full to inspect raw JSON alongside the summary:
-node cli.ts interactive "concentration" --full
+npx neuroskill interactive "concentration" --full
 
 # Feed into a script — check if any EEG moments were found:
-EEG_COUNT=$(node cli.ts interactive "focus" --json | jq '[.nodes[] | select(.kind == "eeg_point")] | length')
+EEG_COUNT=$(npx neuroskill interactive "focus" --json | jq '[.nodes[] | select(.kind == "eeg_point")] | length')
 if [ "$EEG_COUNT" -eq 0 ]; then
   echo "No EEG moments found — record more sessions first"
 fi
@@ -4182,30 +4179,30 @@ fi
 
 ```bash
 # Auto: last 2 sessions vs each other:
-node cli.ts compare
+npx neuroskill compare
 
 # Explicit sessions (get timestamps from `sessions`):
-node cli.ts sessions --json | jq '.sessions[:2] | [.[].start_utc, .[].end_utc]'
+npx neuroskill sessions --json | jq '.sessions[:2] | [.[].start_utc, .[].end_utc]'
 
-node cli.ts compare \
+npx neuroskill compare \
   --a-start 1740380100 --a-end 1740382665 \
   --b-start 1740412800 --b-end 1740415510
 
 # Which metrics improved?
-node cli.ts compare --json | jq '.insights.improved'
-node cli.ts compare --json | jq '.insights.declined'
+npx neuroskill compare --json | jq '.insights.improved'
+npx neuroskill compare --json | jq '.insights.declined'
 
 # Full delta table:
-node cli.ts compare --json | jq '.insights.deltas'
+npx neuroskill compare --json | jq '.insights.deltas'
 
 # Focus delta only:
-node cli.ts compare --json | jq '.insights.deltas.relaxation | {a, b, change_pct: .pct}'
+npx neuroskill compare --json | jq '.insights.deltas.relaxation | {a, b, change_pct: .pct}'
 
 # All metrics for session A:
-node cli.ts compare --json | jq '.a'
+npx neuroskill compare --json | jq '.a'
 
 # 3D UMAP — how spatially separated are the two sessions?
-node cli.ts umap \
+npx neuroskill umap \
   --a-start 1740380100 --a-end 1740382665 \
   --b-start 1740412800 --b-end 1740415510 \
   --json | jq '.result.analysis.separation_score'
@@ -4222,7 +4219,7 @@ All commands that accept `--start` and `--end` use **Unix seconds (UTC)**.
 
 ```bash
 # Get timestamps from the session list:
-node cli.ts sessions --json | jq '.sessions[0] | {start: .start_utc, end: .end_utc}'
+npx neuroskill sessions --json | jq '.sessions[0] | {start: .start_utc, end: .end_utc}'
 
 # Convert a human date to Unix seconds (bash):
 date -j -f "%Y-%m-%d %H:%M" "2026-02-24 08:00" +%s      # macOS
@@ -4230,24 +4227,24 @@ date -d "2026-02-24 08:00" +%s                            # Linux
 
 # Last 2 hours:
 NOW=$(date +%s)
-node cli.ts sleep --start $((NOW - 7200)) --end $NOW
+npx neuroskill sleep --start $((NOW - 7200)) --end $NOW
 
 # Today midnight to now:
 TODAY=$(date -j -v0H -v0M -v0S +%s 2>/dev/null || date -d "today 00:00" +%s)
-node cli.ts sleep --start $TODAY --end $(date +%s)
+npx neuroskill sleep --start $TODAY --end $(date +%s)
 
 # Specific date range (Feb 23):
-node cli.ts sleep --start 1740268800 --end 1740355199
+npx neuroskill sleep --start 1740268800 --end 1740355199
 
 # rerun: lines — the CLI always prints exact timestamps when auto-selecting:
-node cli.ts sleep
-# → rerun: node cli.ts sleep --start 1740380100 --end 1740415510
+npx neuroskill sleep
+# → rerun: npx neuroskill sleep --start 1740380100 --end 1740415510
 #   Copy-paste this for reproducible results.
 
 # Pipe the rerun command into jq for automation:
-node cli.ts search --json | jq '.result.analysis.distance_stats.mean'
+npx neuroskill search --json | jq '.result.analysis.distance_stats.mean'
 # Then re-run with explicit timestamps for a cron job:
-node cli.ts search --start 1740412800 --end 1740415500 --json | jq '.result.analysis.distance_stats.mean'
+npx neuroskill search --start 1740412800 --end 1740415500 --json | jq '.result.analysis.distance_stats.mean'
 ```
 
 ---
@@ -4258,16 +4255,16 @@ node cli.ts search --start 1740412800 --end 1740415500 --json | jq '.result.anal
 # ── Cron / scheduled polling ──────────────────────────────────────────────
 
 # Every 5 minutes: log focus score to a CSV
-*/5 * * * * node /path/to/cli.ts status --json \
+*/5 * * * * npx neuroskill status --json \
   | jq -r '[now, .scores.relaxation, .scores.engagement, .scores.hr] | @csv' \
   >> ~/eeg_log.csv
 
 # ── Shell function wrappers ────────────────────────────────────────────────
 
-skill_relax()  { node cli.ts status --json | jq '.scores.relaxation'; }
-skill_relax()  { node cli.ts status --json | jq '.scores.relaxation'; }
-skill_tbr()    { node cli.ts status --json | jq '.scores.tbr'; }
-skill_battery(){ node cli.ts status --json | jq '.device.battery'; }
+skill_relax()  { npx neuroskill status --json | jq '.scores.relaxation'; }
+skill_relax()  { npx neuroskill status --json | jq '.scores.relaxation'; }
+skill_tbr()    { npx neuroskill status --json | jq '.scores.tbr'; }
+skill_battery(){ npx neuroskill status --json | jq '.device.battery'; }
 
 # ── Python polling example ────────────────────────────────────────────────
 
@@ -4276,7 +4273,7 @@ import subprocess, json, time
 
 def skill(cmd):
     r = subprocess.run(
-        ["node", "cli.ts", *cmd.split(), "--json"],
+        ["npx", "neuroskill", *cmd.split(), "--json"],
         capture_output=True, text=True
     )
     return json.loads(r.stdout)

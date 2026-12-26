@@ -96,7 +96,7 @@ fn imports_every_real_store_without_loss() {
     });
     store!("health.sqlite", {
         skill_health::HealthStore::open(&dir).unwrap();
-        skill_data::duck::open(&dir.join("health.duckdb")).unwrap()
+        skill_data::duck::open(&dir.join(skill_health::store_db::HEALTH_SQLITE)).unwrap()
     });
 
     for (date, day) in skill_data::util::date_dirs(&dir) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 // Allow dead-code on macOS where this module is compiled for tests only.
 #![cfg_attr(target_os = "macos", allow(dead_code))]
 //! Lightweight iCalendar (RFC 5545) parser.

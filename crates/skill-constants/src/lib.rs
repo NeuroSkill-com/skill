@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Single source of truth for every constant shared across the NeuroSkill
 //! workspace.
 //!
@@ -640,12 +640,12 @@ pub const UMAP_CONFIG_FILE: &str = "umap_config.json";
 
 // ── Data files ────────────────────────────────────────────────────────────────
 
-/// DuckDB database that stores user-authored labels (`~/.skill/labels.duckdb`).
-pub const LABELS_FILE: &str = "labels.duckdb";
+/// Database of user-authored labels (`~/.skill/labels.skdb`, a skill-db store).
+pub const LABELS_FILE: &str = "labels.skdb";
 
-/// DuckDB database for screenshot metadata and embedding blobs. (The
-/// constant keeps its historical name; the file is `screenshots.duckdb`.)
-pub const SCREENSHOTS_SQLITE: &str = "screenshots.duckdb";
+/// Database of screenshot metadata and embedding blobs. (The constant keeps
+/// its historical name; the store is `screenshots.skdb`.)
+pub const SCREENSHOTS_SQLITE: &str = "screenshots.skdb";
 
 /// Directory name under `~/.skill/` for captured screenshot images.
 pub const SCREENSHOTS_DIR: &str = "screenshots";
@@ -956,19 +956,19 @@ pub fn global_hnsw_file_for(backend: &str) -> String {
 /// Periodic save interval for the global HNSW index.
 pub const GLOBAL_HNSW_SAVE_EVERY: usize = 10;
 
-/// Per-day EEG embeddings database (DuckDB). The constant keeps its
+/// Per-day EEG embeddings database (a skill-db store). The constant keeps its
 /// historical name; open it through `skill_data::eeg_store`.
-pub const SQLITE_FILE: &str = "eeg.duckdb";
+pub const SQLITE_FILE: &str = "eeg.skdb";
 
-/// Activity tracking database filename (DuckDB).
-pub const ACTIVITY_FILE: &str = "activity.duckdb";
+/// Activity tracking database (a skill-db store).
+pub const ACTIVITY_FILE: &str = "activity.skdb";
 
-/// Hooks audit-log database filename (DuckDB).
-pub const HOOKS_LOG_FILE: &str = "hooks.duckdb";
+/// Hooks audit-log database (a skill-db store).
+pub const HOOKS_LOG_FILE: &str = "hooks.skdb";
 
-/// Validation / fatigue-research database filename (DuckDB) — KSS, NASA-TLX, PVT
-/// responses plus the persistent validation config.
-pub const VALIDATION_FILE: &str = "validation.duckdb";
+/// Validation / fatigue-research database (a skill-db store) — KSS, NASA-TLX,
+/// PVT responses plus the persistent validation config.
+pub const VALIDATION_FILE: &str = "validation.skdb";
 
 // ── mDNS / Bonjour ────────────────────────────────────────────────────────────
 
@@ -1000,7 +1000,7 @@ pub const APP_DISCORD_URL: &str = "https://discord.gg/Rcvb8Cx4cZ";
 pub const APP_LICENSE: &str = "GPL-3.0-only";
 pub const APP_LICENSE_NAME: &str = "GNU General Public License v3";
 pub const APP_LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
-pub const APP_COPYRIGHT: &str = "© 2025–2026 NeuroSkill.com";
+pub const APP_COPYRIGHT: &str = "© 2025–2027 NeuroSkill.com";
 
 /// Ordered list of contributors.
 pub const APP_AUTHORS: &[(&str, &str)] = &[

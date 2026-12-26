@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Pure device-session logic extracted from `muse_session.rs`.
 //!
 //! Everything here is **framework-free**: Do Not Disturb decision engine,

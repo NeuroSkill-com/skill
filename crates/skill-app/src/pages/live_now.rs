@@ -81,6 +81,10 @@ pub struct Now {
     pub mind: Option<(String, String)>,
     /// Focus lately, oldest first, 0–100.
     pub focus: Vec<f32>,
+    /// The recording's scores so far, averaged: key, name, mean (0–100).
+    pub so_far: Vec<(&'static str, String, f64)>,
+    /// When the recording began (unix seconds).
+    pub started: Option<i64>,
 }
 
 /// `since`: how long the device has been connected. `known`: the user's
@@ -177,6 +181,8 @@ pub fn model(s: Option<&StatusResponse>, since: Option<Duration>, known: &[(Stri
         stuck: matches!(phase, Phase::Looking | Phase::Connecting) && s.is_some_and(|s| s.retry_attempt >= 3),
         mind: None,
         focus: vec![],
+        so_far: vec![],
+        started: s.and_then(|s| started(s.csv_path.as_deref()?)).filter(|_| on),
         name,
     }
 }
@@ -251,6 +257,13 @@ pub fn view(n: &Now) -> El {
     // "Recording · Muse S · 12m 05s · Signal good"
     let mut line = vec![];
     line.extend(n.name.clone());
+    // ("since 14:05 · 12m 05s": when it began, so it can be found in History)
+    line.extend(n.started.map(|at| {
+        let clock = chrono::DateTime::from_timestamp(at, 0)
+            .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string())
+            .unwrap_or_default();
+        tf("app.now.since", &[("time", &clock)])
+    }));
     line.extend(n.for_secs.map(crate::format::elapsed));
     line.extend(n.signal.as_ref().map(|(_, s)| s.clone()));
     line.extend(n.battery.map(|b| format!("{} {b:.0}%", t("app.dash.battery"))));
@@ -356,13 +369,35 @@ pub fn view(n: &Now) -> El {
                             .css("font-size: 13px; margin-top: 6px")
                             .wraps(),
                     );
-                    v.push(widgets::trend_between_el(
-                        t("app.dash.focus"),
-                        n.focus.clone(),
-                        36.0,
-                        "focus",
-                        Some((0.0, 100.0)),
-                    ));
+                    // (its line is the Trend card's, below)
+                }
+                // How the recording has gone so far, on average.
+                if !n.so_far.is_empty() {
+                    let cells = n.so_far.iter().map(|(key, name, mean)| {
+                        hstack(
+                            widgets::Space::XS,
+                            [
+                                text(String::new()).css(&format!(
+                                    "width: 8px; height: 8px; border-radius: 4px; background: {}",
+                                    widgets::css_rgba(widgets::color::METRIC(key))
+                                )),
+                                widgets::small_el(name.as_str()),
+                                text(format!("{mean:.0}")).css("font-size: 13px; font-weight: 600"),
+                            ],
+                        )
+                        .vertical_alignment(VerticalAlignment::Center)
+                    });
+                    v.push(
+                        vstack(
+                            widgets::Space::XXS,
+                            [
+                                widgets::small_el(t("app.now.soFar")),
+                                hstack(widgets::Space::M, cells).css("flex-wrap: wrap; row-gap: 4px"),
+                            ],
+                        )
+                        .alignment(HorizontalAlignment::Leading)
+                        .css("margin-top: 8px"),
+                    );
                 }
                 vstack(widgets::Space::XS, v).semantics(Semantics::new(Role::Region).label(word.as_str()))
             }

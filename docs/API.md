@@ -222,6 +222,7 @@ POST /v1/models/trigger-weights-download  Download EEG encoder weights
 GET  /v1/llm/server/status           LLM server status
 POST /v1/llm/server/start            Start the LLM server
 POST /v1/llm/server/stop             Stop the LLM server
+POST /v1/llm/ensure                  Download (if missing) and load the model; SSE steps with Accept: text/event-stream
 GET  /v1/llm/server/logs             Server log output
 POST /v1/llm/server/switch-model     Hot-swap model file
 POST /v1/llm/server/switch-mmproj    Hot-swap multimodal projector

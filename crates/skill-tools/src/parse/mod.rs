@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Tool-call / function-calling helpers for OpenAI-compatible chat completions.
 //!
 //! This module is split into focused sub-modules:

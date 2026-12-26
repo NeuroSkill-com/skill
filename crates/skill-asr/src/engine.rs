@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Real ASR+VAD engine — only compiled when `cfg(asr_active)` (feature `asr` on a
 //! desktop OS). Microphone capture via `cpal`, streaming voice-activity
 //! detection via `rlx-vad` (Silero), transcription via `rlx-whisper`.

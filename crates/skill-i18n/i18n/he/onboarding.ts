@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -73,7 +73,7 @@ const onboarding: Record<string, string> = {
   "onboarding.enableBluetoothOpen": "פתח הגדרות Bluetooth",
   "onboarding.modelsTitle": "הורדת מודלים מומלצים",
   "onboarding.modelsBody":
-    "לחוויה המקומית הטובה ביותר, הורד עכשיו את ברירות המחדל הבאות: Qwen3.5 4B (Q4_K_M), מקודד ZUNA, NeuTTS ו-Kitten TTS.",
+    "לחוויה המקומית הטובה ביותר, הורד עכשיו את ברירות המחדל הבאות: Qwen3.5 4B (Q4_K_M), מקודד ZUNA ו-NeuTTS.",
   "onboarding.models.downloadAll": "הורד את הסט המומלץ",
   "onboarding.models.download": "הורד",
   "onboarding.models.downloading": "מוריד…",
@@ -85,8 +85,6 @@ const onboarding: Record<string, string> = {
   "onboarding.models.zunaDesc": "נדרש להטמעות EEG, היסטוריה סמנטית ואנליטיקת מצבי מוח.",
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc": "מנוע קול רב-לשוני מומלץ עם איכות טובה יותר ותמיכה בשכפול.",
-  "onboarding.models.kittenTitle": "Kitten TTS",
-  "onboarding.models.kittenDesc": "מנוע קול קליל ומהיר, שימושי כגיבוי מהיר ולמערכות עם משאבים מוגבלים.",
   "onboarding.trayTitle": "מצא את האפליקציה במגש",
   "onboarding.trayBody":
     "{app} פועלת ברקע. לאחר ההגדרה, הסמל בשורת התפריטים (macOS) או במגש המערכת (Windows/Linux) הוא הדרך לחזור לאפליקציה.",

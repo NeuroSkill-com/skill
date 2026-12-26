@@ -1,9 +1,9 @@
 name: Release setup
 description: >-
   Shared release-job bootstrap: Rust toolchain + Swatinem/rust-cache (registry
-  only; no compiler cache in release jobs, see the step comment), Node 22 + npm ci, optional
-  and platform hooks (mac tools, Windows protoc, Linux
-  apt/bootstrap).
+  only; no compiler cache in release jobs, see the step comment) and platform
+  hooks (mac tools, Windows protoc, Linux apt/bootstrap). The job runs
+  ./.github/actions/xtask before this, for its first `cargo xtask` step.
 
 inputs:
   target:
@@ -28,7 +28,7 @@ inputs:
     required: false
     default: "false"
   windows-protoc:
-    description: When "true", install protoc via scripts/ci.mjs.
+    description: When "true", install protoc via `cargo xtask ci install-protoc-windows`.
     required: false
     default: "false"
   linux-deps:
@@ -152,20 +152,6 @@ runs:
         cache-targets: false
         cache-on-failure: false
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v6
-      with:
-        node-version-file: .nvmrc
-        cache: npm
-
-    - name: Update npm to latest
-      shell: bash
-      run: npm install -g npm@latest
-
-    - name: Install JS dependencies
-      shell: bash
-      run: npm ci
-
     - name: Install protoc (macOS)
       if: inputs.macos-tools == 'true'
       shell: bash
@@ -176,4 +162,4 @@ runs:
     - name: Install protoc (Windows)
       if: inputs.windows-protoc == 'true'
       shell: bash
-      run: node scripts/ci.mjs install-protoc-windows
+      run: cargo xtask ci install-protoc-windows

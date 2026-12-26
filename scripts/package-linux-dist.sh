@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ── Linux portable tarball ────────────────────────────────────────────────────
 #
-# The app's portable folder (scripts/assemble-native.mjs: neuroskill and
+# The app's portable folder (`cargo xtask assemble`: neuroskill and
 # resources/), with skill-tty, an icon and a .desktop file beside them,
 # archived as dist/linux/<target>/NeuroSkill_<ver>_linux-<arch>.tar.gz.
 # Unpacked anywhere it runs as is; it is also the update the app's updater
@@ -42,17 +42,17 @@ release_dir="$ROOT_DIR/target/$target/release"
 
 echo "→ Linux portable package: $target v$version"
 if [[ "$skip_build" -eq 0 ]]; then
-  node "$ROOT_DIR/scripts/compile-product.mjs" --target "$target" --release
+  cargo xtask build --target "$target" --release
 fi
 
 tty="$release_dir/skill-tty"
 if [[ ! -f "$tty" ]]; then
-  echo "ERROR: skill-tty not found at $tty (node scripts/compile-product.mjs --target $target)" >&2
+  echo "ERROR: skill-tty not found at $tty (cargo xtask build --target $target)" >&2
   exit 1
 fi
 
 # The folder (and a first archive, replaced below once the extras are in).
-node "$ROOT_DIR/scripts/assemble-native.mjs" --target "$target" --version "$version" --extra "$tty" >/dev/null
+cargo xtask assemble --target "$target" --version "$version" --extra "$tty" >/dev/null
 folder="$release_dir/bundle/native/NeuroSkill"
 chmod +x "$folder/skill-tty"
 cp "$ROOT_DIR/app/icons/128x128.png" "$folder/icon.png"

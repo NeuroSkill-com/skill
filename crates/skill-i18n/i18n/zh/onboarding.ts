@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -74,7 +74,7 @@ const onboarding: Record<string, string> = {
   "onboarding.calibrationSkip": "您可以跳过此步骤，稍后从托盘菜单或设置中进行校准。",
   "onboarding.modelsTitle": "下载推荐模型",
   "onboarding.modelsBody":
-    "为获得最佳本地体验，请立即下载以下默认模型：Qwen3.5 4B (Q4_K_M)、ZUNA 编码器、NeuTTS 和 Kitten TTS。",
+    "为获得最佳本地体验，请立即下载以下默认模型：Qwen3.5 4B (Q4_K_M)、ZUNA 编码器和 NeuTTS。",
   "onboarding.models.downloadAll": "下载推荐模型集",
   "onboarding.models.download": "下载",
   "onboarding.models.downloading": "正在下载…",
@@ -85,8 +85,6 @@ const onboarding: Record<string, string> = {
   "onboarding.models.zunaDesc": "用于 EEG 嵌入、语义历史记录和下游脑状态分析。",
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc": "推荐的多语言语音引擎，具有更好的质量和语音克隆支持。",
-  "onboarding.models.kittenTitle": "Kitten TTS",
-  "onboarding.models.kittenDesc": "轻量级快速语音后端，可作为快速备选方案，适用于低资源系统。",
   "onboarding.models.ocrTitle": "OCR 模型",
   "onboarding.models.ocrDesc": "文本检测和识别模型，用于从截图中提取文字。支持跨捕获屏幕的文本搜索（每个约 10 MB）。",
   "onboarding.screenRecTitle": "屏幕录制权限",

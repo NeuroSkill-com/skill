@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -7,9 +7,6 @@
 /** ZH "tts" namespace translations. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "语音引擎",
-  "ttsTab.backendKitten": "KittenTTS",
-  "ttsTab.backendKittenTag": "ONNX · 英语 · ~30 MB",
-  "ttsTab.backendKittenDesc": "紧凑的 ONNX 模型，适用于任何 CPU，速度快，仅支持英语。",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · 语音克隆 · 多语言",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.preloadOnStartupDesc": "应用启动时在后台预热活动引擎",
   "ttsTab.requirements": "需要 PATH 中存在 espeak-ng",
   "ttsTab.requirementsDesc": "macOS: brew install espeak-ng · Ubuntu: apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "KittenTTS 设置",
-  "ttsTab.kittenVoiceLabel": "语音",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 kHz · ~30 MB",
+  "ttsTab.voiceLabel": "语音",
   "ttsTab.neuttsConfigSection": "NeuTTS 设置",
   "ttsTab.neuttsModelLabel": "骨干模型",
   "ttsTab.neuttsModelDesc": "较小的 GGUF 速度更快；较大的更自然。大多数系统推荐使用 Q4。",
@@ -65,12 +60,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "设备端语音引导 (TTS)",
   "helpTts.overviewBody":
     "NeuroSkill™ 内置完全在设备端运行的英语文本转语音引擎。它会在校准阶段朗读提示（动作标签、休息、完成），并可通过 WebSocket 或 HTTP API 从任何脚本远程触发。所有合成均在本地运行——下载约 30 MB 的模型后无需联网。",
-  "helpTts.howItWorksTitle": "工作原理",
-  "helpTts.howItWorksBody":
-    "文本预处理 → 句子分块（≤400 字符）→ 通过 libespeak-ng（C 库，进程内，en-us 语音）进行音素化 → 分词（IPA → 整数 ID）→ ONNX 推理（KittenTTS 模型：input_ids + style + speed → f32 波形）→ 1 秒静音填充 → rodio 在系统默认音频输出上播放。",
-  "helpTts.modelTitle": "模型",
-  "helpTts.modelBody":
-    "来自 HuggingFace Hub 的 KittenML/kitten-tts-mini-0.8。语音：Jasper（英语 en-us）。采样率：24 000 Hz 单声道 float32。量化 INT8 ONNX——仅 CPU，无需 GPU。首次下载后缓存于 ~/.cache/huggingface/hub/。",
   "helpTts.requirementsTitle": "系统要求",
   "helpTts.requirementsBody":
     "espeak-ng 必须已安装并在 PATH 中——它提供进程内 IPA 音素化（作为 C 库链接，而非作为子进程启动）。macOS: brew install espeak-ng。Ubuntu/Debian: apt install libespeak-ng-dev。Alpine: apk add espeak-ng-dev。Fedora: dnf install espeak-ng-devel。",

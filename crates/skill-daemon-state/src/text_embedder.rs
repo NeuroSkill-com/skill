@@ -34,6 +34,10 @@ pub struct SharedTextEmbedder {
     model_code: Arc<Mutex<String>>,
     rlx_device: Arc<Mutex<String>>,
     rlx_max_seq: Arc<Mutex<usize>>,
+    /// Every input padded to `rlx_max_seq`: one compiled graph for all, for
+    /// a caller embedding one short text after another (a recompile per new
+    /// length cost ~200 ms a keystroke).
+    fixed_shape: Arc<AtomicBool>,
 }
 
 impl Default for SharedTextEmbedder {
@@ -52,7 +56,13 @@ impl SharedTextEmbedder {
             model_code: Arc::new(Mutex::new("nomic-ai/nomic-embed-text-v1.5".into())),
             rlx_device: Arc::new(Mutex::new(default_rlx_device())),
             rlx_max_seq: Arc::new(Mutex::new(512)),
+            fixed_shape: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Pad every input to the max sequence length (see the field).
+    pub fn set_fixed_shape(&self, on: bool) {
+        self.fixed_shape.store(on, Ordering::Relaxed);
     }
 
     /// Create a handle that never loads the model (always returns `None`).
@@ -162,7 +172,7 @@ impl SharedTextEmbedder {
         self.ensure_loaded();
         let mut guard = self.inner.lock().ok()?;
         let model = guard.as_mut()?;
-        let mut vecs = embed_with_loaded(model, vec![text]).ok()?;
+        let mut vecs = embed_with_loaded(model, vec![text], self.fixed_shape.load(Ordering::Relaxed)).ok()?;
         if vecs.is_empty() {
             None
         } else {
@@ -175,7 +185,7 @@ impl SharedTextEmbedder {
         self.ensure_loaded();
         let mut guard = self.inner.lock().ok()?;
         let model = guard.as_mut()?;
-        embed_with_loaded(model, texts).ok()
+        embed_with_loaded(model, texts, self.fixed_shape.load(Ordering::Relaxed)).ok()
     }
 
     /// Whether the active model expects nomic task-instruction prefixes
@@ -243,10 +253,14 @@ fn default_rlx_device() -> String {
 
 // `texts` is consumed only by the RLX match arm below.
 #[cfg_attr(not(feature = "text-embeddings-rlx"), allow(unused_variables))]
-fn embed_with_loaded(model: &mut LoadedTextEmbedder, texts: Vec<&str>) -> Result<Vec<Vec<f32>>> {
+fn embed_with_loaded(model: &mut LoadedTextEmbedder, texts: Vec<&str>, fixed: bool) -> Result<Vec<Vec<f32>>> {
+    let _ = fixed;
     match model {
         #[cfg(feature = "text-embeddings-rlx")]
-        LoadedTextEmbedder::Rlx(model) => model.embed(texts),
+        LoadedTextEmbedder::Rlx(model) => {
+            model.fixed_shape = fixed;
+            model.embed(texts)
+        }
         LoadedTextEmbedder::None => Err(anyhow!(
             "no text-embedding backend compiled in (enable text-embeddings-rlx)"
         )),
@@ -294,6 +308,8 @@ struct RlxTextEmbedding {
     /// Largest batch known to work on `device` (set after a too-big batch
     /// failed; `None` = no limit seen yet).
     max_batch: Option<usize>,
+    /// Pad to `max_seq` (see `SharedTextEmbedder::fixed_shape`).
+    fixed_shape: bool,
 }
 
 #[cfg(feature = "text-embeddings-rlx")]
@@ -331,6 +347,7 @@ impl RlxTextEmbedding {
             device,
             max_seq: max_seq.max(1),
             max_batch: None,
+            fixed_shape: false,
         })
     }
 
@@ -400,7 +417,11 @@ impl RlxTextEmbedding {
         }
 
         let batch = ids_rows.len();
-        let seq = ids_rows.iter().map(Vec::len).max().unwrap_or(1).min(self.max_seq);
+        let seq = if self.fixed_shape {
+            self.max_seq
+        } else {
+            ids_rows.iter().map(Vec::len).max().unwrap_or(1).min(self.max_seq)
+        };
         self.ensure_compiled(batch, seq)?;
 
         let mut input_ids = vec![0.0f32; batch * seq];

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: msvc-env
+description: >-
+  The MSVC developer environment (x64) for the rest of the job: cl.exe,
+  link.exe, lib.exe, mt.exe and signtool.exe on PATH, INCLUDE/LIB/LIBPATH set.
+  What ilammy/msvc-dev-cmd did, without its Node.js 20 runtime: vcvarsall.bat
+  run once, and every variable it changed exported through GITHUB_ENV.
+runs:
+  using: composite
+  steps:
+    - name: Set up MSVC developer environment
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -products * `
+          -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+          -property installationPath
+        if (-not $vs) { Write-Error "no Visual Studio with the x64 C++ tools"; exit 1 }
+        $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvarsall.bat"
+        $before = @{}
+        Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+        $after = cmd /c "`"$vcvars`" x64 >nul && set"
+        if ($LASTEXITCODE -ne 0) { Write-Error "vcvarsall.bat x64 failed"; exit 1 }
+        $changed = 0
+        foreach ($line in $after) {
+          if ($line -match '^([^=]+)=(.*)$' -and $before[$Matches[1]] -cne $Matches[2]) {
+            "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            $changed++
+          }
+        }
+        Write-Host "[ok] MSVC x64 environment from $vs ($changed variables)"

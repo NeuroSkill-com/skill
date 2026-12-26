@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! 3-D perspective SVG graph generation for interactive search results.
 
 use super::svg::{svg_esc, trunc, SvgLabels};

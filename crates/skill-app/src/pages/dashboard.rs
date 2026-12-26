@@ -172,6 +172,13 @@ const BANDS: [(&str, &str); 5] = [
 /// The scores drawn as trends.
 const TRENDS: [&str; 2] = ["focus", "relaxation"];
 
+/// The scores averaged over the recording so far, on the Now card.
+const SO_FAR: [(&str, &str); 3] = [
+    ("focus", "app.dash.focus"),
+    ("relaxation", "dashboard.relaxation"),
+    ("mood", "dashboard.mood"),
+];
+
 /// How many readings a trend keeps (a poll each ~1.5 s: a few minutes).
 const TREND_LEN: usize = 160;
 
@@ -179,21 +186,111 @@ const TREND_LEN: usize = 160;
 #[derive(Debug, Default)]
 pub struct State {
     trends: [VecDeque<f32>; 2],
+    /// This recording's readings so far, summed, and how many: per [`SO_FAR`].
+    so_far: [(f64, u32); 3],
     last: Option<f64>,
     /// The device connected, and since when.
     since: Option<(String, std::time::Instant)>,
     /// A question about the recordings, being typed.
     pub ask: String,
+    /// The dropdown under it, best first (`/v1/llm/suggest-related/stream`):
+    /// questions with the words typed at once, then by meaning; nothing
+    /// typed, the most asked and some to start with.
+    pub related: Vec<Suggestion>,
+    /// Which list it is: `quick` (by the words) or `meaning`.
+    pub related_kind: String,
+    /// The one picked with the arrow keys.
+    pub related_at: Option<usize>,
+    /// Escape put them away (until the next keystroke).
+    pub hide_related: bool,
 }
 
+pub use super::ask_dropdown::Suggestion;
+
+/// The dropdown's stream, by its tag.
+pub const T_RELATED: &str = "live.related";
+
 impl State {
+    /// The questions for what is in the box now, streamed: the quick list
+    /// at once, the list by meaning after it (the stream's events for older
+    /// text are dropped).
+    fn ask_related(&self) -> Vec<crate::daemon::Request> {
+        vec![super::ask_dropdown::stream(&self.ask, T_RELATED)]
+    }
+
+    /// The box changed: the dropdown follows it, on each keystroke.
+    pub fn typed(&mut self, v: String) -> Vec<crate::daemon::Request> {
+        self.ask = v;
+        self.hide_related = false;
+        self.related_at = None;
+        self.ask_related()
+    }
+
+    /// The box got the keyboard: the dropdown opens (with nothing typed, the
+    /// most asked questions and some to start with).
+    pub fn focused(&mut self) -> Vec<crate::daemon::Request> {
+        self.hide_related = false;
+        self.ask_related()
+    }
+
+    /// An event of the dropdown's stream.
+    pub fn streamed(&mut self, s: &crate::daemon::Streamed) {
+        let crate::daemon::StreamEvent::Data(v) = &s.event else {
+            return;
+        };
+        if s.tag != T_RELATED {
+            return;
+        }
+        // (the one picked stays picked, when it is still there)
+        let picked = self
+            .related_at
+            .and_then(|i| self.related.get(i))
+            .map(|q| q.text.clone());
+        let mut d = super::ask_dropdown::Dropdown {
+            list: std::mem::take(&mut self.related),
+            kind: std::mem::take(&mut self.related_kind),
+        };
+        d.take(v, &self.ask);
+        self.related = d.list;
+        self.related_kind = d.kind;
+        self.related_at = picked.and_then(|p| self.related.iter().position(|q| q.text == p));
+    }
+
+    /// The questions shown under the box (none once put away).
+    pub fn shown_related(&self) -> &[Suggestion] {
+        if self.hide_related { &[] } else { &self.related }
+    }
+
+    /// Up / Down: the next or the one before; up from the first, none.
+    pub fn step_related(&mut self, down: bool) {
+        let n = self.shown_related().len();
+        if n == 0 {
+            return;
+        }
+        self.related_at = match (self.related_at, down) {
+            (None, true) => Some(0),
+            (Some(i), true) => Some((i + 1).min(n - 1)),
+            (Some(0) | None, false) => None,
+            (Some(i), false) => Some(i - 1),
+        };
+    }
+
+    /// The one picked, else the first (Tab's).
+    pub fn picked_related(&self) -> Option<String> {
+        let shown = self.shown_related();
+        shown.get(self.related_at.unwrap_or(0)).map(|q| q.text.clone())
+    }
+
     /// Where the session is: when the device connected, for how long it records.
     pub fn observe_status(&mut self, s: Option<&skill_daemon_common::StatusResponse>) {
         let on = s.filter(|s| matches!(s.state.as_str(), "connected" | "streaming"));
         let name = on.map(|s| s.device_name.clone().unwrap_or_default());
         match (name, &self.since) {
             (Some(n), Some((was, _))) if *was == n => {}
-            (Some(n), _) => self.since = Some((n, std::time::Instant::now())),
+            (Some(n), _) => {
+                self.since = Some((n, std::time::Instant::now()));
+                self.so_far = Default::default();
+            }
             (None, _) => self.since = None,
         }
     }
@@ -212,6 +309,7 @@ impl State {
         const GAP: f64 = 15.0;
         if at.zip(self.last).is_some_and(|(a, b)| (a - b).abs() > GAP) {
             self.trends.iter_mut().for_each(|t| t.clear());
+            self.so_far = Default::default();
         }
         self.last = at;
         for (trend, key) in self.trends.iter_mut().zip(TRENDS) {
@@ -220,6 +318,12 @@ impl State {
                 if trend.len() > TREND_LEN {
                     trend.pop_front();
                 }
+            }
+        }
+        for ((sum, n), (key, _)) in self.so_far.iter_mut().zip(SO_FAR) {
+            if let Some(v) = b[key].as_f64().filter(|v| v.is_finite()) {
+                *sum += v;
+                *n += 1;
             }
         }
     }
@@ -258,6 +362,12 @@ pub struct Model {
     pub now: super::live_now::Now,
     /// What there is to connect to and let go of.
     pub list: super::live_devices::Model,
+    /// The question box's suggestions, and the one picked.
+    pub related: Vec<Suggestion>,
+    pub related_at: Option<usize>,
+    /// Something is typed, so how likely each is means something (with
+    /// nothing typed they are offered, not guessed at).
+    pub related_likely: bool,
 }
 
 /// The headset as the status column shows it.
@@ -302,11 +412,19 @@ pub fn model(s: &State, snap: &Snapshot, auto_off: &[String]) -> Model {
             if let Some(l) = &live {
                 now.mind = l.summary.clone();
                 now.focus = s.trends[0].iter().copied().collect();
+                // (a few readings in: an average of one is the reading)
+                now.so_far = (s.so_far.iter().zip(SO_FAR))
+                    .filter(|((_, n), _)| *n >= 5)
+                    .map(|((sum, n), (key, name))| (key, t(name), sum / f64::from(*n)))
+                    .collect();
             }
             now
         },
         live,
         list,
+        related: s.shown_related().to_vec(),
+        related_at: s.related_at,
+        related_likely: s.ask.trim().chars().count() >= 3,
     }
 }
 
@@ -457,11 +575,13 @@ pub fn view(m: &Model) -> Vec<El> {
     let streaming = !live.is_empty();
     let mut cards = live;
     // The engine says it is fine in the title bar: its card is for when it is not.
-    for c in m
+    let shown: Vec<&Card> = m
         .cards
         .iter()
         .filter(|c| !(c.title == t("daemon.connection") && c.tone == Tone::Good))
-    {
+        .collect();
+    let others = shown.len();
+    for c in shown {
         let mut b = vec![hstack(
             widgets::Space::S,
             [dot_el(c.tone), text(c.headline.as_str()).css("font-size: 16px").bold()],
@@ -486,12 +606,13 @@ pub fn view(m: &Model) -> Vec<El> {
     let cards = match cards.len() {
         1 => cards.remove(0).fill_width(),
         // In two columns, each as long as it is: the scores beside all the
-        // rest, the engine's own last of the first.
+        // rest, the engine's own (when shown) last of the first.
         _ if streaming => {
-            let engine = cards.len() - m.cards.len();
-            let engine = cards.remove(engine);
             let mut rest = cards.split_off(1);
-            cards.push(engine);
+            if others > 0 {
+                let engine = rest.len() - others;
+                cards.push(rest.remove(engine));
+            }
             let column = |c: Vec<El>| {
                 vstack(widgets::Space::L, c)
                     .alignment(threers::ui::view::HorizontalAlignment::Leading)
@@ -513,7 +634,7 @@ pub fn view(m: &Model) -> Vec<El> {
                 .chain(m.crashed.as_deref().map(crashed))
                 .chain(m.foreign_engine.as_ref().map(|(v, busy)| foreign_engine(v, *busy)))
                 .chain(m.device.as_ref().map(|_| super::live_now::view(&m.now)))
-                .chain(m.device.as_ref().map(|_| ask()))
+                .chain(m.device.as_ref().map(|_| ask(m)))
                 .chain([cards])
                 .chain(
                     m.device
@@ -521,34 +642,107 @@ pub fn view(m: &Model) -> Vec<El> {
                         .filter(|_| !m.now.first_run)
                         .map(|_| super::live_devices::mine(&m.list)),
                 )
-                .chain(m.device.as_ref().map(|_| super::live_devices::new(&m.list))),
+                .chain(
+                    m.device
+                        .as_ref()
+                        .map(|_| super::live_devices::new(&m.list, !m.now.first_run, streaming)),
+                ),
         )
         .alignment(threers::ui::view::HorizontalAlignment::Leading)
         .css("align-self: center; width: 100%; max-width: 760px"),
     ]
 }
 
-/// A question about the recordings, answered in Ask.
-fn ask() -> El {
+/// A question about the recordings, answered in Ask; under it, questions
+/// meaning much the same (by a small embedding model, in the engine), one
+/// click (or ↑↓ and Enter) to ask, Tab to take into the box, Escape to put
+/// them away.
+fn ask(m: &Model) -> El {
+    use crate::shell::Shell;
     use threers::ui::binding::Binding;
+    use threers::ui::input::{Event, Phase};
     use threers::ui::view::{button, text_field};
     let question = Binding::new(
-        |s: &crate::shell::Shell| s.dashboard.ask.clone(),
-        |s: &mut crate::shell::Shell, v| s.dashboard.ask = v,
+        |s: &Shell| s.dashboard.ask.clone(),
+        |s: &mut Shell, v| {
+            for r in s.dashboard.typed(v) {
+                s.send(r);
+            }
+        },
     );
-    hstack(
+    // (Enter is the handler's, not `on_submit`'s: the field submits what is
+    // typed before a key handler sees it, which asked the typed words over
+    // the question picked)
+    let field = text_field(t("app.live.askPlaceholder"), question)
+        .fill_width()
+        .after_build(|_, input, _, node| {
+            input.on(node, Phase::Capture, |s: &mut Shell, _, e, cx| {
+                // The keyboard in the box: its dropdown, at once.
+                if matches!(e, Event::Focus) {
+                    for r in s.dashboard.focused() {
+                        s.send(r);
+                    }
+                    return;
+                }
+                let Event::Key { key, modifiers } = e else { return };
+                let any = !s.dashboard.shown_related().is_empty();
+                match key.as_str() {
+                    "ArrowDown" | "ArrowUp" if any => s.dashboard.step_related(key == "ArrowDown"),
+                    "Enter" if !modifiers.shift => {
+                        // The question picked, else what is typed.
+                        if let Some(q) = s.dashboard.related_at.and_then(|_| s.dashboard.picked_related()) {
+                            s.dashboard.ask = q;
+                        }
+                        s.ask_about_data();
+                    }
+                    "Tab" if any && !modifiers.shift => {
+                        if let Some(q) = s.dashboard.picked_related() {
+                            s.dashboard.ask = q;
+                            s.dashboard.hide_related = true;
+                        }
+                    }
+                    "Escape" if any => s.dashboard.hide_related = true,
+                    _ => return,
+                }
+                cx.prevent_default();
+                cx.stop_propagation();
+            });
+        });
+    let row = hstack(
         widgets::Space::S,
         [
-            text_field(t("app.live.askPlaceholder"), question)
-                .on_submit(|s: &mut crate::shell::Shell| s.ask_about_data())
-                .fill_width(),
-            button(t("app.live.ask"), |s: &mut crate::shell::Shell| s.ask_about_data())
+            field,
+            button(t("app.live.ask"), |s: &mut Shell| s.ask_about_data())
                 .button_style(threers::ui::components::ButtonKind::Primary),
         ],
     )
     .vertical_alignment(threers::ui::view::VerticalAlignment::Center)
-    .fill_width()
-    .semantics(Semantics::new(Role::Group).label(t("app.live.ask")))
+    .fill_width();
+    let mut parts = vec![row];
+    if !m.related.is_empty() {
+        parts.push(related_el(&m.related, m.related_at, m.related_likely));
+    }
+    vstack(widgets::Space::XS, parts)
+        .fill_width()
+        .semantics(Semantics::new(Role::Group).label(t("app.live.ask")))
+}
+
+/// The dropdown, a row each, best first (see `ask_dropdown`); the first
+/// (or picked) takes Tab, a click asks it.
+fn related_el(related: &[Suggestion], at: Option<usize>, likely_shown: bool) -> El {
+    use super::ask_dropdown::{RowLooks, list, row};
+    let rows = related.iter().enumerate().map(|(i, q)| {
+        let looks = RowLooks {
+            tab: at.unwrap_or(0) == i,
+            picked: at == Some(i),
+            likely: likely_shown,
+        };
+        row(q, looks, |s: &mut crate::shell::Shell, question| {
+            s.dashboard.ask = question;
+            s.ask_about_data();
+        })
+    });
+    list(rows.collect())
 }
 
 /// A card titled `title` (a region named so) of `children`.
@@ -683,6 +877,100 @@ fn live_cards(live: &Live) -> Vec<El> {
 mod tests {
     use super::*;
     use crate::pages::tests::connected;
+
+    fn related(kind: &str, draft: &str, list: &[(&str, &str, u32, f32)]) -> crate::daemon::Streamed {
+        crate::daemon::Streamed {
+            tag: T_RELATED,
+            event: crate::daemon::StreamEvent::Data(serde_json::json!({
+                "kind": kind,
+                "draft": draft,
+                "suggestions": list
+                    .iter()
+                    .map(|(t, s, n, l)| serde_json::json!({ "text": t, "source": s, "times": n, "likely": l }))
+                    .collect::<Vec<_>>(),
+            })),
+        }
+    }
+
+    /// The recording's averages: from its fifth reading, each reading once,
+    /// and begun again for another recording.
+    #[test]
+    fn the_recording_is_averaged_so_far() {
+        let mut s = State::default();
+        for (i, f) in [10.0, 20.0, 30.0, 40.0, 50.0, 50.0].iter().enumerate() {
+            s.observe(Some(
+                &serde_json::json!({ "timestamp": i as f64, "focus": f, "mood": 60.0 }),
+            ));
+        }
+        s.observe(Some(&serde_json::json!({ "timestamp": 5.0, "focus": 99.0 })));
+        assert_eq!(s.so_far[0], (200.0, 6), "the same reading once");
+        assert_eq!(s.so_far[1].1, 0, "no relaxation read");
+        s.observe(Some(&serde_json::json!({ "timestamp": 500.0, "focus": 70.0 })));
+        assert_eq!(s.so_far[0], (70.0, 1), "another recording begins again");
+    }
+
+    /// The dropdown streams: the words' matches, then by meaning (which
+    /// replaces them, unless it found nothing); events for older text are
+    /// dropped; focus opens it with nothing typed; the arrows pick, Escape
+    /// puts it away.
+    #[test]
+    fn the_ask_box_dropdown_streams_its_tiers() {
+        let mut s = State::default();
+        let sent = s.focused();
+        assert!(format!("{sent:?}").contains("suggest-related/stream"), "{sent:?}");
+        s.streamed(&related(
+            "quick",
+            "",
+            &[
+                ("Why can't I focus?", "history", 4, 0.7),
+                ("Summarize my day.", "idea", 0, 0.3),
+            ],
+        ));
+        assert_eq!(s.shown_related().len(), 2, "the most asked, before anything is typed");
+        assert_eq!(s.shown_related()[0].times, 4);
+
+        s.typed("am I conc".into());
+        s.streamed(&related("quick", "am I con", &[("stale", "bank", 0, 1.0)]));
+        assert_eq!(
+            s.shown_related()[0].text,
+            "Why can't I focus?",
+            "older text's events are dropped"
+        );
+        s.streamed(&related("quick", "am I conc", &[("How focused am I?", "bank", 0, 1.0)]));
+        assert_eq!(s.related_kind, "quick");
+        s.streamed(&related("warming", "am I conc", &[]));
+        assert_eq!(s.shown_related().len(), 1, "the quick list stays while the model loads");
+        s.streamed(&related(
+            "meaning",
+            "am I conc",
+            &[
+                ("How focused am I right now?", "idea", 0, 0.6),
+                ("How focused was I today?", "history", 2, 0.4),
+            ],
+        ));
+        assert_eq!(s.related_kind, "meaning");
+        assert_eq!(s.shown_related().len(), 2);
+        assert!((s.shown_related()[0].likely - 0.6).abs() < 1e-6);
+        s.streamed(&related("meaning", "am I conc", &[]));
+        assert_eq!(s.shown_related().len(), 2, "nothing by meaning: what there is stays");
+
+        assert_eq!(
+            s.picked_related().as_deref(),
+            Some("How focused am I right now?"),
+            "Tab's: the first"
+        );
+        for _ in 0..3 {
+            s.step_related(true);
+        }
+        assert_eq!(s.related_at, Some(1), "stops at the last");
+        s.step_related(false);
+        s.step_related(false);
+        assert_eq!(s.related_at, None, "up from the first: none");
+        s.hide_related = true;
+        assert!(s.shown_related().is_empty());
+        s.typed("am I conce".into());
+        assert!(!s.hide_related, "the next keystroke shows them again");
+    }
 
     /// While the device streams: the scores, the bands averaged over the
     /// channels in use, the heart when there is a PPG, and the trends, a

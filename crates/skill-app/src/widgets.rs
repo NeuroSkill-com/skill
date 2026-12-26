@@ -775,6 +775,35 @@ pub fn set_fills(ui: &mut Ui) {
     ui.set_token_fill(Token::Raised, Some(Fill::Glass(Material::Thick)));
 }
 
+/// The activity indicator (macOS's spokes), turning, `size` px, named
+/// `label` for assistive technology.
+pub fn spinner_el(label: impl Into<String>, size: f32) -> El {
+    use threers::ui::indicators::{PlainKind, PlainStyle, progress_view};
+    let label = label.into();
+    El::host(format!("spinner:{label}:{size}"), move |ui, _, _, node| {
+        progress_view(ui, node, &label, PlainStyle::new(PlainKind::Spokes).size(size), None);
+    })
+    .css(&format!("width: {size}px; height: {size}px; flex-shrink: 0"))
+}
+
+/// Something under way: a spinner and what it is (`Computing the layout…`).
+pub fn busy_el(what: impl Into<String>) -> El {
+    let what = what.into();
+    threers::ui::view::hstack(Space::S, [spinner_el(what.clone(), 16.0), muted_el(what)])
+        .vertical_alignment(threers::ui::view::VerticalAlignment::Center)
+}
+
+/// A bar sliding along while something is under way (how far unknown).
+pub fn busy_bar_el(label: impl Into<String>) -> El {
+    use threers::ui::indicators::{PlainKind, PlainStyle, progress_view};
+    let label = label.into();
+    El::host(format!("busybar:{label}"), move |ui, _, _, node| {
+        progress_view(ui, node, &label, PlainStyle::new(PlainKind::Linear), None);
+    })
+    .css("align-self: stretch; display: flex; flex-direction: column")
+    .fill_width()
+}
+
 /// Where what is being read will show.
 pub fn loading_el() -> El {
     threers::ui::view::redacted(3, t("common.loading"))

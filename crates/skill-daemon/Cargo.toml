@@ -8,7 +8,7 @@ license = "GPL-3.0-only"
 # `product` = non-GPU surface. OS umbrellas always include it so
 # `--no-default-features --features apple|linux|…` still ships a full daemon.
 #
-# Product builds pass exactly one umbrella (see scripts/lib/compile-product.mjs):
+# Product builds pass exactly one umbrella (see xtask/src/build.rs):
 #   apple   — Metal, wgpu as the GPU fallback (no MLX; see the note on `apple` below)
 #   linux   — CUDA + wgpu (runtime: CUDA → wgpu → CPU)
 #   windows — CUDA + wgpu (runtime: CUDA → wgpu → CPU)
@@ -220,6 +220,7 @@ zuna-rs             = { version = "0.2.0", default-features = false, features = 
 luna-rs             = { version = "0.1.0", default-features = false, features = ["rlx-cpu"], optional = true }
 tribev2             = { version = "0.1.0", default-features = false, features = ["rlx-cpu"], optional = true }
 skill-location      = { path = "../skill-location" }
+skill-suggest       = { path = "../skill-suggest" }
 skill-llm           = { path = "../skill-llm" }
 skill-tts            = { path = "../skill-tts" }
 skill-asr            = { path = "../skill-asr" }
@@ -255,8 +256,7 @@ tribev2             = { version = "0.1.0", default-features = false, features = 
 rlx                 = { workspace = true, features = ["metal"] }
 skill-exg           = { path = "../skill-exg", features = ["neurorvq-metal", "eegdino-metal", "lumamba-metal"] }
 skill-eeg           = { path = "../skill-eeg", features = ["rlx-fft-metal"] }
-objc2               = "0.6"
-objc2-app-kit       = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSPasteboard"] }
+skill-objc          = { path = "../skill-objc" }
 
 [lints]
 workspace = true

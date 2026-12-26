@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //!
 //! End-to-end integration test: download a small model, start the LLM
 //! server, send chat requests that trigger built-in tool calls (date and
@@ -14,7 +14,7 @@
 //!   cargo test -p skill-llm --features llm-rlx-metal --test llm_e2e -- --nocapture
 //!
 //! Or via the npm convenience wrapper:
-//!   npm test -- llm-e2e
+//!   scripts/cli.sh test llm-e2e
 
 #![cfg(feature = "llm-rlx")]
 

@@ -17,7 +17,7 @@ App UI (skill-app)
 A dedicated actor owns the loaded model and streams tokens. Daemon routes under
 `/v1/llm/*` and `/v1/settings/llm-*` start/stop the engine, manage downloads, and
 persist chat history. Product builds enable one OS umbrella
-(`apple` / `linux` / `windows`) via `scripts/compile-product.mjs`.
+(`apple` / `linux` / `windows`) via `cargo xtask build`.
 
 ## Key Files
 
@@ -27,7 +27,7 @@ persist chat history. Product builds enable one OS umbrella
 | `crates/skill-daemon/src/routes/settings_llm*.rs` | Daemon HTTP surface for LLM config / runtime / chat |
 | `crates/skill-tools/` | Tool defs, parsing, execution + safety hooks |
 | `catalogs/llm_catalog.json` | **Canonical model list** — add models here; no Rust changes needed |
-| `catalogs/hf_downloads_cache.json` | Hub download counts (offline sort) — refresh with `npm run sync:hf:downloads` |
+| `catalogs/hf_downloads_cache.json` | Hub download counts (offline sort) — refresh with `scripts/cli.sh sync hf-downloads` |
 | `crates/skill-app/src/pages/settings/llm.rs` | Settings → LLM (the UI over those routes) |
 
 ## Feature Flags
@@ -52,11 +52,28 @@ Primary control plane (bearer auth):
 | `GET` | `/v1/llm/server/status` | Engine status / hardware fit |
 | `POST` | `/v1/llm/server/start` | Start / load model |
 | `POST` | `/v1/llm/server/stop` | Stop engine |
+| `POST` | `/v1/llm/ensure` | Get a model running: download it if missing, then load it; `Accept: text/event-stream` streams the steps |
 | `GET`/`POST` | `/v1/llm/catalog` (+ refresh/download/*) | Catalog + HF downloads |
 | `POST` | `/v1/llm/chat/*` | Chat session CRUD + persistence |
 
 OpenAI-compatible inference routes are also served by the daemon/engine for
 local clients (`/v1/chat/completions`, `/v1/models`, embeddings where enabled).
+
+**Ask → answer.** A chat never fails for want of a model: `/v1/chat/completions`
+(and the WebSocket `llm_chat`) first downloads the selected model if it is not
+on disk (or the file was deleted), then loads it. A streamed request reports the
+wait before the answer, as chunks whose `delta` has a `phase`:
+
+```
+{"phase":"download","model":"Qwen3.5-0.8B-Q4_K_M","progress":0.41,"done_mb":247,"total_mb":594}
+{"phase":"loading","model":"Qwen3.5-0.8B-Q4_K_M","elapsed_secs":2}
+{"phase":"prefill"}        then the answer's content deltas
+```
+
+Over the WebSocket the same steps arrive as `{"command":"llm_chat","type":"prep",…}`.
+A client whose OpenAI library drops unknown fields calls `POST /v1/llm/ensure`
+(with `Accept: text/event-stream`) before asking, to show the same steps; the
+stream ends with `{"phase":"ready","model":…}` or `{"error":…}`.
 
 ---
 
@@ -170,8 +187,8 @@ The Settings → LLM family picker sorts families by **HuggingFace Hub downloads
 Refresh locally or on CI:
 
 ```bash
-npm run sync:hf:downloads          # crawl Hub + write cache
-npm test -- catalogs    # verify cache covers catalog repos
+scripts/cli.sh sync hf-downloads          # crawl Hub + write cache
+scripts/cli.sh test catalogs    # verify cache covers catalog repos
 ```
 
 The weekly `.github/workflows/hf-downloads-cache.yml` job crawls catalog repos

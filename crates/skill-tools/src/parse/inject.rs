@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Tool-definition injection into system prompts.
 //!
 //! llama.cpp local models do not always have native function-calling support;
@@ -119,13 +119,10 @@ fn build_compact_tool_block(tools: &[Tool], options: &ToolPromptOptions) -> Stri
 ALWAYS use tools when applicable. Do NOT show commands in code blocks — call them.
 {}
 Examples:
-[TOOL_CALL]{{"name":"date","arguments":{{}}}}[/TOOL_CALL]
-[TOOL_CALL]{{"name":"bash","arguments":{{"command":"ls ~/Desktop/"}}}}[/TOOL_CALL]
-[TOOL_CALL]{{"name":"skill","arguments":{{"command":"status"}}}}[/TOOL_CALL]
-For the "skill" tool, pass the command name inside arguments. Do NOT call command names like "status" directly — always use {{"name":"skill","arguments":{{"command":"..."}}}}.
-Wait for results. Do NOT fabricate results.{}"#,
+{}Wait for results. Do NOT fabricate results.{}"#,
         names.join(", "),
         call_format,
+        compact_examples(tools),
         mode_hint
     )
 }
@@ -181,6 +178,8 @@ fn build_full_tool_block(tools: &[Tool], options: &ToolPromptOptions) -> String 
         "User: \"What is the capital of France?\"\nAssistant: Paris.\n\nUser: \"What is 17 * 3?\"\nAssistant: 51.\n(General knowledge, definitions and arithmetic need NO tool, not even `date`: answer directly. The `location` tool returns where the USER is — never call it for questions about other places.)\n\n"
     };
 
+    let tool_examples = full_examples(tools);
+
     let native_hint = if options.prefer_native_tool_calling {
         "\n## Native + fallback tool-call formats\nPreferred: OpenAI-style `tool_calls` JSON object.\nFallback: `[TOOL_CALL]{...}[/TOOL_CALL]` blocks.\nIf one format fails, immediately retry the other."
     } else {
@@ -216,34 +215,7 @@ Rules:
 
 ## Examples
 
-{direct_examples}User: "What time is it?"
-Assistant: [TOOL_CALL]{{"name":"date","arguments":{{}}}}[/TOOL_CALL]
-
-User: "How much disk space is left?"
-Assistant: [TOOL_CALL]{{"name":"bash","arguments":{{"command":"df -h"}}}}[/TOOL_CALL]
-
-User: "What files are on my desktop?"
-Assistant: [TOOL_CALL]{{"name":"bash","arguments":{{"command":"ls ~/Desktop/"}}}}[/TOOL_CALL]
-
-User: "Read the file config.toml"
-Assistant: [TOOL_CALL]{{"name":"read_file","arguments":{{"path":"config.toml"}}}}[/TOOL_CALL]
-
-User: "Where am I located?"
-Assistant: [TOOL_CALL]{{"name":"location","arguments":{{}}}}[/TOOL_CALL]
-
-User: "What's the weather like?"
-Assistant: [TOOL_CALL]{{"name":"web_search","arguments":{{"query":"weather <city>","render":true}}}}[/TOOL_CALL]
-(Use render=true for factual queries like weather, prices, scores, or news so the actual page content is fetched and you can summarise it directly.)
-
-User: "How do I feel?" / "What's my brain state?"
-Assistant: [TOOL_CALL]{{"name":"skill","arguments":{{"command":"status"}}}}[/TOOL_CALL]
-(Use the "skill" tool for ALL EEG/brain/device queries. Pass the command name inside "arguments", e.g. {{"command":"status"}}. Do NOT call "status" or any other command name directly as a tool — always wrap it with the "skill" tool.)
-
-User: "Check my brain state, then tell me the time."
-Assistant: [TOOL_CALL]{{"name":"skill","arguments":{{"command":"status"}}}}[/TOOL_CALL]
-[TOOL_CALL]{{"name":"date","arguments":{{}}}}[/TOOL_CALL]
-(One tool call for EACH part of the request, all in the same reply.)
-{mode_policy}
+{direct_examples}{tool_examples}{mode_policy}
 {native_hint}"#
     )
 }
@@ -304,6 +276,53 @@ mod prompt_budget_tests {
     ///
     /// Nothing caches it today; this test exists so the precondition is still
     /// true when something does.
+    /// A client's own tools (VS Code's chat) must not be taught calls to the
+    /// app's built-in ones: shown `skill` examples, the model called `skill`.
+    #[test]
+    fn examples_only_name_tools_that_are_offered() {
+        let tool: Tool = serde_json::from_value(serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "search_text",
+                "description": "Search the workspace",
+                "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+            },
+        }))
+        .unwrap();
+        for n_ctx in [2048, 8192] {
+            let mut messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+            inject_tools_into_system_prompt_with_options(
+                &mut messages,
+                std::slice::from_ref(&tool),
+                n_ctx,
+                &ToolPromptOptions::default(),
+            );
+            let prompt = messages[0]["content"].as_str().unwrap();
+            for builtin in ["\"skill\"", "\"bash\"", "\"date\"", "\"web_search\"", "\"location\""] {
+                assert!(
+                    !prompt.contains(builtin),
+                    "n_ctx {n_ctx}: {builtin} in a prompt offering only search_text"
+                );
+            }
+            assert!(
+                prompt.contains(r#"{"name":"search_text","arguments":{"query":"<query>"}}"#),
+                "n_ctx {n_ctx}: an example made from the offered tool"
+            );
+        }
+        // The built-in set still gets its examples.
+        let mut messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+        inject_tools_into_system_prompt_with_options(
+            &mut messages,
+            &builtin_llm_tools(),
+            8192,
+            &ToolPromptOptions::default(),
+        );
+        assert!(messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains(r#"{"name":"date","arguments":{}}"#));
+    }
+
     #[test]
     fn the_stable_tool_block_precedes_the_callers_system_prompt() {
         let tools = builtin_llm_tools();
@@ -350,4 +369,81 @@ mod prompt_budget_tests {
             100.0 * compact.len() as f64 / full.len() as f64
         );
     }
+}
+
+/// Worked examples for the full block, each shown only when every tool it
+/// calls is offered: a client's own tools must not be taught calls to the
+/// app's built-in ones (VS Code's chat was shown `skill` and called it). With
+/// none of them offered, one example is made from the first tool.
+fn full_examples(tools: &[Tool]) -> String {
+    const EXAMPLES: &[(&[&str], &str)] = &[
+        (&["date"], "User: \"What time is it?\"\nAssistant: [TOOL_CALL]{\"name\":\"date\",\"arguments\":{}}[/TOOL_CALL]\n\n"),
+        (&["bash"], "User: \"How much disk space is left?\"\nAssistant: [TOOL_CALL]{\"name\":\"bash\",\"arguments\":{\"command\":\"df -h\"}}[/TOOL_CALL]\n\nUser: \"What files are on my desktop?\"\nAssistant: [TOOL_CALL]{\"name\":\"bash\",\"arguments\":{\"command\":\"ls ~/Desktop/\"}}[/TOOL_CALL]\n\n"),
+        (&["read_file"], "User: \"Read the file config.toml\"\nAssistant: [TOOL_CALL]{\"name\":\"read_file\",\"arguments\":{\"path\":\"config.toml\"}}[/TOOL_CALL]\n\n"),
+        (&["location"], "User: \"Where am I located?\"\nAssistant: [TOOL_CALL]{\"name\":\"location\",\"arguments\":{}}[/TOOL_CALL]\n\n"),
+        (&["web_search"], "User: \"What's the weather like?\"\nAssistant: [TOOL_CALL]{\"name\":\"web_search\",\"arguments\":{\"query\":\"weather <city>\",\"render\":true}}[/TOOL_CALL]\n(Use render=true for factual queries like weather, prices, scores, or news so the actual page content is fetched and you can summarise it directly.)\n\n"),
+        (&["skill"], "User: \"How do I feel?\" / \"What's my brain state?\"\nAssistant: [TOOL_CALL]{\"name\":\"skill\",\"arguments\":{\"command\":\"status\"}}[/TOOL_CALL]\n(Use the \"skill\" tool for ALL EEG/brain/device queries. Pass the command name inside \"arguments\", e.g. {\"command\":\"status\"}. Do NOT call \"status\" or any other command name directly as a tool — always wrap it with the \"skill\" tool.)\n\n"),
+        (&["skill", "date"], "User: \"Check my brain state, then tell me the time.\"\nAssistant: [TOOL_CALL]{\"name\":\"skill\",\"arguments\":{\"command\":\"status\"}}[/TOOL_CALL]\n[TOOL_CALL]{\"name\":\"date\",\"arguments\":{}}[/TOOL_CALL]\n(One tool call for EACH part of the request, all in the same reply.)\n"),
+    ];
+    let offered = |n: &str| tools.iter().any(|t| t.function.name == n);
+    let shown: String = EXAMPLES
+        .iter()
+        .filter(|(needs, _)| needs.iter().all(|n| offered(n)))
+        .map(|(_, text)| *text)
+        .collect();
+    if !shown.is_empty() {
+        return shown;
+    }
+    tools
+        .first()
+        .map(|t| {
+            format!(
+                "User: \"(a request that needs {0})\"\nAssistant: [TOOL_CALL]{1}[/TOOL_CALL]\n",
+                t.function.name,
+                example_call(t)
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// The compact block's one-line examples, filtered the same way.
+fn compact_examples(tools: &[Tool]) -> String {
+    const EXAMPLES: &[(&str, &str)] = &[
+        ("date", "[TOOL_CALL]{\"name\":\"date\",\"arguments\":{}}[/TOOL_CALL]\n"),
+        ("bash", "[TOOL_CALL]{\"name\":\"bash\",\"arguments\":{\"command\":\"ls ~/Desktop/\"}}[/TOOL_CALL]\n"),
+        ("skill", "[TOOL_CALL]{\"name\":\"skill\",\"arguments\":{\"command\":\"status\"}}[/TOOL_CALL]\nFor the \"skill\" tool, pass the command name inside arguments. Do NOT call command names like \"status\" directly — always use {\"name\":\"skill\",\"arguments\":{\"command\":\"...\"}}.\n"),
+    ];
+    let shown: String = EXAMPLES
+        .iter()
+        .filter(|(name, _)| tools.iter().any(|t| t.function.name == *name))
+        .map(|(_, text)| *text)
+        .collect();
+    if !shown.is_empty() {
+        return shown;
+    }
+    tools
+        .first()
+        .map(|t| format!("[TOOL_CALL]{}[/TOOL_CALL]\n", example_call(t)))
+        .unwrap_or_default()
+}
+
+/// `{"name":…,"arguments":{…}}` for `t`, with a placeholder for each required parameter.
+fn example_call(t: &Tool) -> String {
+    let mut args = serde_json::Map::new();
+    if let Some(params) = &t.function.parameters {
+        let required: Vec<&str> = params
+            .get("required")
+            .and_then(|r| r.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+            .unwrap_or_default();
+        for name in required {
+            args.insert(name.to_string(), serde_json::Value::String(format!("<{name}>")));
+        }
+    }
+    // By hand: a map sorts its keys, and every example puts "name" first.
+    format!(
+        r#"{{"name":{},"arguments":{}}}"#,
+        Value::String(t.function.name.clone()),
+        Value::Object(args)
+    )
 }

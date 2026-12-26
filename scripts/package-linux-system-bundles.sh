@@ -111,7 +111,7 @@ echo "→ Version: $version"
 
 if [[ "$skip_build" -eq 0 ]]; then
   echo "→ Building the release binaries"
-  node "$ROOT_DIR/scripts/compile-product.mjs" --target "$target" --release
+  cargo xtask build --target "$target" --release
 fi
 
 if [[ ! -f "$binary_path" ]]; then
@@ -147,7 +147,7 @@ if [[ -f "$tty_path" ]]; then
   echo "✓ Bundled skill-tty sidecar"
 else
   echo "ERROR: skill-tty not found at $tty_path" >&2
-  echo "Build with: node scripts/compile-product.mjs --target $target --release" >&2
+  echo "Build with: cargo xtask build --target $target --release" >&2
   exit 1
 fi
 

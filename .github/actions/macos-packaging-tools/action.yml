@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: macOS packaging tools (Linux)
+description: >-
+  rcodesign, libdmg-hfsplus, hfsprogs and the DMG Python libraries for
+  scripts/package-macos-linux.sh — cached in /opt/macpkg, added to PATH.
+
+runs:
+  using: composite
+  steps:
+    - name: Cache packaging tools
+      uses: actions/cache@v5
+      with:
+        path: /opt/macpkg
+        key: macpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-macos-packaging-tools-linux.sh') }}
+
+    - name: Install packaging tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo mkdir -p /opt/macpkg && sudo chown "$USER" /opt/macpkg
+        bash scripts/install-macos-packaging-tools-linux.sh /opt/macpkg | tail -2 >> "$GITHUB_PATH"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -7,9 +7,6 @@
 /** DE "tts" namespace translations. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "Sprachsynthese-Engine",
-  "ttsTab.backendKitten": "KittenTTS",
-  "ttsTab.backendKittenTag": "ONNX · Englisch · ~30 MB",
-  "ttsTab.backendKittenDesc": "Kompaktes ONNX-Modell, schnell auf jeder CPU, nur Englisch.",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · Stimmklonen · Mehrsprachig",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.errorTitle": "Ladefehler",
   "ttsTab.requirements": "Benötigt espeak-ng im PATH",
   "ttsTab.requirementsDesc": "macOS: brew install espeak-ng · Ubuntu: apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "KittenTTS-Einstellungen",
-  "ttsTab.kittenVoiceLabel": "Stimme",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 kHz · ~30 MB",
+  "ttsTab.voiceLabel": "Stimme",
   "ttsTab.neuttsConfigSection": "NeuTTS-Einstellungen",
   "ttsTab.neuttsModelLabel": "Backbone-Modell",
   "ttsTab.neuttsModelDesc":
@@ -66,12 +61,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "Sprachausgabe auf dem Gerät (TTS)",
   "helpTts.overviewBody":
     "NeuroSkill™ enthält eine vollständig lokale englische Text-to-Speech-Engine. Sie kündigt Kalibrierungsphasen laut an (Aktionslabels, Pausen, Abschluss) und kann per WebSocket- oder HTTP-API ferngesteuert werden. Die gesamte Synthese läuft lokal — nach dem einmaligen Download des ~30-MB-Modells wird kein Internet benötigt.",
-  "helpTts.howItWorksTitle": "So funktioniert es",
-  "helpTts.howItWorksBody":
-    "Textvorverarbeitung → Satzaufteilung (≤400 Zeichen) → Phonemisierung über libespeak-ng (C-Bibliothek, prozessintern, en-us-Stimme) → Tokenisierung (IPA → Ganzzahl-IDs) → ONNX-Inferenz (KittenTTS-Modell: input_ids + style + speed → f32-Wellenform) → 1 s Stille → rodio-Wiedergabe über den Standard-Audioausgang.",
-  "helpTts.modelTitle": "Model",
-  "helpTts.modelBody":
-    "KittenML/kitten-tts-mini-0.8 von HuggingFace Hub. Stimme: Jasper (Englisch en-us). Abtastrate: 24.000 Hz Mono Float32. Quantisiertes INT8-ONNX — nur CPU, keine GPU erforderlich. Nach dem ersten Download in ~/.cache/huggingface/hub/ zwischengespeichert.",
   "helpTts.requirementsTitle": "Voraussetzungen",
   "helpTts.requirementsBody":
     "espeak-ng muss installiert und im PATH verfügbar sein — es liefert die prozessinterne IPA-Phonemisierung (als C-Bibliothek gelinkt, kein Subprozess). macOS: brew install espeak-ng. Ubuntu/Debian: apt install libespeak-ng-dev. Alpine: apk add espeak-ng-dev. Fedora: dnf install espeak-ng-devel.",

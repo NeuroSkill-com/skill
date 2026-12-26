@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: llvm-windows
+description: >-
+  Standalone LLVM from the LLVM GitHub releases (the win64 installer, unpacked
+  with 7-Zip, cached by version) into a directory, its bin/ put on PATH and
+  LLVM_PATH set. What KyleMayes/install-llvm-action did, without its Node.js 20
+  runtime.
+inputs:
+  version:
+    description: Full LLVM release version (e.g. 19.1.7).
+    required: false
+    default: "19.1.7"
+  directory:
+    description: Where to install it (a path without spaces).
+    required: false
+    default: C:\LLVM
+runs:
+  using: composite
+  steps:
+    - name: Cache LLVM
+      id: cache
+      uses: actions/cache@v5
+      with:
+        path: ${{ inputs.directory }}
+        key: llvm-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+
+    - name: Download and unpack LLVM ${{ inputs.version }}
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        LLVM_VERSION: ${{ inputs.version }}
+        LLVM_DIR: ${{ inputs.directory }}
+      run: |
+        $ProgressPreference = 'SilentlyContinue'
+        $exe = Join-Path $env:RUNNER_TEMP "LLVM-$env:LLVM_VERSION-win64.exe"
+        $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/LLVM-$env:LLVM_VERSION-win64.exe"
+        Invoke-WebRequest -Uri $url -OutFile $exe -MaximumRetryCount 3 -RetryIntervalSec 5
+        7z x -y -bso0 -bsp0 "-o$env:LLVM_DIR" $exe
+        if ($LASTEXITCODE -ne 0) { Write-Error "7z could not unpack $exe"; exit 1 }
+        Remove-Item $exe
+
+    - name: Put LLVM on PATH
+      shell: pwsh
+      env:
+        LLVM_DIR: ${{ inputs.directory }}
+      run: |
+        $bin = Join-Path $env:LLVM_DIR "bin"
+        if (-not (Test-Path (Join-Path $bin "clang.exe"))) { Write-Error "no clang.exe in $bin"; exit 1 }
+        $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        "LLVM_PATH=$env:LLVM_DIR" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        Write-Host "[ok] $(& (Join-Path $bin 'clang.exe') --version | Select-Object -First 1)"

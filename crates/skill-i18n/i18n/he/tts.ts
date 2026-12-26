@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -7,9 +7,6 @@
 /** HE "tts" namespace translations. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "מנוע קול",
-  "ttsTab.backendKitten": "KittenTTS",
-  "ttsTab.backendKittenTag": "ONNX · אנגלית · ~30 MB",
-  "ttsTab.backendKittenDesc": "מודל ONNX קומפקטי, מהיר בכל CPU, אנגלית בלבד.",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · שכפול קול · רב-לשוני",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.errorTitle": "שגיאת טעינה",
   "ttsTab.requirements": "דורש espeak-ng ב-PATH",
   "ttsTab.requirementsDesc": "macOS: brew install espeak-ng · Ubuntu: apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "הגדרות KittenTTS",
-  "ttsTab.kittenVoiceLabel": "קול",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 kHz · ~30 MB",
+  "ttsTab.voiceLabel": "קול",
   "ttsTab.neuttsConfigSection": "הגדרות NeuTTS",
   "ttsTab.neuttsModelLabel": "מודל Backbone",
   "ttsTab.neuttsModelDesc": "GGUF קטן יותר = מהיר יותר; גדול יותר = טבעי יותר. Q4 מומלץ לרוב המערכות.",
@@ -65,12 +60,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "הנחיה קולית מקומית (TTS)",
   "helpTts.overviewBody":
     "NeuroSkill™ כולל מנוע דיבור מקומי לחלוטין. הוא מכריז על שלבי כיול בקול (תוויות, הפסקות, סיום) ומופעל דרך WebSocket או HTTP API. הסינתזה מקומית — אין צורך באינטרנט לאחר הורדת המודל (~30 MB).",
-  "helpTts.howItWorksTitle": "איך זה עובד",
-  "helpTts.howItWorksBody":
-    "עיבוד טקסט → חלוקה למשפטים (≤400 תווים) → פונמיזציה באמצעות libespeak-ng (ספריית C, בתוך התהליך, קול en-us) → טוקניזציה (IPA → IDs) → הסקת ONNX (KittenTTS) → 1 שנייה שקט → השמעה דרך rodio.",
-  "helpTts.modelTitle": "Model",
-  "helpTts.modelBody":
-    "KittenML/kitten-tts-mini-0.8 מ-HuggingFace Hub. קול: Jasper (en-us). 24,000 Hz מונו float32. ONNX מכומת INT8 — CPU בלבד. נשמר במטמון לאחר הורדה ראשונה.",
   "helpTts.requirementsTitle": "דרישות",
   "helpTts.requirementsBody":
     "espeak-ng חייב להיות מותקן ובנתיב PATH. macOS: brew install espeak-ng. Ubuntu/Debian: apt install libespeak-ng-dev. Alpine: apk add espeak-ng-dev. Fedora: dnf install espeak-ng-devel.",

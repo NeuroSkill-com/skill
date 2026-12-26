@@ -7,10 +7,12 @@
 
 use std::sync::OnceLock;
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject};
-use objc2::{AllocAnyThread, class, define_class, msg_send, sel};
-use objc2_foundation::NSString;
+use skill_objc::objc2::AllocAnyThread;
+use skill_objc::{AnyObject, Id, NSObject, Retained, class, define_class, msg_send, sel};
+
+// UserNotifications: Notification Center, as this app's.
+#[link(name = "UserNotifications", kind = "framework")]
+unsafe extern "C" {}
 
 /// `kInternetEventClass` and `kAEGetURL`: both the four characters `GURL`.
 const GURL: u32 = u32::from_be_bytes(*b"GURL");
@@ -37,13 +39,12 @@ define_class!(
             // [[event paramDescriptorForKeyword:keyDirectObject] stringValue]
             // SAFETY: `event` is the NSAppleEventDescriptor the manager passes;
             // the method takes an AEKeyword (u32) and returns a descriptor or nil.
-            let desc: Option<Retained<AnyObject>> =
-                unsafe { msg_send![event, paramDescriptorForKeyword: KEY_DIRECT_OBJECT] };
+            let desc: Option<Id> = unsafe { msg_send![event, paramDescriptorForKeyword: KEY_DIRECT_OBJECT] };
             // SAFETY: `d` is an NSAppleEventDescriptor; `stringValue` returns an
             // NSString or nil.
-            let url: Option<Retained<NSString>> = desc.and_then(|d| unsafe { msg_send![&*d, stringValue] });
+            let url: Option<Id> = desc.and_then(|d| unsafe { msg_send![&*d, stringValue] });
             if let (Some(url), Some(sink)) = (url, SINK.get()) {
-                sink(url.to_string());
+                sink(skill_objc::string(&url));
             }
         }
 
@@ -61,13 +62,13 @@ define_class!(
 /// scheduled refresh. Nothing on a macOS without WidgetKit (the framework is
 /// weak-linked: the class is then absent).
 pub fn reload_widgets() {
-    let Some(cls) = objc2::runtime::AnyClass::get(c"WGWidgetCenter") else {
+    let Some(cls) = skill_objc::class_named(c"WGWidgetCenter") else {
         return;
     };
     // SAFETY: the class exists (checked); `sharedCenter` returns the shared
     // WGWidgetCenter and `reloadAllTimelines` takes no arguments.
     unsafe {
-        let center: Option<Retained<AnyObject>> = msg_send![cls, sharedCenter];
+        let center: Option<Id> = msg_send![cls, sharedCenter];
         if let Some(center) = center {
             let _: () = msg_send![&*center, reloadAllTimelines];
         }
@@ -108,8 +109,8 @@ pub fn bundle_identifier() -> Option<String> {
         if bundle.is_null() {
             return None;
         }
-        let id: *mut NSString = msg_send![bundle, bundleIdentifier];
-        id.as_ref().map(|s| s.to_string())
+        let id: *mut AnyObject = msg_send![bundle, bundleIdentifier];
+        id.as_ref().map(skill_objc::string)
     }
 }
 
@@ -117,37 +118,49 @@ pub fn bundle_identifier() -> Option<String> {
 /// user's leave (once: the system remembers the answer) and is shown if it
 /// is given. Nothing outside an app bundle (a bare binary has no place there).
 pub fn notify(title: &str, body: &str) {
-    use objc2::runtime::Bool;
-    use objc2_foundation::NSError;
-    use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest, UNUserNotificationCenter,
-    };
+    use skill_objc::block2::RcBlock;
+    use skill_objc::{Bool, ns_string};
+    /// `UNAuthorizationOptionSound | UNAuthorizationOptionAlert`.
+    const SOUND_AND_ALERT: usize = (1 << 1) | (1 << 2);
     if bundle_identifier().is_none() {
         return;
     }
     let (title, body) = (title.to_string(), body.to_string());
     let post = move || {
-        let content = UNMutableNotificationContent::new();
-        content.setTitle(&NSString::from_str(&title));
-        content.setBody(&NSString::from_str(&body));
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let id = NSString::from_str(&format!("neuroskill-{nanos}"));
-        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);
-        UNUserNotificationCenter::currentNotificationCenter()
-            .addNotificationRequest_withCompletionHandler(&request, None);
+        // SAFETY: UserNotifications' documented API: a mutable content with
+        // NSString title and body, a request with an NSString identifier and
+        // no trigger (deliver now), added with no completion handler.
+        unsafe {
+            let content: Id = msg_send![class!(UNMutableNotificationContent), new];
+            let _: () = msg_send![&content, setTitle: &*ns_string(&title)];
+            let _: () = msg_send![&content, setBody: &*ns_string(&body)];
+            let none: Option<&AnyObject> = None;
+            let request: Id = msg_send![
+                class!(UNNotificationRequest),
+                requestWithIdentifier: &*ns_string(&format!("neuroskill-{nanos}")),
+                content: &*content,
+                trigger: none
+            ];
+            let center: Id = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+            let no_handler: Option<&skill_objc::block2::Block<dyn Fn(*mut AnyObject)>> = None;
+            let _: () = msg_send![&center, addNotificationRequest: &*request, withCompletionHandler: no_handler];
+        }
     };
     // (answered at once once asked; posted only when allowed)
-    let then = block2::RcBlock::new(move |allowed: Bool, _: *mut NSError| {
+    let then = RcBlock::new(move |allowed: Bool, _: *mut AnyObject| {
         if allowed.as_bool() {
             post();
         }
     });
-    UNUserNotificationCenter::currentNotificationCenter().requestAuthorizationWithOptions_completionHandler(
-        UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-        &then,
-    );
+    // SAFETY: the center exists in an app bundle (checked above); the block
+    // takes (BOOL granted, NSError *) and is copied by the framework.
+    unsafe {
+        let center: Id = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+        let _: () = msg_send![&center, requestAuthorizationWithOptions: SOUND_AND_ALERT, completionHandler: &*then];
+    }
 }
 
 pub fn reduce_transparency() -> bool {
@@ -162,7 +175,7 @@ pub fn reduce_transparency() -> bool {
 /// window's content (which must be drawn see-through over it). An effect
 /// view put in the window's frame below the content view, sized with it.
 pub fn frost(window: &winit::window::Window) {
-    use objc2_foundation::NSRect;
+    use skill_objc::CGRect as NSRect;
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let Ok(handle) = window.window_handle() else { return };
     let RawWindowHandle::AppKit(h) = handle.as_raw() else {
@@ -196,7 +209,7 @@ pub fn frost(window: &winit::window::Window) {
         }
         let bounds: NSRect = msg_send![content, frame];
         // Liquid Glass where the system has it (macOS 26 on); else a sidebar's blur.
-        if let Some(glass) = objc2::runtime::AnyClass::get(c"NSGlassEffectView") {
+        if let Some(glass) = skill_objc::class_named(c"NSGlassEffectView") {
             let fx: *mut AnyObject = msg_send![glass, alloc];
             let fx: *mut AnyObject = msg_send![fx, initWithFrame: bounds];
             if fx.is_null() {
@@ -246,12 +259,12 @@ pub fn listen(sink: impl Fn(String) + Send + Sync + 'static) {
 }
 
 /// Has the handler's `selector` called for the Apple Event `class`/`id`.
-fn handle(selector: objc2::runtime::Sel, class: u32, id: u32) {
+fn handle(selector: skill_objc::Sel, class: u32, id: u32) {
     // SAFETY: NSObject's `init` on a freshly allocated instance of a class
     // with no ivars of its own.
     let handler: Retained<UrlEventHandler> = unsafe { msg_send![UrlEventHandler::alloc(), init] };
     // SAFETY: a class method returning the shared NSAppleEventManager.
-    let manager: Retained<AnyObject> = unsafe { msg_send![class!(NSAppleEventManager), sharedAppleEventManager] };
+    let manager: Id = unsafe { msg_send![class!(NSAppleEventManager), sharedAppleEventManager] };
     // SAFETY: the handler object answers the selector, with the signature
     // the manager calls it with; class and ID are AEEventClass/AEEventID (u32).
     unsafe {

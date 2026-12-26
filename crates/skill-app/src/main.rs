@@ -30,6 +30,7 @@ mod i18n;
 mod mac_links;
 mod markdown;
 mod pages;
+mod paint;
 mod palette;
 mod photos;
 mod places;
@@ -287,6 +288,12 @@ fn main() {
     startup("arguments, language");
     let event_loop = EventLoop::<AppEvent>::with_user_event().build().expect("an event loop");
     let proxy = event_loop.create_proxy();
+    // Text fields copy to and paste from the system clipboard (⌘C / ⌘V
+    // with other apps), not only between the app's own fields. On the UI
+    // thread, which this is.
+    if let Err(e) = threers::ui::system_clipboard::install() {
+        log::warn!("{e}; copy and paste stay within the app");
+    }
     // macOS opens the app with links as Apple Events: take them from the start.
     #[cfg(target_os = "macos")]
     {
@@ -337,10 +344,7 @@ fn main() {
         // The daemon used to run as a service of its own; one still
         // installed would hold the port the one inside the app needs.
         startup("single instance");
-        if skill_daemon::retire_service() {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-        }
-        startup("old service retired");
+        // (the old service retired on the engine's own thread, not this one)
         match embedded::start() {
             Ok(d) => {
                 startup("engine started");
@@ -364,11 +368,14 @@ fn main() {
         focused: true,
         connected: false,
         daemon,
+        quitting: None,
         update: desktop::UpdateStatus::Idle,
         available: None,
         relaunch: false,
         installer: None,
         lang_given: args.lang_given,
+        close_window: false,
+        quit: false,
         session_state: None,
         link: args.link.clone(),
     };
@@ -458,7 +465,15 @@ fn snapshot(
     Ok(())
 }
 
+/// The longest a quit waits for the engine to shut down properly.
+const QUIT_WAIT: Duration = Duration::from_secs(20);
+
 struct App {
+    /// ⌘W / Ctrl+W was pressed in the window being handled: it closes once
+    /// its event is done (see `window_event`).
+    close_window: bool,
+    /// ⌘Q / Ctrl+Q was pressed: the app quits once the event is done.
+    quit: bool,
     route: Route,
     /// The session's state as last polled (the widgets reload on a change).
     session_state: Option<String>,
@@ -481,6 +496,8 @@ struct App {
     connected: bool,
     /// The daemon running in this process (none with `--external-daemon`).
     daemon: Option<embedded::Embedded>,
+    /// Quitting since: the engine asked to stop, the window shows how it goes.
+    quitting: Option<Instant>,
     update: desktop::UpdateStatus,
     /// The update the last check found.
     available: Option<updater::Update>,
@@ -503,8 +520,22 @@ impl App {
     fn run(&mut self, target: &ActiveEventLoop, cmd: Command) {
         let Some(w) = self.window.as_mut() else { return };
         match cmd {
+            // Cmd-Q: the engine asked to stop, the window kept and saying
+            // what it does (closing the recording, stopping the model) till
+            // it is done (about_to_wait exits then); again, at once.
             Command::Quit => {
-                target.exit();
+                let embedded = self.daemon.as_ref().is_some_and(embedded::Embedded::running);
+                if self.quitting.is_some() || !embedded {
+                    target.exit();
+                    return;
+                }
+                self.quitting = Some(Instant::now());
+                if let Some(d) = self.daemon.as_mut() {
+                    d.ask_stop();
+                }
+                w.shell.quitting = true;
+                w.shell.update(&mut w.ui, &mut w.input);
+                w.window.request_redraw();
                 return;
             }
             Command::Daemon(r) => {
@@ -560,7 +591,17 @@ impl App {
                 w.shell.open_link(&url);
                 w.shell.update(&mut w.ui, &mut w.input);
             }
-            Command::Show => {}
+            // The tray's click: a window in front and focused closes, as ⌘W;
+            // one behind others (or hidden) comes forward, below.
+            Command::Toggle
+                if w.window.is_visible() == Some(true)
+                    && w.window.is_minimized() != Some(true)
+                    && w.window.has_focus() =>
+            {
+                self.close_main(target);
+                return;
+            }
+            Command::Show | Command::Toggle => {}
         }
         w.window.set_visible(true);
         w.window.set_minimized(false);
@@ -642,6 +683,7 @@ impl App {
                     w.window.request_redraw();
                 }
             }
+            shell::AppRequest::Quit => self.run(target, Command::Quit),
             shell::AppRequest::ResetWindows => {
                 places::reset();
                 // Those open: beside the main window, at their first size.
@@ -810,6 +852,7 @@ impl App {
             let (width, height) = match route {
                 Route::FocusTimer => (520.0, 680.0),
                 Route::Signal => (900.0, 760.0),
+                Route::WhatsNew => (620.0, 700.0),
                 _ => (560.0, 520.0),
             };
             // Where it was last, if that is still on a screen.
@@ -934,6 +977,9 @@ impl App {
             _ => None,
         };
         info.autostart = skill_autostart::is_enabled(desktop::AUTOSTART_NAME);
+        // The ⋯ menu's update and launch-at-login lines say what is so now.
+        let info = info.clone();
+        w.shell.set_info(&mut w.ui, &mut w.input, info);
         w.window.request_redraw();
     }
 
@@ -1171,12 +1217,44 @@ impl ApplicationHandler<AppEvent> for App {
     /// Quit, from wherever: the daemon in this process shuts down properly
     /// (clients told, LLM stopped, the recording session ended) first.
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        // Gone at once: the wait below is for the engine, not the screen.
+        for w in self
+            .window
+            .iter()
+            .map(|w| &w.window)
+            .chain(self.satellites.iter().map(|w| &w.window))
+        {
+            w.set_visible(false);
+        }
         if let Some(mut d) = self.daemon.take() {
             d.stop(Duration::from_secs(20));
         }
     }
 
     fn about_to_wait(&mut self, target: &ActiveEventLoop) {
+        // Quitting: gone once the engine is (or after `QUIT_WAIT` at most),
+        // the card's step brought up to date meanwhile.
+        if let Some(at) = self.quitting {
+            let done = self.daemon.as_ref().is_none_or(embedded::Embedded::finished);
+            if done || at.elapsed() > QUIT_WAIT {
+                target.exit();
+                return;
+            }
+            if let Some(w) = self.window.as_mut()
+                && w.shell.update(&mut w.ui, &mut w.input)
+            {
+                w.window.request_redraw();
+            }
+            target.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100)));
+            return;
+        }
+        // The streams' events of this turn, shown at once.
+        if let Some(w) = self.window.as_mut()
+            && w.shell.take_streamed_since()
+            && w.shell.update(&mut w.ui, &mut w.input)
+        {
+            w.window.request_redraw();
+        }
         // What screens asked of the app during these events.
         let asked: Vec<_> = (self.window.iter_mut().chain(&mut self.satellites))
             .flat_map(|w| w.shell.take_app_requests())
@@ -1299,11 +1377,11 @@ impl ApplicationHandler<AppEvent> for App {
                     w.window.request_redraw();
                 }
             }
+            // (taken in only: the page is updated once for all that came,
+            // in about_to_wait, never once per event on the main thread)
             AppEvent::Stream(s) => {
-                if let Some(w) = self.window.as_mut()
-                    && w.shell.streamed(&mut w.ui, &mut w.input, &s)
-                {
-                    w.window.request_redraw();
+                if let Some(w) = self.window.as_mut() {
+                    w.shell.take_streamed(&s);
                 }
             }
             AppEvent::Prefs(p) => self.apply_prefs(p),
@@ -1339,7 +1417,15 @@ impl ApplicationHandler<AppEvent> for App {
     fn window_event(&mut self, target: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let satellite = self.satellites.iter().position(|w| w.window.id() == id);
         let Some(i) = satellite else {
-            return self.event_of_window(target, event);
+            self.event_of_window(target, event);
+            // ⌘W in the main window: as its close button.
+            if std::mem::take(&mut self.close_window) {
+                self.close_main(target);
+            }
+            if std::mem::take(&mut self.quit) {
+                self.run(target, Command::Quit);
+            }
+            return;
         };
         match event {
             WindowEvent::CloseRequested => self.close_satellite(i),
@@ -1352,12 +1438,31 @@ impl ApplicationHandler<AppEvent> for App {
                 self.event_of_window(target, event);
                 std::mem::swap(&mut self.window, &mut one);
                 self.satellites.extend(one);
+                // ⌘W in it: as its close button (it went back in last).
+                if std::mem::take(&mut self.close_window) {
+                    self.close_satellite(self.satellites.len() - 1);
+                }
+                if std::mem::take(&mut self.quit) {
+                    self.run(target, Command::Quit);
+                }
             }
         }
     }
 }
 
 impl App {
+    /// The main window's close: with a tray icon the app lives on in the
+    /// menu bar, as the Tauri app does (Quit is in the tray menu); else it quits.
+    fn close_main(&mut self, target: &ActiveEventLoop) {
+        if self.desktop.as_ref().is_some_and(Desktop::has_tray) {
+            if let Some(w) = self.window.as_ref() {
+                w.window.set_visible(false);
+            }
+        } else {
+            target.exit();
+        }
+    }
+
     fn event_of_window(&mut self, target: &ActiveEventLoop, event: WindowEvent) {
         // The window's buttons kept in the bar, and the bar round them.
         if let Some(w) = self.window.as_mut()
@@ -1394,19 +1499,12 @@ impl App {
             }
             return;
         }
-        let has_tray = self.desktop.as_ref().is_some_and(Desktop::has_tray);
         let Some(w) = self.window.as_mut() else { return };
         w.access.process_event(&w.window, &event);
         let scale = w.scale();
         let ui_event = match event {
             WindowEvent::CloseRequested => {
-                // With a tray icon the app lives on in the menu bar, as the
-                // Tauri app does; Quit is in the tray menu.
-                if has_tray {
-                    w.window.set_visible(false);
-                } else {
-                    target.exit();
-                }
+                self.close_main(target);
                 return;
             }
             WindowEvent::Resized(size) => {
@@ -1515,6 +1613,25 @@ impl App {
                     return;
                 }
                 let command = w.modifiers.super_key() || w.modifiers.control_key();
+                // ⌘W / Ctrl+W: this window closes, as with its button.
+                if closes_window(&event.logical_key, event.physical_key, w.modifiers) && !event.repeat {
+                    self.close_window = true;
+                    return;
+                }
+                // ⌘Q / Ctrl+Q: quit (the ⋯ menu says so).
+                if command_chord(&event.logical_key, event.physical_key, w.modifiers, "q", KeyCode::KeyQ)
+                    && !event.repeat
+                {
+                    self.quit = true;
+                    return;
+                }
+                if opens_find(&event.logical_key, event.physical_key, w.modifiers)
+                    && w.shell.focus_search(&mut w.ui, &mut w.input)
+                {
+                    w.shell.update(&mut w.ui, &mut w.input);
+                    w.window.request_redraw();
+                    return;
+                }
                 if opens_palette(&event.logical_key, event.physical_key, w.modifiers) {
                     w.shell.toggle_palette();
                     w.shell.update(&mut w.ui, &mut w.input);
@@ -1538,11 +1655,14 @@ impl App {
                     }
                     return;
                 }
-                // ⌘/Ctrl + 1…9 jumps to the first nine screens.
+                // ⌘/Ctrl + 1…9 jumps to the first nine screens, the title bar's first.
                 if let (true, Key::Character(c)) = (command, event.logical_key.as_ref())
-                    && let Some(r) = c.parse::<usize>().ok().and_then(|n| Route::ALL.get(n.wrapping_sub(1)))
+                    && let Some(r) = c
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| Route::numbered().get(n.wrapping_sub(1)).copied())
                 {
-                    w.shell.navigate(*r);
+                    w.shell.navigate(r);
                     w.shell.update(&mut w.ui, &mut w.input);
                     w.window.request_redraw();
                     return;
@@ -1577,14 +1697,31 @@ impl App {
 /// deletes to the line's end), Ctrl+K elsewhere, alone with its modifier. By
 /// its letter or, where the keyboard types another script, by its place.
 fn opens_palette(logical: &Key, physical: PhysicalKey, m: ModifiersState) -> bool {
+    command_chord(logical, physical, m, "k", KeyCode::KeyK)
+}
+
+/// Whether a key pressed is Find's: ⌘F on a Mac (⌃F there moves the caret
+/// forward), Ctrl+F elsewhere — the page's search box takes the focus.
+fn opens_find(logical: &Key, physical: PhysicalKey, m: ModifiersState) -> bool {
+    command_chord(logical, physical, m, "f", KeyCode::KeyF)
+}
+
+/// Whether a key pressed closes the window: ⌘W on a Mac, Ctrl+W elsewhere.
+fn closes_window(logical: &Key, physical: PhysicalKey, m: ModifiersState) -> bool {
+    command_chord(logical, physical, m, "w", KeyCode::KeyW)
+}
+
+/// `letter` with the platform's command modifier alone: by the letter or,
+/// where the keyboard types another script, by its place (`code`).
+fn command_chord(logical: &Key, physical: PhysicalKey, m: ModifiersState, letter: &str, code: KeyCode) -> bool {
     let command = if cfg!(target_os = "macos") {
         ModifiersState::SUPER
     } else {
         ModifiersState::CONTROL
     };
     let k = match logical {
-        Key::Character(c) if c.is_ascii() => c.eq_ignore_ascii_case("k"),
-        _ => physical == PhysicalKey::Code(KeyCode::KeyK),
+        Key::Character(c) if c.is_ascii() => c.eq_ignore_ascii_case(letter),
+        _ => physical == PhysicalKey::Code(code),
     };
     k && m == command
 }
@@ -1688,6 +1825,10 @@ impl MainWindow {
             self.retry = Some(Instant::now() + Duration::from_millis(150));
         } else if animating || self.input.needs_frame() {
             self.window.request_redraw();
+        } else if self.ui.needs_frame() {
+            // The tree animating (a spinner turning, a result sliding in):
+            // about 60 frames a second, not a fast display's every one.
+            self.retry = Some(Instant::now() + Duration::from_millis(16));
         }
     }
 }
@@ -1718,6 +1859,36 @@ mod tests {
             code(KeyCode::KeyK),
             cmd | ModifiersState::SHIFT
         ));
+    }
+
+    #[test]
+    fn find_opens_by_its_chord_only() {
+        use super::{Key, KeyCode, ModifiersState, PhysicalKey, opens_find, opens_palette};
+        let (cmd, other) = if cfg!(target_os = "macos") {
+            (ModifiersState::SUPER, ModifiersState::CONTROL)
+        } else {
+            (ModifiersState::CONTROL, ModifiersState::SUPER)
+        };
+        let key = |c: &str| Key::Character(c.into());
+        let code = |k| PhysicalKey::Code(k);
+        assert!(opens_find(&key("f"), code(KeyCode::KeyF), cmd));
+        assert!(opens_find(&key("F"), code(KeyCode::KeyF), cmd));
+        // A Hebrew keyboard: by the key's place.
+        assert!(opens_find(&key("כ"), code(KeyCode::KeyF), cmd));
+        assert!(!opens_find(&key("f"), code(KeyCode::KeyF), ModifiersState::empty()));
+        assert!(!opens_find(&key("f"), code(KeyCode::KeyF), other));
+        assert!(!opens_find(&key("f"), code(KeyCode::KeyF), cmd | ModifiersState::SHIFT));
+        assert!(!opens_palette(&key("f"), code(KeyCode::KeyF), cmd));
+        // ⌘W / Ctrl+W closes; not with Shift, not the other modifier.
+        assert!(super::closes_window(&key("w"), code(KeyCode::KeyW), cmd));
+        assert!(super::closes_window(&key("ц"), code(KeyCode::KeyW), cmd));
+        assert!(!super::closes_window(&key("w"), code(KeyCode::KeyW), other));
+        assert!(!super::closes_window(
+            &key("w"),
+            code(KeyCode::KeyW),
+            cmd | ModifiersState::SHIFT
+        ));
+        assert!(!opens_find(&key("w"), code(KeyCode::KeyW), cmd));
     }
 
     #[test]

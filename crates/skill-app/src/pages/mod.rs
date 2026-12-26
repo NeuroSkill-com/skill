@@ -3,6 +3,7 @@
 //! compared to skip redraws) and a `render` (the model as UI). A screen not
 //! ported yet says so; the Tauri app keeps it until it is.
 
+pub mod ask_dropdown;
 pub mod body;
 pub mod calibration_run;
 pub mod chat;
@@ -26,6 +27,7 @@ pub mod scatter3d;
 pub mod search;
 pub mod settings;
 pub mod ssvep;
+pub mod umap;
 pub mod virtual_devices;
 pub mod whats_new;
 
@@ -94,6 +96,15 @@ pub enum Route {
 }
 
 impl Route {
+    /// The screens ⌘1…⌘9 open, in order: the title bar's four as it shows
+    /// them (Live, Find, Ask, History), then the rest of [`Route::ALL`].
+    pub fn numbered() -> Vec<Route> {
+        let main = crate::shell::MAIN;
+        main.into_iter()
+            .chain(Route::ALL.into_iter().filter(|r| !main.contains(r)))
+            .collect()
+    }
+
     pub const ALL: [Route; 15] = [
         Route::Dashboard,
         Route::Chat,
@@ -278,10 +289,7 @@ pub fn model(route: Route, shell: &Shell) -> Model {
     let snap = shell.snapshot();
     match route {
         Route::Labels => Model::Labels(Box::new(labels::model(&shell.labels, snap.action_error.as_deref()))),
-        Route::WhatsNew => Model::WhatsNew(whats_new::Model {
-            index: shell.whats_new,
-            count: whats_new::all().len(),
-        }),
+        Route::WhatsNew => Model::WhatsNew(whats_new::model(&shell.whats_new)),
         Route::Help => Model::Help(help::model(&shell.help, snap.status.as_ref())),
         Route::Settings => Model::Settings(Box::new(settings::model(&shell.settings, snap, &shell.app_info))),
         Route::Dashboard => Model::Dashboard(Box::new(dashboard::Model {
@@ -347,6 +355,7 @@ pub fn frame(route: Route, ui: &mut Ui, input: &mut Input<Shell>, shell: &Shell,
         Route::Montage => montage::frame(ui, input, shell, parent),
         Route::Labels => labels::frame(ui, input, shell, parent),
         Route::Help => help::frame(ui, input, shell, parent),
+        Route::WhatsNew => whats_new::frame(ui, input, shell, parent),
         Route::Settings => settings::frame(ui, shell, parent),
         _ => parent,
     }

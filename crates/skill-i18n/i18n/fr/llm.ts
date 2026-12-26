@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -598,7 +598,6 @@ const llm: Record<string, string> = {
   "chat.voice.dismissError": "Ignorer l'erreur vocale",
 
   "chat.tts.manualWeightsHint": "Ce moteur nécessite des poids locaux (pas de téléchargement automatique).",
-  "chat.tts.engine.kitten": "KittenTTS",
   "chat.tts.engine.neutts": "NeuTTS",
   "chat.tts.engine.rlx-tts": "RLX-TTS",
   "chat.tts.engine.qwen3-tts": "Qwen3-TTS",

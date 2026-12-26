@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Filesystem tool handlers — `read_file`, `write_file`, `edit_file`, `search_output`.
 
 use serde_json::{json, Value};

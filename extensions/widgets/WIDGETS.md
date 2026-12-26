@@ -86,7 +86,7 @@ cd extensions/widgets
 ./build-widgets.sh --test
 
 # Or via the CI suite
-npm test -- widgets
+scripts/cli.sh test widgets
 ```
 
 ### Integrated build

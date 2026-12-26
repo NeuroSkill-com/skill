@@ -26,6 +26,8 @@ const FRAME: Duration = Duration::from_millis(30);
 pub enum Step {
     /// Press what has this name (its accessible name, else its text); the
     /// n-th of them, from 1.
+    /// The pointer moved to (x, y), no button down.
+    Hover(f32, f32),
     Click(String, usize),
     /// Press at a point.
     At(f32, f32),
@@ -73,7 +75,7 @@ pub enum Step {
     Check,
 }
 
-pub const USAGE: &str = "--do click:NAME[#N] | at:X,Y | type:TEXT | key:NAME | scroll:X,Y,DY | \
+pub const USAGE: &str = "--do click:NAME[#N] | at:X,Y | hover:X,Y | type:TEXT | key:NAME | scroll:X,Y,DY | \
                          wait:SECS | steady:SECS | drag:X,Y,DX,DY | settle[:SECS] | until:TEXT[@SECS] | open:ROUTE[/TAB] | size:WxH | theme:light|dark | accent:ID | contrast:on|off | lang:CODE | shot:OUT.png | \
                          full:OUT.png | crop:NAME[#N]@OUT.png | cpu:OUT.png | sweep:DIR | list | focus | check | light";
 
@@ -143,6 +145,10 @@ impl Step {
             "sweep" => Step::Sweep(rest.into()),
             "at" => match numbers()?[..] {
                 [x, y] => Step::At(x, y),
+                _ => return Err(bad()),
+            },
+            "hover" => match numbers()?[..] {
+                [x, y] => Step::Hover(x, y),
                 _ => return Err(bad()),
             },
             "drag" => match numbers()?[..] {
@@ -275,7 +281,10 @@ impl Driver {
         while let Ok(a) = self.arrived.try_recv() {
             match a {
                 Arrived::Polled(s) => self.shell.apply(&mut self.ui, &mut self.input, *s),
-                Arrived::Streamed(s) => self.shell.streamed(&mut self.ui, &mut self.input, &s),
+                Arrived::Streamed(s) => {
+                    self.shell.take_streamed(&s);
+                    false
+                }
                 Arrived::Event(e) => self.shell.event(&mut self.ui, &mut self.input, &e),
             };
         }
@@ -304,7 +313,7 @@ impl Driver {
     /// As the window takes them: what is drawn in them is drawn anew.
     fn look(&mut self, p: Prefs) -> Result<(), String> {
         use crate::widgets::color;
-        if let Some(t) = p.theme {
+        if let Some(t) = &p.theme {
             color::set_light(t == "light");
         }
         if let Some(a) = p.accent {
@@ -316,6 +325,12 @@ impl Driver {
         if let Some(l) = p.language.filter(|l| !crate::i18n::set_language(l)) {
             return Err(format!("no translation for {l:?}"));
         }
+        // What the app knows goes on, with the new theme in it (the bar's
+        // theme button reads it, as the window's does).
+        let mut info = self.shell.app_info.clone();
+        if let Some(t) = &p.theme {
+            info.theme = t.clone();
+        }
         let (route, tab, worker) = (self.shell.route, self.shell.settings.tab, self.shell.worker());
         let snapshot = self.shell.snapshot().clone();
         // (as the window: the focus and the scroll where they were)
@@ -324,6 +339,7 @@ impl Driver {
         (self.ui, self.input) = (Ui::new(), Input::new());
         self.shell = Shell::build(&mut self.ui, &mut self.input, route, worker);
         self.shell.settings_msg(crate::pages::settings::Msg::Tab(tab));
+        self.shell.set_info(&mut self.ui, &mut self.input, info);
         self.shell.apply(&mut self.ui, &mut self.input, snapshot);
         if let Some(f) = focus {
             self.shell.restore_focus(&mut self.ui, &mut self.input, f);
@@ -381,6 +397,10 @@ impl Driver {
                 self.press(x, y);
             }
             Step::At(x, y) => self.press(*x, *y),
+            // (the pointer moved there, nothing pressed)
+            Step::Hover(x, y) => {
+                self.dispatch(Event::PointerMove { x: *x, y: *y });
+            }
             Step::Drag(x, y, dx, dy) => {
                 let button = PointerButton::Primary;
                 self.dispatch(Event::PointerMove { x: *x, y: *y });

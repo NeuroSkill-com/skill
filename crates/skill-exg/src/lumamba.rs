@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! LuMamba EEG foundation-model integration (RLX backend via [`lumamba`]).
 //!
 //! LuMamba reuses LUNA's topology-invariant front-end (cross-attention channel

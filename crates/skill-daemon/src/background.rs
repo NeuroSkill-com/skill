@@ -37,6 +37,8 @@ pub fn spawn_all(state: AppState) {
     spawn_screenshot_worker(state.clone());
     spawn_weekly_digest(state.clone());
     spawn_fatigue_monitor(state.clone());
+    // The Ask box's related questions: their model and vectors ready early.
+    crate::routes::related::prewarm(state.clone());
     spawn_daily_brain_report(state);
 }
 

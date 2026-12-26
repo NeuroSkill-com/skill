@@ -28,7 +28,8 @@ zip         = { workspace = true }
 safetensors = "0.8"
 once_cell   = "1"
 fancy-regex = "0.21"
-espeak-ng   = { version = "0.3.0", features = ["bundled-data"], optional = true }
+# Pure-Rust eSpeak NG from its GitHub main (fixes past the 0.3.0 release).
+espeak-ng   = { git = "https://github.com/eugenehp/espeak-ng-rs", branch = "main", features = ["bundled-data"], optional = true }
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 hf-hub = { version = "0.5", default-features = false, features = ["ureq"] }

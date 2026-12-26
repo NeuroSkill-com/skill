@@ -26,7 +26,7 @@ skill-i18n = { path = "../skill-i18n" }
 # Its GitHub main, pinned in Cargo.lock (as rlx is): the window, present and
 # UI fixes the app needs are past the crates.io 0.1.0 release. Locally,
 # .cargo/threers-local.toml can point it at ../threers.
-threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel"] }
+threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel", "clipboard"] }
 winit = "0.30"
 # Screen readers: threers' accessibility tree told to the system.
 accesskit_winit = "0.34"
@@ -45,8 +45,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 arboard = { version = "3", default-features = false }
 # The menu-bar icon (its menu is muda, re-exported) and global shortcuts:
 # the versions the Tauri shell already builds.
-tray-icon = "0.25"
-global-hotkey = "0.8"
+tray-icon = "0.26"
+global-hotkey = "0.11"
 # Launch at login: the Tauri shell's own implementation (LaunchAgent,
 # XDG autostart, HKCU Run).
 skill-autostart = { path = "../skill-autostart" }
@@ -86,10 +86,7 @@ workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 
-# neuroskill:// links on macOS arrive as Apple Events (src/mac_links.rs).
+# neuroskill:// links (Apple Events), system notifications, window effects
+# (src/mac_links.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry"] }
-# System notifications (src/mac_links.rs: UNUserNotificationCenter).
-block2 = "0.6"
-objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationTrigger"] }
+skill-objc = { path = "../skill-objc" }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
-// Text in an image, read by the Apple Vision framework (through objc2).
+// Text in an image, read by the Apple Vision framework.
 // On non-macOS platforms, `recognize_text` is a no-op that returns `None`.
 
 /// Recognize text in an RGBA image using Apple Vision framework.
@@ -41,60 +41,154 @@ pub fn recognize_text_from_png(png_bytes: &[u8]) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::c_void;
+
+    use skill_objc::objc2::{Encoding, RefEncode};
+
+    /// CoreGraphics' opaque types, typed so a message taking a `CGImageRef`
+    /// is checked against it.
+    #[repr(C)]
+    pub struct CGImage {
+        _p: [u8; 0],
+    }
+    #[repr(C)]
+    pub struct CGColorSpace {
+        _p: [u8; 0],
+    }
+    #[repr(C)]
+    pub struct CGDataProvider {
+        _p: [u8; 0],
+    }
+    // SAFETY: the encoding CoreGraphics' headers give a `CGImageRef`.
+    unsafe impl RefEncode for CGImage {
+        const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGImage", &[]));
+    }
+
+    /// `kCGImageAlphaPremultipliedLast`.
+    pub const ALPHA_PREMULTIPLIED_LAST: u32 = 1;
+    /// `kCGRenderingIntentDefault`.
+    pub const RENDERING_INTENT_DEFAULT: i32 = 0;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        pub fn CGDataProviderCreateWithData(
+            info: *mut c_void,
+            data: *const c_void,
+            size: usize,
+            release: Option<unsafe extern "C" fn(*mut c_void, *const c_void, usize)>,
+        ) -> *mut CGDataProvider;
+        pub fn CGDataProviderRelease(provider: *mut CGDataProvider);
+        pub fn CGColorSpaceCreateDeviceRGB() -> *mut CGColorSpace;
+        pub fn CGColorSpaceRelease(space: *mut CGColorSpace);
+        #[allow(clippy::too_many_arguments)]
+        pub fn CGImageCreate(
+            width: usize,
+            height: usize,
+            bits_per_component: usize,
+            bits_per_pixel: usize,
+            bytes_per_row: usize,
+            space: *mut CGColorSpace,
+            bitmap_info: u32,
+            provider: *mut CGDataProvider,
+            decode: *const f64,
+            should_interpolate: bool,
+            intent: i32,
+        ) -> *mut CGImage;
+        pub fn CGImageRelease(image: *mut CGImage);
+    }
+
+    #[link(name = "Vision", kind = "framework")]
+    extern "C" {}
+
+    /// `VNRequestTextRecognitionLevelFast`.
+    pub const RECOGNITION_FAST: isize = 1;
+}
+
+#[cfg(target_os = "macos")]
 fn recognize_text_macos(rgba_pixels: &[u8], width: u32, height: u32) -> Option<String> {
-    use objc2::AllocAnyThread;
-    use objc2_core_graphics::{
-        CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
-    };
-    use objc2_foundation::{NSArray, NSDictionary};
-    use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel};
+    use mac::*;
+    use skill_objc::{array, class, msg_send, ns_array, ns_dictionary, string, AnyObject, Bool, Id};
 
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 || rgba_pixels.len() < w * h * 4 {
         return None;
     }
-    objc2::rc::autoreleasepool(|_| {
+    skill_objc::autoreleasepool(|_| {
         // The pixels as a CGImage, borrowed: it is gone before they are.
         // SAFETY: the provider reads `w * h * 4` bytes of `rgba_pixels`
-        // (checked above), which outlive it; no release callback.
-        let provider =
-            unsafe { CGDataProvider::with_data(std::ptr::null_mut(), rgba_pixels.as_ptr().cast(), w * h * 4, None) }?;
-        let space = CGColorSpace::new_device_rgb()?;
-        // SAFETY: 8-bit RGBA rows of `w * 4` bytes, as the provider holds.
+        // (checked above), which outlive it (no release callback); the
+        // image is 8-bit RGBA rows of `w * 4` bytes, as the provider holds.
+        // Each CoreGraphics object is released below, nulls checked.
         let image = unsafe {
-            CGImage::new(
-                w,
-                h,
-                8,
-                32,
-                w * 4,
-                Some(&space),
-                CGBitmapInfo(CGImageAlphaInfo::PremultipliedLast.0),
-                Some(&provider),
-                std::ptr::null(),
-                false,
-                CGColorRenderingIntent::RenderingIntentDefault,
-            )
-        }?;
-
-        // Fast recognition, no language correction: for speed.
-        let request = VNRecognizeTextRequest::new();
-        request.setRecognitionLevel(VNRequestTextRecognitionLevel::Fast);
-        request.setUsesLanguageCorrection(false);
-        // SAFETY: no options, so none of the wrong type.
-        let handler = unsafe {
-            VNImageRequestHandler::initWithCGImage_options(VNImageRequestHandler::alloc(), &image, &NSDictionary::new())
+            let provider =
+                CGDataProviderCreateWithData(std::ptr::null_mut(), rgba_pixels.as_ptr().cast(), w * h * 4, None);
+            let space = CGColorSpaceCreateDeviceRGB();
+            let image = if provider.is_null() || space.is_null() {
+                std::ptr::null_mut()
+            } else {
+                CGImageCreate(
+                    w,
+                    h,
+                    8,
+                    32,
+                    w * 4,
+                    space,
+                    ALPHA_PREMULTIPLIED_LAST,
+                    provider,
+                    std::ptr::null(),
+                    false,
+                    RENDERING_INTENT_DEFAULT,
+                )
+            };
+            if !space.is_null() {
+                CGColorSpaceRelease(space);
+            }
+            if !provider.is_null() {
+                CGDataProviderRelease(provider);
+            }
+            image
         };
-        let as_request: &VNRequest = &request;
-        handler
-            .performRequests_error(&NSArray::from_slice(&[as_request]))
-            .ok()?;
+        if image.is_null() {
+            return None;
+        }
 
-        let lines: Vec<String> = (request.results()?.iter())
-            .filter_map(|obs| obs.topCandidates(1).firstObject())
-            .map(|text| text.string().to_string())
-            .filter(|t| !t.is_empty())
-            .collect();
+        // SAFETY: Vision's documented API: a text request (fast, no language
+        // correction), an image handler over the CGImage with no options,
+        // `performRequests:error:` taking an NSArray of requests and an
+        // NSError out-pointer; results are VNRecognizedTextObservations whose
+        // `topCandidates:` give VNRecognizedText with a `string`.
+        let lines = unsafe {
+            let request: Id = msg_send![class!(VNRecognizeTextRequest), new];
+            let _: () = msg_send![&request, setRecognitionLevel: RECOGNITION_FAST];
+            let _: () = msg_send![&request, setUsesLanguageCorrection: false];
+            let alloc: skill_objc::objc2::rc::Allocated<AnyObject> = msg_send![class!(VNImageRequestHandler), alloc];
+            let handler: Option<Id> = msg_send![alloc, initWithCGImage: image.cast_const(), options: &*ns_dictionary()];
+            let lines = handler.and_then(|handler| {
+                let mut error: *mut AnyObject = std::ptr::null_mut();
+                let ok: Bool = msg_send![&handler, performRequests: &*ns_array(&[&request]), error: &mut error];
+                if !ok.as_bool() {
+                    return None;
+                }
+                // (nil until a request has run)
+                let results: Option<Id> = msg_send![&request, results];
+                let results = results?;
+                Some(
+                    array(&results)
+                        .iter()
+                        .filter_map(|obs| {
+                            let top: Option<Id> = msg_send![&**obs, topCandidates: 1usize];
+                            let first: Option<Id> = msg_send![&top?, firstObject];
+                            let text: Option<Id> = msg_send![&first?, string];
+                            text.map(|t| string(&t))
+                        })
+                        .filter(|t| !t.is_empty())
+                        .collect::<Vec<String>>(),
+                )
+            });
+            CGImageRelease(image);
+            lines?
+        };
         let text = lines.join("\n").trim().to_string();
         (!text.is_empty()).then_some(text)
     })

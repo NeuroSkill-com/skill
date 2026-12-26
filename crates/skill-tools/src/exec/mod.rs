@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Built-in tool execution — the runtime implementation of each tool.
 //!
 //! This module is split into focused sub-modules:

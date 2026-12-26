@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -1347,7 +1347,7 @@ impl Default for ReembedConfig {
 
 /// In release builds, secrets are always stripped from the JSON (stored in
 /// keychain instead).  In debug builds, secrets are kept in JSON to avoid
-/// macOS keychain prompts on every `npm run dev` rebuild.
+/// macOS keychain prompts on every `scripts/cli.sh dev` rebuild.
 fn skip_secret_in_release(_value: &str) -> bool {
     !cfg!(debug_assertions)
 }

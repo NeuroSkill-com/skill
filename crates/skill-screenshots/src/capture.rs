@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -1623,6 +1623,46 @@ pub fn rebuild_embeddings(
         embedded,
         skipped,
         elapsed_secs: start.elapsed().as_secs_f64(),
+    }
+}
+
+/// A screenshot's thumbnail, at most `max` pixels a side, as PNG: `filename`
+/// as the store has it (relative to the screenshots folder; one that climbs
+/// out of it, or is absolute, is refused).
+pub fn thumbnail_png(skill_dir: &Path, filename: &str, max: u32) -> Option<Vec<u8>> {
+    let rel = Path::new(filename);
+    if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return None;
+    }
+    let bytes = std::fs::read(skill_dir.join(SCREENSHOTS_DIR).join(rel)).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?.thumbnail(max, max);
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::*;
+
+    #[test]
+    fn a_thumbnail_is_small_and_stays_in_its_folder() {
+        let dir = std::env::temp_dir().join(format!("skill-thumb-{}", std::process::id()));
+        let shots = dir.join(SCREENSHOTS_DIR).join("20260101");
+        std::fs::create_dir_all(&shots).unwrap();
+        let big = image::RgbImage::from_fn(640, 400, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, 90]));
+        big.save(shots.join("a.png")).unwrap();
+        let png = thumbnail_png(&dir, "20260101/a.png", 160).unwrap();
+        let back = image::load_from_memory(&png).unwrap();
+        assert!(
+            back.width() <= 160 && back.height() <= 160,
+            "{}x{}",
+            back.width(),
+            back.height()
+        );
+        assert!(thumbnail_png(&dir, "../a.png", 160).is_none(), "out of the folder");
+        assert!(thumbnail_png(&dir, "/etc/passwd", 160).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

@@ -1,27 +1,5 @@
 version: 2
 updates:
-  - package-ecosystem: npm
-    directory: "/"
-    schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
-      timezone: "UTC"
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "deps(npm)"
-    groups:
-      npm-all:
-        patterns:
-          - "*"
-    ignore:
-      # typescript is capped at 6.x: @sveltejs/kit's peer range is
-      # "^5.3.3 || ^6.0.0", so a major bump to 7.x breaks a fresh
-      # `npm install` with ERESOLVE (see issue #81, regression from #75).
-      # Drop this once kit widens its peerDependencies to include TS 7.
-      - dependency-name: "typescript"
-        update-types: ["version-update:semver-major"]
-
   - package-ecosystem: cargo
     directory: "/"
     schedule:
@@ -58,3 +36,16 @@ updates:
       - dependency-name: "rlx*"
       - dependency-name: "kitten_tts_mini_rlx"
       - dependency-name: "threers*"
+
+  # xtask/ (`cargo xtask`): its own workspace and Cargo.lock, see xtask/Cargo.toml.
+  - package-ecosystem: cargo
+    directory: "/xtask"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "deps(xtask)"
+    groups:
+      xtask-all:
+        patterns:
+          - "*"

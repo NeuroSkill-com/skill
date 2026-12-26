@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Stripping tool-call blocks from assistant message content.
 //!
 //! Removes `[TOOL_CALL]…[/TOOL_CALL]`, Llama XML `<function=…>…</function>`,

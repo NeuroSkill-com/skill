@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 //! Per-day EEG embeddings store — `~/.skill/YYYYMMDD/eeg.duckdb`.
 //!
@@ -62,7 +62,7 @@ pub fn db_path(day_dir: &Path) -> PathBuf {
 /// Whether `day_dir` has an EEG store (current, or legacy awaiting import).
 pub fn exists(day_dir: &Path) -> bool {
     let p = db_path(day_dir);
-    p.exists() || crate::duck::legacy_sqlite_path(&p).exists()
+    crate::duck::store_exists(&p)
 }
 
 /// Open (creating if needed) the store for `day_dir`.

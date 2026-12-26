@@ -24,6 +24,12 @@ pub struct Embedded {
 pub fn start() -> std::io::Result<Embedded> {
     let (tx, rx) = oneshot::channel::<()>();
     let thread = std::thread::Builder::new().name("skill-daemon".into()).spawn(move || {
+        // The daemon used to run as a service of its own; one still
+        // installed would hold the port the one inside the app needs (and
+        // it takes a moment to let go).
+        if skill_daemon::retire_service() {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
         let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
             Ok(rt) => rt,
             Err(e) => return log::error!("daemon runtime: {e}"),
@@ -55,6 +61,11 @@ pub fn start() -> std::io::Result<Embedded> {
             // Most often: another daemon already has the address.
             log::warn!("in-app daemon not started ({e:#}); using the one already running");
         }
+        // The daemon has shut down (recording closed, LLM stopped). Work still
+        // on the blocking pool (a UMAP layout, a search, an embedding) is not
+        // waited for: dropping the runtime would wait for it without end, and
+        // Cmd-Q hung until the app's stop timeout.
+        rt.shutdown_timeout(std::time::Duration::from_millis(300));
         if interrupted.load(Ordering::SeqCst) {
             // The daemon has shut down properly; the window goes with it.
             std::process::exit(130);
@@ -72,11 +83,21 @@ impl Embedded {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
 
-    /// Asks the daemon to shut down and waits up to `timeout` for it.
-    pub fn stop(&mut self, timeout: Duration) {
+    /// Asks the daemon to shut down, not waiting (see [`finished`](Self::finished)).
+    pub fn ask_stop(&mut self) {
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(());
         }
+    }
+
+    /// Its thread has ended (shut down, or never started).
+    pub fn finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
+
+    /// Asks the daemon to shut down and waits up to `timeout` for it.
+    pub fn stop(&mut self, timeout: Duration) {
+        self.ask_stop();
         let Some(t) = self.thread.take() else { return };
         let until = Instant::now() + timeout;
         while !t.is_finished() && Instant::now() < until {

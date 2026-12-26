@@ -575,9 +575,30 @@ pub async fn serve(shutdown: impl std::future::Future<Output = ()> + Send + 'sta
     let listener = tokio::net::TcpListener::bind(addr).await?;
     state.ready.store(true, std::sync::atomic::Ordering::Relaxed);
     info!("daemon ready (accepting requests)");
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    // Shutdown asked: requests already in flight get `SHUTDOWN_GRACE` to end,
+    // then are dropped. Waiting for all of them (axum's graceful shutdown on
+    // its own) held a quit for as long as the longest: a chat answer still
+    // streaming, a suggestion waiting for its model — the app's Cmd-Q sat on
+    // its 20 s stop timeout (31 s measured with one open chat request).
+    let (asked_tx, asked_rx) = tokio::sync::oneshot::channel::<()>();
+    let shutdown = async move {
+        shutdown.await;
+        shutdown_reached(ShutdownStep::Requests);
+        let _ = asked_tx.send(());
+    };
+    let server =
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown);
+    let server = std::future::IntoFuture::into_future(server);
+    tokio::select! {
+        r = server => r?,
+        () = async {
+            if asked_rx.await.is_ok() {
+                tokio::time::sleep(SHUTDOWN_GRACE).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        } => tracing::warn!("requests still open {SHUTDOWN_GRACE:?} after shutdown was asked: dropped"),
+    }
 
     info!("shutting down...");
 
@@ -595,6 +616,7 @@ pub async fn serve(shutdown: impl std::future::Future<Output = ()> + Send + 'sta
     // 1. Stop the LLM server first — ggml-metal holds GPU resources that
     //    assert-fail if freed during process exit (atexit) instead of being
     //    released explicitly.
+    shutdown_reached(ShutdownStep::Model);
     #[cfg(feature = "llm")]
     {
         skill_llm::shutdown_cell(&shutdown_state.llm_state_cell);
@@ -604,6 +626,7 @@ pub async fn serve(shutdown: impl std::future::Future<Output = ()> + Send + 'sta
     // A focus mode the app set is not left on.
     let _ = tokio::task::spawn_blocking(dnd::shutdown).await;
 
+    shutdown_reached(ShutdownStep::Recording);
     // 2. Drop the active BLE session so btleplug stops firing delegate
     //    callbacks *before* the broadcast channel is dropped.
     if let Ok(mut slot) = shutdown_state.session_handle.lock() {
@@ -615,19 +638,59 @@ pub async fn serve(shutdown: impl std::future::Future<Output = ()> + Send + 'sta
         .exg_download_cancel
         .store(true, std::sync::atomic::Ordering::Relaxed);
 
-    // 4. Checkpoint the activity WAL so the database is clean on next start.
-    {
-        let sd = shutdown_state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
-        if let Some(store) = skill_data::activity_store::ActivityStore::open(&sd) {
-            store.optimize();
-        }
-    }
+    shutdown_reached(ShutdownStep::Data);
+    // 4. Checkpoint every open store (labels, activity, screenshots, chats,
+    //    the day's EEG, …): their WALs fold into Parquet, so the next start
+    //    loads them without replaying a log.
+    let stores = tokio::task::spawn_blocking(skill_data::duck::checkpoint_all)
+        .await
+        .unwrap_or(0);
+    info!("checkpointed {stores} stores");
 
     // Clean up PID file
     let _ = std::fs::remove_file(&pid_path);
+    shutdown_reached(ShutdownStep::Done);
     info!("daemon shut down cleanly");
     Ok(())
 }
+
+/// Where a shutdown stands, for the app it runs in to show while it quits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownStep {
+    /// The requests still open are given a moment, then dropped.
+    Requests,
+    /// The language model is stopped (its GPU memory freed).
+    Model,
+    /// The device's session ends; its recording is closed and saved.
+    Recording,
+    /// The databases are tidied for the next start.
+    Data,
+    /// All done.
+    Done,
+}
+
+/// [`ShutdownStep`] as a number (0: no shutdown asked).
+static SHUTDOWN_STEP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn shutdown_reached(step: ShutdownStep) {
+    SHUTDOWN_STEP.store(step as u8 + 1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Where the shutdown stands (`None` while none was asked).
+pub fn shutdown_step() -> Option<ShutdownStep> {
+    use ShutdownStep::*;
+    match SHUTDOWN_STEP.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Some(Requests),
+        2 => Some(Model),
+        3 => Some(Recording),
+        4 => Some(Data),
+        5 => Some(Done),
+        _ => None,
+    }
+}
+
+/// How long requests in flight may run on once shutdown is asked (see `serve`).
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// How the app inside which the daemon runs shows a notification as its own.
 static NOTIFIER: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();

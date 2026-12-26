@@ -59,6 +59,8 @@ pub enum AppRequest {
     TakeOverEngine,
     /// The windows of one screen open where they first did again.
     ResetWindows,
+    /// Quit the app (the ⋯ menu's Quit, which the tray's menu had).
+    Quit,
     /// The last crash's report seen: not offered again.
     DismissCrash,
     /// The recording at this path (begun at this unix second) shown in the
@@ -100,8 +102,8 @@ pub struct Shell {
     pub dashboard: crate::pages::dashboard::State,
     /// The Help page's tab and search.
     pub help: help::State,
-    /// The changelog section What's new shows.
-    pub whats_new: usize,
+    /// The changelog section What's new shows, and its search.
+    pub whats_new: whats_new::State,
     /// The Settings page's tab and the configs it read.
     pub settings: settings::State,
     /// First-run setup's step.
@@ -154,6 +156,13 @@ pub struct Shell {
     pending: Option<Route>,
     /// The command palette asked for (or away), and its box while it is open.
     palette_asked: bool,
+    /// Stream events taken in since the page was last updated for them.
+    streamed_since: bool,
+    /// Quitting: a card over the window says what the engine is doing.
+    pub quitting: bool,
+    quit_card: Option<(NodeId, Option<skill_daemon::ShutdownStep>)>,
+    /// The 3D pictures drawn for this window, off its thread (see `paint`).
+    pub paints: crate::paint::Outbox,
     palette: Option<NodeId>,
     /// The views mounted, by the box they are in (see
     /// [`widgets::mount_in`]).
@@ -308,18 +317,19 @@ impl Shell {
         ui.when_style(content, narrow, "padding: 20px 14px");
         ui.set_semantics(content, Semantics::new(Role::TabPanel));
         // Under every page, as the web app had it: what this is not, whose it is.
+        // One line (wrapping only when narrow): a line of every page back.
         let footer = ui.add_box(
             main,
             // Opaque and after the page: an icon scrolled half out of the
             // page (paths are not cut at the edge) stays behind it.
-            style! { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 32px 12px; background: {widgets::color::BACKGROUND()}; },
+            style! { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; column-gap: 6px; padding: 6px 32px 8px; background: {widgets::color::BACKGROUND()}; },
         );
         ui.set_semantics(footer, Semantics::new(Role::Region).label(t("disclaimer.title")));
         let note = widgets::text(
             ui,
             footer,
             t("disclaimer.footer"),
-            style! { font-size: 12px; color: {widgets::color::MUTED()}; text-align: center; align-self: stretch; white-space: normal; },
+            style! { font-size: 11px; color: {widgets::color::MUTED()}; text-align: center; white-space: normal; },
         );
         ui.set_semantics(note, Semantics::new(Role::StaticText).label(t("disclaimer.footer")));
         widgets::text(
@@ -327,12 +337,9 @@ impl Shell {
             footer,
             crate::i18n::tf(
                 "disclaimer.copyright",
-                &[
-                    ("year", &chrono::Local::now().format("%Y").to_string()),
-                    ("app", crate::pages::help::APP_NAME),
-                ],
+                &[("year", &copyright_years()), ("app", crate::pages::help::APP_NAME)],
             ),
-            style! { font-size: 11px; color: {widgets::color::MUTED()}; },
+            style! { font-size: 11px; color: {widgets::color::MUTED()}; white-space: nowrap; },
         );
 
         if compact {
@@ -354,7 +361,7 @@ impl Shell {
             labels: labels::State::default(),
             dashboard: crate::pages::dashboard::State::default(),
             help: help::State::default(),
-            whats_new: whats_new::first_released(),
+            whats_new: whats_new::State::new(),
             onboarding: onboarding::State::default(),
             chat: chat::State::default(),
             history: history::State::default(),
@@ -373,6 +380,10 @@ impl Shell {
             app_info: AppInfo::default(),
             onboarding_needed: false,
             palette_asked: false,
+            streamed_since: false,
+            quitting: false,
+            quit_card: None,
+            paints: Default::default(),
             palette: None,
             settings: settings::State::default(),
             bar: [bar_left, bar_center, bar_actions],
@@ -583,6 +594,8 @@ impl Shell {
     /// Ask, which it opens.
     pub fn ask_about_data(&mut self) {
         let question = std::mem::take(&mut self.dashboard.ask).trim().to_string();
+        self.dashboard.related.clear();
+        self.dashboard.related_at = None;
         if question.is_empty() {
             return;
         }
@@ -690,14 +703,32 @@ impl Shell {
         }
     }
 
-    /// An event of a stream (a chat reply, an EEG search). Returns whether
-    /// the screen changed.
+    /// An event of a stream (a chat reply, an EEG search), and the page
+    /// redrawn for it (tests: the app takes them in, then updates once).
+    #[cfg(test)]
     pub fn streamed(&mut self, ui: &mut Ui, input: &mut Input<Shell>, s: &crate::daemon::Streamed) -> bool {
+        self.take_streamed(s);
+        self.update(ui, input)
+    }
+
+    /// An event of a stream, taken in, the page not redrawn: a stream may
+    /// send thousands at once, and the window redraws once for all of them
+    /// (see `streamed_since`).
+    pub fn take_streamed(&mut self, s: &crate::daemon::Streamed) {
         for r in self.chat.streamed(s) {
             self.send(r);
         }
-        self.search.streamed(s);
-        self.update(ui, input)
+        for r in self.search.streamed(s) {
+            self.send(r);
+        }
+        self.dashboard.streamed(s);
+        self.streamed_since = true;
+    }
+
+    /// Whether stream events came since this was last asked (and so the page
+    /// wants an update).
+    pub fn take_streamed_since(&mut self) -> bool {
+        std::mem::take(&mut self.streamed_since)
     }
 
     pub fn labels_msg(&mut self, msg: labels::Msg) {
@@ -710,6 +741,8 @@ impl Shell {
     /// event (a debounced search).
     pub fn deadline(&self) -> Option<Instant> {
         let labels = (self.route == Route::Labels).then(|| self.labels.deadline()).flatten();
+        // Find's words, a moment after typing pauses.
+        let words = (self.route == Route::Search).then(|| self.search.deadline()).flatten();
         // The focus timer runs whatever screen is open (it speaks, labels).
         let timer = self.focus_timer.deadline(Instant::now());
         // Adding a label shows how long since it began: each second.
@@ -718,13 +751,31 @@ impl Shell {
         let tab = (self.route == Route::Settings)
             .then(|| self.settings.deadline(Instant::now()))
             .flatten();
-        [labels, timer, entry, tab].into_iter().flatten().min()
+        // A 3D picture being drawn off this thread: soon, to put it up.
+        let painting = crate::paint::busy().then(|| Instant::now() + std::time::Duration::from_millis(8));
+        [labels, words, timer, entry, tab, painting].into_iter().flatten().min()
     }
 
     /// Opens a screen asked for, runs what fell due, and redraws the page if
     /// it changed. Returns whether anything did.
     pub fn update(&mut self, ui: &mut Ui, input: &mut Input<Shell>) -> bool {
-        let mut changed = false;
+        // (the 3D pictures drawn since, on their thread)
+        let mut changed = crate::paint::apply(&self.paints, ui);
+        // Quitting: the card over the window, its step as the engine's.
+        if self.quitting {
+            let step = skill_daemon::shutdown_step();
+            if self.quit_card.is_none_or(|(n, was)| was != step || !ui.contains(n)) {
+                if let Some((n, _)) = self.quit_card.take()
+                    && ui.contains(n)
+                {
+                    ui.remove(n);
+                }
+                let root = ui.root();
+                let card = widgets::mount(ui, input, self, root, vec![quit_card_el(step)]);
+                self.quit_card = Some((card, step));
+                changed = true;
+            }
+        }
         if std::mem::take(&mut self.palette_asked) {
             match self.palette.take().filter(|&p| ui.contains(p)) {
                 Some(open) => ui.remove(open),
@@ -741,6 +792,13 @@ impl Shell {
         }
         if self.route == Route::Labels {
             for r in self.labels.tick(Instant::now()) {
+                self.send(r);
+            }
+        }
+        if self.route == Route::Search {
+            let asked = self.search.tick(Instant::now());
+            changed |= !asked.is_empty();
+            for r in asked {
                 self.send(r);
             }
         }
@@ -794,6 +852,9 @@ impl Shell {
     pub fn apply(&mut self, ui: &mut Ui, input: &mut Input<Shell>, snap: Snapshot) -> bool {
         let summary = connection_summary(&snap);
         let status_changed = summary != connection_summary(&self.snapshot);
+        // The ⋯ menu's device line says Connect / Disconnect as it is now.
+        let device = |s: &Snapshot| s.status.as_ref().map(|st| st.state.clone());
+        let redraw_bar = device(&snap) != device(&self.snapshot);
         if status_changed {
             ui.set_style(self.status_dot, widgets::dot_style(summary.0));
             ui.set_text(self.status_text, summary.1.clone());
@@ -826,6 +887,10 @@ impl Shell {
         self.onboarding.receive(&snap.fetched);
         self.montage.receive(&snap.fetched);
         self.search.receive(&snap.fetched, snap.action_error.as_deref());
+        // (the last kind answered: the map of them all)
+        for r in self.search.ask_map() {
+            self.send(r);
+        }
         self.calibration_run.receive(&snap.fetched);
         self.virtual_devices.receive(&snap.fetched);
         // (a mark's label saved, from Settings or its own window)
@@ -870,6 +935,9 @@ impl Shell {
             fetched: vec![],
             ..snap
         };
+        if redraw_bar {
+            self.draw_bar(ui, input);
+        }
         let page_changed = self.update(ui, input);
         status_changed || page_changed
     }
@@ -925,6 +993,25 @@ impl Shell {
     pub fn focus_place(&self, ui: &Ui, input: &Input<Shell>) -> Option<(Place, bool)> {
         let f = input.focused().filter(|&f| ui.contains(f))?;
         Some((self.place_of(ui, f)?, input.focus_visible()))
+    }
+
+    /// ⌘F / Ctrl+F: the page's search box (the first, as read) takes the
+    /// focus. False where the page has none.
+    pub fn focus_search(&mut self, ui: &mut Ui, input: &mut Input<Shell>) -> bool {
+        let mut stack = vec![ui.root()];
+        let mut found = None;
+        while let Some(id) = stack.pop() {
+            if ui.semantics(id).is_some_and(|s| s.role == Role::SearchBox && !s.hidden) {
+                found = Some(id);
+                break;
+            }
+            stack.extend(ui.children(id).iter().rev().copied());
+        }
+        let Some(n) = found else { return false };
+        input.set_focus(ui, self, Some(n));
+        input.show_focus();
+        ui.scroll_into_view(n);
+        true
     }
 
     /// The focus back where [`Self::focus_place`] found it, its ring too.
@@ -1045,7 +1132,12 @@ impl Shell {
                     self.send(r);
                 }
                 if m == whats_new::Msg::GotIt {
-                    self.navigate(Route::Dashboard);
+                    // In its own window: that window closes; else back home.
+                    if self.compact {
+                        self.app_requests.push(AppRequest::CloseWindow(self.route));
+                    } else {
+                        self.navigate(Route::Dashboard);
+                    }
                 }
             }
             None => {}
@@ -1068,7 +1160,7 @@ impl Shell {
     /// The title bar for the screen open: what its switch shows chosen.
     fn draw_bar(&self, ui: &mut Ui, input: &mut Input<Shell>) {
         use crate::pages::settings::{Tab, icons};
-        use threers::ui::view::{menu, segmented};
+        use threers::ui::view::segmented;
         if self.compact {
             // A window of its own: its name in the middle of the bar, as a
             // Mac window has it (and the page no heading of its own).
@@ -1089,23 +1181,24 @@ impl Shell {
         let mode = appearance::mode(&self.app_info.theme);
         let themes = appearance::THEMES;
         let theme_icon = match themes[mode].0 {
-            "light" => icons::of(Tab::Appearance),
+            "light" => SUN_ICON,
             "dark" => MOON_ICON,
             _ => SYSTEM_ICON,
         };
         let left = vec![
             widgets::icon_button(TAG_ICON, &Route::Label.title(), Action::Navigate(Route::Label)),
-            menu(
-                t("appearance.theme"),
-                Some(theme_icon),
-                themes
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (_, name))| format!("{}{}", t(name), if i == mode { "  ✓" } else { "" }))
-                    .collect(),
-                move |s: &mut Shell, i| {
-                    s.perform(Action::Settings(S::Appearance(appearance::Msg::Theme(themes[i].0))));
-                },
+            // One click, the next theme (system → light → dark): no menu.
+            widgets::icon_button(
+                theme_icon,
+                &format!(
+                    "{}: {} → {}",
+                    t("appearance.theme"),
+                    t(themes[mode].1),
+                    t(themes[(mode + 1) % themes.len()].1)
+                ),
+                Action::Settings(S::Appearance(appearance::Msg::Theme(
+                    themes[(mode + 1) % themes.len()].0,
+                ))),
             ),
         ];
         let chosen = MAIN.iter().position(|&r| r == self.route);
@@ -1122,23 +1215,107 @@ impl Shell {
                 &Route::Settings.title(),
                 Action::Navigate(Route::Settings),
             ),
-            menu(
-                t("app.more"),
-                Some(MORE_ICON),
-                std::iter::once(format!("{}  {}", t("cmdK.title"), crate::palette::chord()))
-                    .chain(more.iter().map(|r| r.title()))
-                    .collect(),
-                move |s: &mut Shell, i| match i.checked_sub(1) {
-                    Some(i) => s.navigate(more[i]),
-                    None => s.toggle_palette(),
-                },
-            ),
+            // ⋯: the command palette, the other screens (a submenu), then what
+            // the tray's menu had — the device, updates, launch at login, Quit.
+            more_menu(self, &more),
         ];
         for (slot, els) in self.bar.into_iter().zip([left, center, actions]) {
             ui.clear_children(slot);
             widgets::mount_row(ui, input, self, slot, els);
         }
     }
+}
+
+/// The ⋯ menu: short enough to show whole — the other screens in a
+/// submenu, then sections for the device, updates and the app.
+fn more_menu(shell: &Shell, more: &[Route]) -> widgets::El {
+    use threers::ui::menu::MenuItem;
+    let action = |id: String, label: String, shortcut: Option<String>, checked: bool| MenuItem::Action {
+        id,
+        label,
+        shortcut,
+        disabled: false,
+        destructive: false,
+        checked,
+    };
+    let mut items = vec![
+        action(
+            "palette".into(),
+            t("cmdK.title"),
+            Some(crate::palette::chord().into()),
+            false,
+        ),
+        MenuItem::Submenu {
+            label: t("app.more"),
+            items: more
+                .iter()
+                .map(|r| MenuItem::action(format!("screen:{}", r.web_route()), r.title()))
+                .collect(),
+        },
+        MenuItem::Separator,
+    ];
+    match shell.snapshot.status.as_ref().map(|s| s.state.as_str()) {
+        Some("connected") => items.push(MenuItem::action(
+            "control:/v1/control/cancel-session",
+            t("common.disconnect"),
+        )),
+        Some("scanning") => items.push(MenuItem::action(
+            "control:/v1/control/cancel-session",
+            t("common.cancel"),
+        )),
+        Some(_) => items.push(MenuItem::action(
+            "control:/v1/control/retry-connect",
+            t("common.connect"),
+        )),
+        None => {}
+    }
+    items.push(match &shell.app_info.update_available {
+        Some(v) => MenuItem::action("update-install", crate::i18n::tf("app.tray.installUpdate", &[("v", v)])),
+        None => MenuItem::action("update-check", t("app.tray.check")),
+    });
+    let login = shell.app_info.autostart;
+    items.push(action(
+        format!("autostart:{}", !login),
+        t("updates.autostart"),
+        None,
+        login,
+    ));
+    items.push(MenuItem::Separator);
+    let quit = if cfg!(target_os = "macos") { "⌘Q" } else { "Ctrl+Q" };
+    items.push(action("quit".into(), t("app.tray.quit"), Some(quit.into()), false));
+    let label = t("app.more");
+    // Drawn again when what it says changes.
+    let id = format!("more:{items:?}");
+    widgets::El::host(id, move |ui, input, _, node| {
+        threers::ui::svg::add_icon(ui, node, threers::style! { width: 18px; height: 18px; }, MORE_ICON, 1.8);
+        let items = items.clone();
+        threers::ui::menu::popover_menu(
+            input,
+            node,
+            move |_| items.clone(),
+            |s: &mut Shell, _, id: &str| {
+                if id == "palette" {
+                    s.toggle_palette();
+                } else if id == "quit" {
+                    s.app_requests.push(AppRequest::Quit);
+                } else if id == "update-check" {
+                    s.app_requests.push(AppRequest::CheckUpdate);
+                } else if id == "update-install" {
+                    s.app_requests.push(AppRequest::InstallUpdate);
+                } else if let Some(on) = id.strip_prefix("autostart:") {
+                    s.app_requests.push(AppRequest::Autostart(on == "true"));
+                } else if let Some(path) = id.strip_prefix("control:") {
+                    s.send(Request::post(path, serde_json::json!({})));
+                } else if let Some(r) = id.strip_prefix("screen:").and_then(Route::parse) {
+                    s.navigate(r);
+                }
+            },
+        );
+    })
+    .css("display: flex; align-items: center; padding: 5px 8px; border-radius: 7px; cursor: pointer")
+    .foreground(threers::ui::environment::Token::SecondaryText)
+    .hover("background: var(--hover)")
+    .semantics(Semantics::new(Role::Button).label(label))
 }
 
 /// Whether a menu is open over the window.
@@ -1160,7 +1337,7 @@ fn expanded(ui: &Ui, at: NodeId) -> Option<NodeId> {
     ui.children(at).iter().find_map(|&c| expanded(ui, c))
 }
 
-pub const SATELLITES: [Route; 3] = [Route::Label, Route::FocusTimer, Route::Signal];
+pub const SATELLITES: [Route; 4] = [Route::Label, Route::FocusTimer, Route::Signal, Route::WhatsNew];
 
 /// Each scrolled box's place (its child indices from the root) and how far
 /// it is scrolled: to scroll back to in a window built anew.
@@ -1193,14 +1370,51 @@ pub const TITLE_BAR: f32 = 44.0;
 pub type Place = (Vec<usize>, Option<(Role, Option<String>)>);
 
 /// The screens the title bar's switch goes between, as the web app's.
-const MAIN: [Route; 4] = [Route::Dashboard, Route::Search, Route::Chat, Route::History];
+pub const MAIN: [Route; 4] = [Route::Dashboard, Route::Search, Route::Chat, Route::History];
 const TAG_ICON: &str = r#"<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>"#;
 /// Half light, half dark.
 const SYSTEM_ICON: &str =
     r#"<circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7l4.9-1.8M12 11l8-3M12 15l8.6-3.2M12 19l7.4-2.8"/>"#;
+/// Light: a sun (the Appearance tab's half disc reads as "system").
+const SUN_ICON: &str = r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>"#;
 const MOON_ICON: &str = r#"<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>"#;
 const MORE_ICON: &str =
     r#"<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>"#;
+
+/// The card over the window while the app quits: a spinner, what the engine
+/// is doing, and that Cmd-Q again quits at once.
+fn quit_card_el(step: Option<skill_daemon::ShutdownStep>) -> widgets::El {
+    use skill_daemon::ShutdownStep::*;
+    use threers::ui::view::{HorizontalAlignment, text, vstack};
+    let doing = t(match step {
+        None | Some(Requests) => "app.quit.requests",
+        Some(Model) => "app.quit.model",
+        Some(Recording) => "app.quit.recording",
+        Some(Data) => "app.quit.data",
+        Some(Done) => "app.quit.done",
+    });
+    let card = vstack(
+        widgets::Space::S,
+        [
+            widgets::spinner_el(t("app.quit.title"), 22.0),
+            text(t("app.quit.title")).css("font-size: 16px; font-weight: 700"),
+            widgets::muted_el(doing),
+            widgets::small_el(t("app.quit.again")),
+        ],
+    )
+    .alignment(HorizontalAlignment::Center)
+    .css("padding: 22px 28px; border-radius: 14px; min-width: 260px")
+    .background(threers::ui::environment::Token::Surface)
+    .semantics(
+        threers::ui::Semantics::new(threers::ui::Role::Status)
+            .label(t("app.quit.title"))
+            .live(),
+    );
+    vstack(0.0, [card]).alignment(HorizontalAlignment::Center).css(
+        "position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; \
+             justify-content: center; background: rgba(0,0,0,0.45)",
+    )
+}
 
 #[cfg(test)]
 mod tests {
@@ -1224,11 +1438,24 @@ mod tests {
 
     impl Harness {
         fn new(route: Route) -> Self {
+            Self::build(route, false)
+        }
+
+        /// A window of one screen (see [`SATELLITES`]).
+        fn satellite(route: Route) -> Self {
+            Self::build(route, true)
+        }
+
+        fn build(route: Route, satellite: bool) -> Self {
             crate::i18n::set_language("en");
             let (tx, rx) = mpsc::channel();
             let mut ui = Ui::new();
             let mut input = Input::new();
-            let shell = Shell::build(&mut ui, &mut input, route, Some(tx));
+            let shell = if satellite {
+                Shell::build_satellite(&mut ui, &mut input, route, Some(tx))
+            } else {
+                Shell::build(&mut ui, &mut input, route, Some(tx))
+            };
             let mut h = Harness {
                 ui,
                 input,
@@ -1387,6 +1614,8 @@ mod tests {
         // The rest from the ⋯ menu: Downloads, and the worker told.
         h.sent();
         h.click(h.find(Role::Button, &t("app.more")).id);
+        // (the other screens are in its submenu)
+        h.click(h.find(Role::MenuItem, &t("app.more")).id);
         let item = h.find(Role::MenuItem, &Route::Downloads.title()).id;
         h.click(item);
         assert_eq!(h.shell.route, Route::Downloads);
@@ -1432,8 +1661,8 @@ mod tests {
         );
         // From the ⋯ menu too.
         h.click(h.find(Role::Button, &t("app.more")).id);
-        let item = format!("{name}  {}", crate::palette::chord());
-        h.click(h.find(Role::MenuItem, &item).id);
+        // (its shortcut is shown beside it, not in its name)
+        h.click(h.find(Role::MenuItem, &name).id);
         h.find(Role::Dialog, &name);
     }
 
@@ -1516,6 +1745,29 @@ mod tests {
     /// As the Tauri app opens its What's new window: once per version, at
     /// launch, and only from the dashboard.
     #[test]
+    fn find_focuses_the_pages_search_box() {
+        for route in [Route::WhatsNew, Route::Help, Route::Labels] {
+            let mut h = Harness::new(route);
+            assert!(
+                h.shell.focus_search(&mut h.ui, &mut h.input),
+                "{route:?} has a search box"
+            );
+            let focused = h.input.focused().expect("focused");
+            assert_eq!(
+                h.ui.semantics(focused).map(|s| s.role),
+                Some(Role::SearchBox),
+                "{route:?}"
+            );
+        }
+        // In its own window too.
+        let mut h = Harness::satellite(Route::WhatsNew);
+        assert!(h.shell.focus_search(&mut h.ui, &mut h.input));
+        // A page without one: nothing happens.
+        let mut h = Harness::new(Route::Dashboard);
+        assert!(!h.shell.focus_search(&mut h.ui, &mut h.input));
+    }
+
+    #[test]
     fn whats_new_opens_for_an_unseen_version() {
         let seen = |v: &str| Snapshot {
             fetched: vec![Fetched::WhatsNewSeen(v.into())],
@@ -1526,6 +1778,13 @@ mod tests {
         assert_eq!(h.shell.route, Route::Dashboard, "seen: stays");
         h.apply(seen("0.0.1"));
         assert_eq!(h.shell.route, Route::WhatsNew);
+
+        // As the app runs it, in a window of its own: the main one stays put.
+        let mut h = Harness::new(Route::Dashboard);
+        h.shell.own_windows = true;
+        h.apply(seen("0.0.1"));
+        assert_eq!(h.shell.route, Route::Dashboard);
+        assert_eq!(h.shell.take_app_requests(), [AppRequest::OpenWindow(Route::WhatsNew)]);
 
         let mut h = Harness::new(Route::Labels);
         h.apply(seen(""));
@@ -1540,6 +1799,16 @@ mod tests {
             whats_new::SEEN_PATH,
             serde_json::json!({ "value": whats_new::APP_VERSION })
         )));
+
+        // In a window of its own, Got it records the version and closes it.
+        let mut h = Harness::satellite(Route::WhatsNew);
+        h.sent();
+        h.click(h.find(Role::Button, &t("whatsNew.gotIt")).id);
+        assert!(h.sent().contains(&Request::post(
+            whats_new::SEEN_PATH,
+            serde_json::json!({ "value": whats_new::APP_VERSION })
+        )));
+        assert_eq!(h.shell.take_app_requests(), [AppRequest::CloseWindow(Route::WhatsNew)]);
     }
 
     /// Settings → Updates is drawn with threers' SwiftUI-style views: its
@@ -2418,10 +2687,35 @@ mod tests {
     /// Find through the UI: Text mode, a query typed, Enter searches; the
     /// labels found are listed with how alike they are.
     #[test]
+    fn quitting_shows_what_the_engine_is_doing() {
+        let mut h = Harness::new(Route::Dashboard);
+        h.apply(connected());
+        h.shell.quitting = true;
+        h.shell.update(&mut h.ui, &mut h.input);
+        h.layout();
+        // (the card is over the window, not in the page)
+        fn walk(ui: &Ui, id: NodeId, out: &mut Vec<String>) {
+            out.extend(ui.text_lines_of(id));
+            for &c in ui.children(id) {
+                walk(ui, c, out);
+            }
+        }
+        let mut all = vec![];
+        walk(&h.ui, h.ui.root(), &mut all);
+        assert!(all.iter().any(|l| l.contains(&t("app.quit.title"))), "{all:?}");
+        assert!(
+            all.iter().any(|l| l.contains(&t("app.quit.requests"))),
+            "no shutdown asked yet: the first step"
+        );
+        // Updated again with nothing new: the card stays as it is.
+        assert!(!h.shell.update(&mut h.ui, &mut h.input), "nothing changed");
+    }
+
+    #[test]
     fn a_text_search_lists_the_labels_found() {
         let mut h = Harness::new(Route::Search);
         h.apply(connected());
-        h.click(h.find(Role::Radio, &t("search.modeText")).id);
+        // (one search for every kind: no tab to choose)
         fn field(ui: &Ui, id: NodeId) -> Option<NodeId> {
             if ui
                 .semantics(id)
@@ -2446,7 +2740,7 @@ mod tests {
         let sent = h.sent();
         let Some(Request::Fetch(Fetch::PostJson { body, .. })) = sent
             .iter()
-            .find(|r| matches!(r, Request::Fetch(Fetch::PostJson { .. })))
+            .find(|r| matches!(r, Request::Fetch(Fetch::PostJson { path, .. }) if path.contains("labels/search")))
         else {
             panic!("{sent:?}")
         };
@@ -2925,4 +3219,12 @@ mod tests {
             bad.join("\n")
         );
     }
+}
+
+/// "2026–2027" for the footer, as in the source headers; the end follows the
+/// clock once it passes 2027.
+fn copyright_years() -> String {
+    use chrono::Datelike;
+    let end = chrono::Local::now().year().max(2027);
+    format!("2026–{end}")
 }

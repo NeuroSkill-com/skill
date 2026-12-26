@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -7,9 +7,6 @@
 /** UK "tts" namespace translations. */
 const tts: Record<string, string> = {
   "ttsTab.backendSection": "Голосовий рушій",
-  "ttsTab.backendKitten": "KittenTTS",
-  "ttsTab.backendKittenTag": "ONNX · Англійська · ~30 МБ",
-  "ttsTab.backendKittenDesc": "Компактна ONNX-модель, швидка на будь-якому CPU, лише англійська.",
   "ttsTab.backendNeutts": "NeuTTS",
   "ttsTab.backendNeuttsTag": "GGUF · Клонування голосу · Багатомовний",
   "ttsTab.backendNeuttsDesc":
@@ -28,9 +25,7 @@ const tts: Record<string, string> = {
   "ttsTab.errorTitle": "Помилка завантаження",
   "ttsTab.requirements": "Потрібний espeak-ng у PATH",
   "ttsTab.requirementsDesc": "macOS: brew install espeak-ng · Ubuntu: apt install espeak-ng",
-  "ttsTab.kittenConfigSection": "Налаштування KittenTTS",
-  "ttsTab.kittenVoiceLabel": "Голос",
-  "ttsTab.kittenModelInfo": "KittenML/kitten-tts-mini-0.8 · 24 кГц · ~30 МБ",
+  "ttsTab.voiceLabel": "Голос",
   "ttsTab.neuttsConfigSection": "Налаштування NeuTTS",
   "ttsTab.neuttsModelLabel": "Базова модель",
   "ttsTab.neuttsModelDesc": "Менший GGUF = швидше; більший = природніше. Q4 рекомендовано для більшості систем.",
@@ -65,12 +60,6 @@ const tts: Record<string, string> = {
   "helpTts.overviewTitle": "Голосовий супровід на пристрої (TTS)",
   "helpTts.overviewBody":
     "NeuroSkill™ включає повністю локальний рушій синтезу мовлення. Він оголошує фази калібрування вголос та запускається через WebSocket або HTTP API. Вся синтеза локальна — інтернет не потрібен після завантаження моделі (~30 МБ).",
-  "helpTts.howItWorksTitle": "Як це працює",
-  "helpTts.howItWorksBody":
-    "Обробка тексту → розбиття на речення (≤400 символів) → фонемізація через libespeak-ng (C-бібліотека, в процесі, голос en-us) → токенізація (IPA → IDs) → ONNX-інференція (KittenTTS) → 1 с тиші → відтворення через rodio.",
-  "helpTts.modelTitle": "Model",
-  "helpTts.modelBody":
-    "KittenML/kitten-tts-mini-0.8 з HuggingFace Hub. Голос: Jasper (en-us). 24 000 Гц моно float32. Квантований INT8 ONNX — CPU. Кешується після першого завантаження.",
   "helpTts.requirementsTitle": "Вимоги",
   "helpTts.requirementsBody":
     "espeak-ng повинен бути встановлений та в PATH. macOS: brew install espeak-ng. Ubuntu/Debian: apt install libespeak-ng-dev. Alpine: apk add espeak-ng-dev. Fedora: dnf install espeak-ng-devel.",

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Public init function — spawns the actor and returns the shared state.
 
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
@@ -180,7 +180,7 @@ pub fn try_init(
     let mut config = config.clone();
     // The catalog entry describes the ACTIVE model; `model_path` above may be a
     // different file entirely (`llm.model_path` set directly, a discovered
-    // external model, `scripts/daemon.ts --model`). Sizing the context from a
+    // external model, a model passed to the daemon directly). Sizing the context from a
     // mismatched entry is not a cosmetic error: loading Bonsai-8B-Q1_0 (8.19B)
     // while the catalog still described Qwen3.5-0.8B-Q4_K_M budgeted a 16384
     // context for a 0.8B model, so the 8B's KV cache ran ~10x over budget —

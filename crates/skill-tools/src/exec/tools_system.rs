@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! System tool handlers — `date`, `location`, `bash`, `skill`.
 
 use serde_json::{json, Value};
@@ -104,7 +104,16 @@ pub(crate) async fn exec_location(retry: &crate::types::ToolRetryConfig) -> Valu
 
         match result {
             Ok(val) => val,
-            Err(e) => json!({ "ok": false, "tool": "location", "error": e.to_string() }),
+            Err(e) => {
+                // Say how to fix it, for the model to pass on.
+                let msg = e.to_string();
+                let hint = if msg.contains("not authorized") || msg.contains("timed out") || msg.contains("IP-based location is off") {
+                    "Location is unavailable until the user allows NeuroSkill in System Settings → Privacy & Security → Location Services, or turns on IP-based location in NeuroSkill's settings."
+                } else {
+                    "Location is unavailable right now."
+                };
+                json!({ "ok": false, "tool": "location", "error": msg, "hint": hint })
+            }
         }
     })
     .await

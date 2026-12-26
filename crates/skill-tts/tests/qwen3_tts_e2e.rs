@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! End-to-end Qwen3-TTS smoke test (ignored by default — downloads ~the model).
 //!
 //! Run with:

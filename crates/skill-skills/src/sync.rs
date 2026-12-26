@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Periodic download of the latest community skills from GitHub.
 //!
 //! Downloads the `main` branch tarball from the public `NeuroSkill-com/skills`

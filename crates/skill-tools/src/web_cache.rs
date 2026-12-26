@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Persistent web cache for `web_search` and `web_fetch` tool results.
 //!
 //! Stores responses on disk in `<skill_dir>/web_cache/` as individual JSON

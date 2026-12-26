@@ -120,6 +120,8 @@ pub fn router() -> Router<AppState> {
         .route("/search/devices", get(list_search_devices))
         .route("/search/eeg", post(search_eeg))
         .route("/search/eeg/stream", post(search_eeg_stream))
+        .route("/analysis/umap-all/stream", post(super::umap_all::umap_all_stream))
+        .route("/analysis/map-thumb", post(super::umap_all::map_thumb))
         .route("/search/compare", post(compare_search))
         .route("/search/commands", post(search_commands))
         .route("/search/body", post(search_body))
@@ -476,8 +478,9 @@ fn collect_fast_meta(
     // Tier 2: single COUNT(*) queries + readdir (~10–50ms)
     let days = skill_history::list_session_days(skill_dir);
     let total_days = days.len();
-    let first_day = days.first().cloned().unwrap_or_default();
-    let last_day = days.last().cloned().unwrap_or_default();
+    // (newest first: the first day recorded is the list's last)
+    let first_day = days.iter().min().cloned().unwrap_or_default();
+    let last_day = days.iter().max().cloned().unwrap_or_default();
 
     let label_total = skill_data::label_store::LabelStore::open(skill_dir)
         .map(|s| s.count())

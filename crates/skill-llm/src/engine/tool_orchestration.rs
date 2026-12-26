@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Tool-call orchestration: extraction, validation, sequential/parallel
 //! execution, and the multi-round chat loop.
 
@@ -195,34 +195,39 @@ fn latest_user_prompt(messages: &[Value]) -> Option<String> {
         .find(|s| !s.trim().is_empty())
 }
 
+/// `{name}` → its value; everything else copied as is. By slices, never
+/// byte by byte: `byte as char` turned each byte of "δ" into its own
+/// Latin-1 character ("Î´"), in every message, tool results included.
+fn expand_prompt_vars(s: &str, vars: &std::collections::HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after
+            .find('}')
+            .and_then(|close| vars.get(&after[..close]).map(|v| (close, v)))
+        {
+            Some((close, v)) => {
+                out.push_str(v);
+                rest = &after[close + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn apply_runtime_prompt_variables(
     messages: &mut [Value],
     state: &LlmServerState,
     allowed_tools: &config::LlmToolConfig,
 ) {
     use std::collections::HashMap;
-
-    fn expand(s: &str, vars: &HashMap<String, String>) -> String {
-        let mut out = String::with_capacity(s.len());
-        let bytes = s.as_bytes();
-        let mut i = 0usize;
-        while i < bytes.len() {
-            if bytes[i] == b'{' {
-                if let Some(close_rel) = s[i + 1..].find('}') {
-                    let end = i + 1 + close_rel;
-                    let key = &s[i + 1..end];
-                    if let Some(v) = vars.get(key) {
-                        out.push_str(v);
-                        i = end + 1;
-                        continue;
-                    }
-                }
-            }
-            out.push(bytes[i] as char);
-            i += 1;
-        }
-        out
-    }
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -260,14 +265,14 @@ fn apply_runtime_prompt_variables(
         }
 
         if let Some(content) = msg.get("content").and_then(|c| c.as_str()) {
-            msg["content"] = Value::String(expand(content, &vars));
+            msg["content"] = Value::String(expand_prompt_vars(content, &vars));
             continue;
         }
 
         if let Some(parts) = msg.get_mut("content").and_then(|c| c.as_array_mut()) {
             for p in parts {
                 if let Some(text) = p.get("text").and_then(|t| t.as_str()) {
-                    p["text"] = Value::String(expand(text, &vars));
+                    p["text"] = Value::String(expand_prompt_vars(text, &vars));
                 }
             }
         }
@@ -326,6 +331,248 @@ pub enum ToolEvent {
 }
 
 // ── Main orchestration loop ───────────────────────────────────────────────────
+
+/// What one turn with the caller's own tools produced: the text, and the tool
+/// calls the model asked for (not run: the caller runs them and sends the
+/// results back as `tool` messages).
+#[derive(Debug, Clone)]
+pub struct ClientToolTurn {
+    pub content: String,
+    pub tool_calls: Vec<tools::ToolCall>,
+    pub finish_reason: String,
+    pub prompt_tokens: usize,
+    pub completion_tokens: usize,
+}
+
+/// Where a tool call starts in the model's text, in any of the forms the
+/// extractor reads.
+const TOOL_CALL_MARKERS: [&str; 3] = ["[TOOL_CALL]", "<tool_call>", "{\"tool_calls\""];
+
+/// Passes text on until a tool call starts, holding back what could be the
+/// start of a marker, so a call's raw text never reaches the caller.
+struct ToolCallHoldback {
+    pending: String,
+    stopped: bool,
+}
+
+impl ToolCallHoldback {
+    fn new() -> Self {
+        Self {
+            pending: String::new(),
+            stopped: false,
+        }
+    }
+
+    /// The part of `delta` that is safe to show now.
+    fn push(&mut self, delta: &str) -> String {
+        if self.stopped {
+            return String::new();
+        }
+        self.pending.push_str(delta);
+        if let Some(at) = TOOL_CALL_MARKERS.iter().filter_map(|m| self.pending.find(m)).min() {
+            self.stopped = true;
+            let out = self.pending[..at].to_string();
+            self.pending.clear();
+            return out;
+        }
+        // Keep the longest tail that is a marker's beginning.
+        let keep = TOOL_CALL_MARKERS
+            .iter()
+            .flat_map(|m| (1..m.len()).rev().map(move |n| &m[..n]))
+            .filter(|prefix| self.pending.ends_with(prefix))
+            .map(|prefix| prefix.len())
+            .max()
+            .unwrap_or(0);
+        let cut = self.pending.len() - keep;
+        // (on a char boundary: markers are ASCII, so `cut` is one)
+        let out = self.pending[..cut].to_string();
+        self.pending.drain(..cut);
+        out
+    }
+
+    /// What is left when the text ends without a call.
+    fn finish(&mut self) -> String {
+        if self.stopped {
+            String::new()
+        } else {
+            std::mem::take(&mut self.pending)
+        }
+    }
+}
+
+/// An assistant message's `tool_calls` written into its content the way the
+/// model emits them, so the template (which reads `content`) shows the model
+/// its own earlier calls.
+fn inline_tool_calls(messages: &mut [Value]) {
+    for m in messages.iter_mut() {
+        if m.get("role").and_then(Value::as_str) != Some("assistant") {
+            continue;
+        }
+        let Some(calls) = m.get("tool_calls").and_then(Value::as_array).cloned() else {
+            continue;
+        };
+        let mut content = m.get("content").and_then(Value::as_str).unwrap_or("").to_string();
+        for c in calls {
+            let f = c.get("function").cloned().unwrap_or(Value::Null);
+            let name = f.get("name").and_then(Value::as_str).unwrap_or("");
+            // OpenAI sends the arguments as a JSON string.
+            let args = match f.get("arguments") {
+                Some(Value::String(s)) => serde_json::from_str::<Value>(s).unwrap_or(Value::String(s.clone())),
+                Some(v) => v.clone(),
+                None => json!({}),
+            };
+            if !content.is_empty() {
+                content.push('\n');
+            }
+            content.push_str(&format!(
+                "[TOOL_CALL]{}[/TOOL_CALL]",
+                json!({ "name": name, "arguments": args })
+            ));
+        }
+        if let Some(obj) = m.as_object_mut() {
+            obj.remove("tool_calls");
+            obj.insert("content".into(), Value::String(content));
+        }
+    }
+}
+
+/// A raw completion: `prompt` as given, no chat template (a fill-in-the-middle
+/// prompt for a code model, say). The generated text.
+pub async fn complete_text(state: &LlmServerState, prompt: String, params: GenParams) -> anyhow::Result<String> {
+    let (tok_tx, tok_rx) = mpsc::unbounded_channel();
+    state
+        .req_tx
+        .send(InferRequest::Complete {
+            prompt,
+            params,
+            token_tx: tok_tx,
+        })
+        .context("LLM actor has exited")?;
+    let (text, ..) = collect_infer_output(tok_rx, |_| {}, |_| {}).await?;
+    Ok(text)
+}
+
+/// One generation with the caller's tools (OpenAI `tools`): their definitions
+/// go into the prompt, and the calls the model makes come back unrun. The
+/// app's built-in tools take no part — an editor or agent runs its own.
+pub async fn run_chat_with_client_tools<F>(
+    state: &LlmServerState,
+    mut messages: Vec<Value>,
+    params: GenParams,
+    client_tools: Vec<tools::Tool>,
+    mut on_visible_delta: F,
+) -> anyhow::Result<ClientToolTurn>
+where
+    F: FnMut(&str),
+{
+    let n_ctx = state.n_ctx.load(Ordering::Relaxed);
+    let compression = state.allowed_tools.lock_or_recover().context_compression.clone();
+    inline_tool_calls(&mut messages);
+    tools::inject_tools_into_system_prompt_with_options(
+        &mut messages,
+        &client_tools,
+        n_ctx,
+        &skill_tools::parse::ToolPromptOptions::default(),
+    );
+    trim_messages_to_fit(&mut messages, n_ctx, &compression);
+
+    let images = extract_images_from_messages(&messages);
+    let (tok_tx, tok_rx) = mpsc::unbounded_channel();
+    state
+        .req_tx
+        .send(InferRequest::Generate {
+            messages,
+            images,
+            params,
+            token_tx: tok_tx,
+        })
+        .context("LLM actor has exited")?;
+
+    // No tools offered (`tool_choice: "none"`): plain text, nothing held back.
+    let offered = !client_tools.is_empty();
+    let mut holdback = ToolCallHoldback::new();
+    let (text, finish_reason, prompt_tokens, completion_tokens, _n_ctx) = collect_infer_output(
+        tok_rx,
+        |delta| {
+            if !offered {
+                on_visible_delta(delta);
+                return;
+            }
+            let shown = holdback.push(delta);
+            if !shown.is_empty() {
+                on_visible_delta(&shown);
+            }
+        },
+        |_phase| {},
+    )
+    .await?;
+    let rest = holdback.finish();
+    if !rest.is_empty() {
+        on_visible_delta(&rest);
+    }
+
+    let tool_calls = if offered {
+        tools::extract_tool_calls(&text)
+    } else {
+        Vec::new()
+    };
+    let content = if tool_calls.is_empty() {
+        text
+    } else {
+        tools::strip_tool_call_blocks(&text)
+    };
+    Ok(ClientToolTurn {
+        finish_reason: if tool_calls.is_empty() {
+            finish_reason
+        } else {
+            "tool_calls".into()
+        },
+        content,
+        tool_calls,
+        prompt_tokens,
+        completion_tokens,
+    })
+}
+
+#[cfg(test)]
+mod client_tool_tests {
+    use super::*;
+
+    #[test]
+    fn holdback_shows_text_until_a_call_starts() {
+        let mut h = ToolCallHoldback::new();
+        let mut shown = String::new();
+        for piece in ["Let me ", "read it. [TOOL", "_CALL]{\"name\":\"read\"", "}[/TOOL_CALL]"] {
+            shown.push_str(&h.push(piece));
+        }
+        shown.push_str(&h.finish());
+        assert_eq!(shown, "Let me read it. ");
+    }
+
+    #[test]
+    fn holdback_passes_text_with_no_call() {
+        let mut h = ToolCallHoldback::new();
+        let mut shown = h.push("a [b] <c> {d");
+        shown.push_str(&h.finish());
+        assert_eq!(shown, "a [b] <c> {d");
+    }
+
+    #[test]
+    fn earlier_calls_are_written_into_the_content() {
+        let mut m = vec![json!({
+            "role": "assistant",
+            "content": "Reading.",
+            "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"a.rs\"}"}}],
+        })];
+        inline_tool_calls(&mut m);
+        assert!(m[0].get("tool_calls").is_none());
+        let content = m[0]["content"].as_str().unwrap();
+        assert!(content.starts_with("Reading.\n[TOOL_CALL]"));
+        let back = tools::extract_tool_calls(content);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].function.name, "read_file");
+    }
+}
 
 pub async fn run_chat_with_builtin_tools<F, G>(
     state: &LlmServerState,
@@ -1468,5 +1715,20 @@ mod tests {
     fn latest_user_prompt_empty_messages() {
         let msgs: Vec<Value> = vec![];
         assert_eq!(latest_user_prompt(&msgs), None);
+    }
+}
+
+#[cfg(test)]
+mod prompt_vars_tests {
+    use super::expand_prompt_vars;
+    use std::collections::HashMap;
+
+    #[test]
+    fn non_ascii_text_survives_variable_expansion() {
+        let vars = HashMap::from([("os".to_string(), "macos".to_string())]);
+        assert_eq!(
+            expand_prompt_vars("δ=5% θ=2% α=88% — café ▌ on {os}, {unknown} {", &vars),
+            "δ=5% θ=2% α=88% — café ▌ on macos, {unknown} {"
+        );
     }
 }

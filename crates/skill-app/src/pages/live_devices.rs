@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use threers::ui::components::ButtonKind;
 use threers::ui::environment::Token;
 use threers::ui::view::{
-    HorizontalAlignment, VerticalAlignment, adaptive_grid, button, hstack, icon, inset_group, progress_view, spacer,
-    text, toggle_with, vstack,
+    HorizontalAlignment, VerticalAlignment, adaptive_grid, button, hstack, icon, inset_group, spacer, text,
+    toggle_with, vstack,
 };
 use threers::ui::{Role, Semantics};
 
@@ -297,8 +297,15 @@ pub fn mine(m: &Model) -> El {
     region(inset_group(t("app.live.mine"), rows), "app.live.mine")
 }
 
-/// Those found nearby and never connected to.
-pub fn new(m: &Model) -> El {
+/// Those found nearby and never connected to; with `links`, All Devices
+/// and Virtual Devices under them (not while the first-run card above has
+/// the same two).
+/// `quiet`: a device records, so with none new there is no "looking" to show
+/// (only the links).
+pub fn new(m: &Model, with_links: bool, quiet: bool) -> El {
+    if quiet && m.new.is_empty() && with_links {
+        return links();
+    }
     let new = if m.new.is_empty() {
         // Looking, and what to do meanwhile.
         vstack(
@@ -306,7 +313,8 @@ pub fn new(m: &Model) -> El {
             [
                 text(t("app.live.looking")),
                 small_el(t("app.live.lookingHint")),
-                progress_view(None).fill_width(),
+                // (no bar: the scan never ends, and a bar moving for ever
+                // would keep the window drawing for ever)
             ],
         )
         .alignment(HorizontalAlignment::Leading)
@@ -315,7 +323,26 @@ pub fn new(m: &Model) -> El {
     } else {
         adaptive_grid(215.0, widgets::Space::M, m.new.iter().map(tile))
     };
-    let links = hstack(
+    region(
+        vstack(
+            widgets::Space::S,
+            [
+                text(t("app.live.new"))
+                    .css("font-size: 13px; font-weight: 600; padding: 8px 4px 0")
+                    .semantics(Semantics::new(Role::Heading(2)).label(t("app.live.new"))),
+                new.fill_width(),
+            ]
+            .into_iter()
+            .chain(with_links.then(links)),
+        )
+        .alignment(HorizontalAlignment::Leading),
+        "app.live.new",
+    )
+}
+
+/// To every device, and to the virtual ones.
+fn links() -> El {
+    hstack(
         widgets::Space::S,
         [
             button(t("app.live.all"), |s: &mut Shell| {
@@ -329,21 +356,7 @@ pub fn new(m: &Model) -> El {
             .button_style(ButtonKind::Secondary),
         ],
     )
-    .css("flex-wrap: wrap");
-    region(
-        vstack(
-            widgets::Space::S,
-            [
-                text(t("app.live.new"))
-                    .css("font-size: 13px; font-weight: 600; padding: 8px 4px 0")
-                    .semantics(Semantics::new(Role::Heading(2)).label(t("app.live.new"))),
-                new.fill_width(),
-                links,
-            ],
-        )
-        .alignment(HorizontalAlignment::Leading),
-        "app.live.new",
-    )
+    .css("flex-wrap: wrap")
 }
 
 /// Its photo, or an icon of how it is reached.

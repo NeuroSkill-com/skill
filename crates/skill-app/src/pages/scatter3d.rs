@@ -8,13 +8,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::Value;
-use threers::ui::image::Image;
 use threers::ui::input::{Event, Phase};
 use threers::ui::{Rgba, Role, Semantics};
 
 use crate::widgets::El;
 
 pub type Point = [f32; 3];
+
+/// A line between two points, in its colour.
+pub type Edge = (Point, Point, Rgba);
+
+/// What a picture shows: the clouds (points, colour) and the edges.
+type Scene = (Vec<(Vec<Point>, Rgba)>, Vec<Edge>);
 
 /// What each moment is told apart by, as the daemon names it.
 const FEATURES: [&str; 13] = [
@@ -132,8 +137,48 @@ fn seen(p: Point, (yaw, pitch): (f32, f32)) -> Point {
     [x, -y, z]
 }
 
-/// The clouds from an angle, painted: the far first, smaller and fainter.
-fn paint(clouds: &[(Vec<Point>, Rgba)], angle: (f32, f32), ink: Rgba) -> Vec<u8> {
+/// Where `p` lands in the picture, seen from `angle`: (x, y) in its pixels,
+/// and how near (larger is nearer). The picture's own projection, so what
+/// is hovered is what is drawn.
+fn on_picture(p: Point, angle: (f32, f32)) -> (f32, f32, f32) {
+    let (w, h) = SIZE;
+    let scale = h as f32 * 0.43;
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    let q = seen(p, angle);
+    // (a little perspective)
+    let near = 1.0 / (1.0 - q[2] * 0.22);
+    (cx + q[0] * scale * near * 1.25, cy + q[1] * scale * near, near)
+}
+
+/// The point drawn nearest picture pixel (`x`, `y`), within a few pixels of
+/// its dot: (cloud, point). The nearer of two overlapping, as drawn on top.
+fn hit(clouds: &[(Vec<Point>, Rgba)], angle: (f32, f32), x: f32, y: f32) -> Option<(usize, usize)> {
+    let mut best: Option<((usize, usize), f32, f32)> = None;
+    for (ci, (points, _)) in clouds.iter().enumerate() {
+        for (pi, p) in points.iter().enumerate() {
+            let (px, py, near) = on_picture(*p, angle);
+            let reach = 5.5 * near + 4.0;
+            let d = ((px - x).powi(2) + (py - y).powi(2)).sqrt();
+            if d > reach {
+                continue;
+            }
+            // (closer to the pointer first; of equals, the nearer one)
+            let better = best.is_none_or(|(_, bd, bn)| d < bd - 0.5 || ((d - bd).abs() <= 0.5 && near > bn));
+            if better {
+                best = Some(((ci, pi), d, near));
+            }
+        }
+    }
+    best.map(|b| b.0)
+}
+
+/// What a view does when the pointer moves onto a point, or off every one:
+/// (cloud, point) as given to it.
+pub type OnHover = std::rc::Rc<dyn Fn(&mut crate::shell::Shell, Option<(usize, usize)>)>;
+
+/// The clouds from an angle, painted: the far first, smaller and fainter;
+/// `edges` under them, faint dotted lines.
+fn paint(clouds: &[(Vec<Point>, Rgba)], edges: &[Edge], angle: (f32, f32), ink: Rgba) -> Vec<u8> {
     let (w, h) = SIZE;
     let mut px = vec![0u8; (w * h * 4) as usize];
     let scale = h as f32 * 0.43;
@@ -180,6 +225,18 @@ fn paint(clouds: &[(Vec<Point>, Rgba)], angle: (f32, f32), ink: Rgba) -> Vec<u8>
             dot(x, y, 1.2, ink, 0.35);
         }
     }
+    // The edges, under the points: a dot every 3 px along each.
+    for (a, b, c) in edges {
+        let (ax, ay, _) = on(seen(*a, angle));
+        let (bx, by, _) = on(seen(*b, angle));
+        let steps = (((bx - ax).powi(2) + (by - ay).powi(2)).sqrt() / 3.0)
+            .ceil()
+            .clamp(1.0, 2000.0) as usize;
+        for i in 0..=steps {
+            let f = i as f32 / steps as f32;
+            dot(ax + (bx - ax) * f, ay + (by - ay) * f, 0.9, *c, c[3]);
+        }
+    }
     let mut all: Vec<(Point, Rgba)> = clouds
         .iter()
         .flat_map(|(points, c)| points.iter().map(|p| (seen(*p, angle), *c)))
@@ -192,8 +249,18 @@ fn paint(clouds: &[(Vec<Point>, Rgba)], angle: (f32, f32), ink: Rgba) -> Vec<u8>
     px
 }
 
-fn picture(clouds: &[(Vec<Point>, Rgba)], angle: (f32, f32), ink: Rgba) -> Option<threers::ui::image::ImageRef> {
-    Image::new(SIZE.0, SIZE.1, paint(clouds, angle, ink)).ok()
+/// The clouds seen from `angle`, drawn off the UI's thread onto `node`.
+fn draw(
+    paints: &crate::paint::Outbox,
+    node: threers::ui::NodeId,
+    clouds: &std::sync::Arc<Scene>,
+    angle: (f32, f32),
+    ink: Rgba,
+) {
+    let clouds = clouds.clone();
+    crate::paint::request(paints, "scatter3d", node, SIZE.0, SIZE.1, move || {
+        Some(paint(&clouds.0, &clouds.1, angle, ink))
+    });
 }
 
 /// Where it is seen from at first.
@@ -201,31 +268,65 @@ pub const FROM: (f32, f32) = (0.6, 0.35);
 
 /// The clouds, turned by dragging; `angle` is kept by whoever shows it.
 pub fn view(name: String, clouds: Vec<(Vec<Point>, Rgba)>, ink: Rgba, angle: Rc<Cell<(f32, f32)>>) -> El {
-    let clouds = Rc::new(clouds);
-    // (its own while its points are: it is turned in place)
+    view_with_edges(name, clouds, vec![], ink, angle)
+}
+
+/// [`view`] with `edges` drawn between points (under them).
+pub fn view_with_edges(
+    name: String,
+    clouds: Vec<(Vec<Point>, Rgba)>,
+    edges: Vec<Edge>,
+    ink: Rgba,
+    angle: Rc<Cell<(f32, f32)>>,
+) -> El {
+    view_hovered(name, clouds, edges, ink, angle, None)
+}
+
+/// [`view_with_edges`] telling `on_hover` which point the pointer is over
+/// (when that changes; not while dragging).
+pub fn view_hovered(
+    name: String,
+    clouds: Vec<(Vec<Point>, Rgba)>,
+    edges: Vec<Edge>,
+    ink: Rgba,
+    angle: Rc<Cell<(f32, f32)>>,
+    on_hover: Option<OnHover>,
+) -> El {
+    let clouds = std::sync::Arc::new((clouds, edges));
+    // (its own while its points and edges are: it is turned in place)
     let id = format!(
-        "scatter3d:{name}:{}:{:?}",
+        "scatter3d:{name}:{}:{}:{:?}",
+        clouds.1.len(),
         clouds
+            .0
             .iter()
             .map(|c| c.0.len().to_string())
             .collect::<Vec<_>>()
             .join(","),
-        clouds.first().and_then(|c| c.0.first())
+        clouds.0.first().and_then(|c| c.0.first())
     );
     let label = name.clone();
-    El::host(id, move |ui, input, _, node| {
+    El::host(id, move |ui, input, shell, node| {
+        let paints = shell.paints.clone();
         ui.set_semantics(node, Semantics::new(Role::Image).label(label.clone()).focusable(true));
-        let Some(first) = picture(&clouds, angle.get(), ink) else {
+        // (drawn on a thread of its own: a picture takes tens of ms)
+        let Some((blank, fresh)) = crate::paint::placeholder("scatter3d", SIZE.0, SIZE.1) else {
             return;
         };
         let shown = ui.add_image(
             node,
             threers::style! { width: 100%; object-fit: contain; cursor: grab; },
-            first,
+            blank,
         );
+        if fresh {
+            crate::paint::cover(&paints, ui, node, shown, &label);
+        }
+        draw(&paints, shown, &clouds, angle.get(), ink);
         // (and by the arrow keys)
         let (clouds, angle) = (clouds.clone(), angle.clone());
         let held: Cell<Option<(f32, f32)>> = Cell::new(None);
+        let (hover_clouds, hover_angle, on_hover) = (clouds.clone(), angle.clone(), on_hover.clone());
+        let over: Cell<Option<(usize, usize)>> = Cell::new(None);
         let turn = move |ui: &mut threers::ui::Ui, by: (f32, f32)| {
             let (yaw, pitch) = angle.get();
             angle.set((yaw + by.0, (pitch + by.1).clamp(-1.4, 1.4)));
@@ -233,11 +334,9 @@ pub fn view(name: String, clouds: Vec<(Vec<Point>, Rgba)>, ink: Rgba, angle: Rc<
             if !ui.contains(shown) {
                 return;
             }
-            if let Some(now) = picture(&clouds, angle.get(), ink) {
-                ui.set_image(shown, now);
-            }
+            draw(&paints, shown, &clouds, angle.get(), ink);
         };
-        input.on(node, Phase::Bubble, move |_, ui, e, cx| match e {
+        input.on(node, Phase::Bubble, move |shell, ui, e, cx| match e {
             Event::Key { key, .. } => {
                 let by = match key.as_str() {
                     "ArrowLeft" => (-0.15, 0.0),
@@ -258,19 +357,54 @@ pub fn view(name: String, clouds: Vec<(Vec<Point>, Rgba)>, ink: Rgba, angle: Rc<
                 if let Some((px, py)) = held.get() {
                     held.set(Some((x, y)));
                     turn(ui, ((x - px) * 0.008, (y - py) * 0.008));
+                    return;
+                }
+                // Over a point? (the picture is as wide as its box, its
+                // height to scale)
+                let Some(tell) = &on_hover else { return };
+                if !ui.contains(shown) {
+                    return;
+                }
+                let r = ui.rect(shown);
+                if r.width <= 0.0 {
+                    return;
+                }
+                let k = SIZE.0 as f32 / r.width;
+                let at = hit(&hover_clouds.0, hover_angle.get(), (x - r.x) * k, (y - r.y) * k);
+                if at != over.get() {
+                    over.set(at);
+                    tell(shell, at);
                 }
             }
             Event::PointerUp { .. } => held.set(None),
             _ => {}
         });
     })
-    .css("display: flex; flex-direction: column; align-self: stretch; min-width: 0")
+    .css("display: flex; flex-direction: column; align-self: stretch; min-width: 0; position: relative")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// How long one picture of a UMAP-sized cloud takes (timing, by hand).
+    #[test]
+    #[ignore = "timing"]
+    fn time_a_picture() {
+        let cloud: Vec<Point> = (0..12_863)
+            .map(|i| {
+                let f = i as f32;
+                [(f * 0.37).sin(), (f * 0.11).cos(), (f * 0.07).sin()]
+            })
+            .collect();
+        let clouds = vec![(cloud, [0.2, 0.5, 0.9, 1.0])];
+        let t = std::time::Instant::now();
+        for i in 0..10 {
+            std::hint::black_box(paint(&clouds, &[], (i as f32 * 0.1, 0.3), [0.5, 0.5, 0.5, 1.0]));
+        }
+        eprintln!("scatter picture: {:.1} ms", t.elapsed().as_secs_f64() * 100.0);
+    }
 
     fn rows(n: usize, base: f64) -> Vec<Value> {
         (0..n)
@@ -305,6 +439,9 @@ mod tests {
         assert!(a.len() <= MOST && b.len() == 40);
         let clouds = [(a, [1.0, 0.0, 0.0, 1.0]), (b, [0.0, 0.0, 1.0, 1.0])];
         let ink = [1.0; 4];
-        assert_ne!(paint(&clouds, (0.0, 0.0), ink), paint(&clouds, (0.8, 0.2), ink));
+        assert_ne!(
+            paint(&clouds, &[], (0.0, 0.0), ink),
+            paint(&clouds, &[], (0.8, 0.2), ink)
+        );
     }
 }

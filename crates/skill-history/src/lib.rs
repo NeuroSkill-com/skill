@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // Session history, metrics, time-series, sleep staging, and analysis.
 // Pure library crate; the daemon's history routes call into it.

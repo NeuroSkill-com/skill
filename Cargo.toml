@@ -9,7 +9,8 @@
 resolver = "2"
 # A path dependency under the workspace root is otherwise an implicit member,
 # which would put vendored upstream code under the workspace's lints and clippy.
-exclude = ["patches/openbci-0.0.2"]
+# xtask/ has its own workspace (and lock); see xtask/Cargo.toml.
+exclude = ["patches/openbci-0.0.2", "xtask"]
 members = [
     "crates/skill-app",
     "crates/skill-autostart",
@@ -18,6 +19,7 @@ members = [
     "crates/skill-constants",
     "crates/skill-daemon",
     "crates/skill-daemon-common",
+    "crates/skill-objc",
     "crates/skill-data",
     "crates/skill-devices",
     "crates/skill-i18n",
@@ -34,6 +36,7 @@ members = [
     "crates/skill-lsl",
     "crates/skill-llm",
     "crates/skill-location",
+    "crates/skill-suggest",
     "crates/skill-permissions",
     "crates/skill-extensions",
     "crates/skill-sign",
@@ -57,10 +60,10 @@ members = [
 ]
 
 # The product version, inherited by the shipped crates (skill-app, skill-daemon,
-# skill-tty) via `version.workspace = true`. `npm run bump` writes VERSION and
+# skill-tty) via `version.workspace = true`. `scripts/cli.sh bump` writes VERSION and
 # this line; nothing else carries the version.
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5-rc.3"
 
 # btleplug is GONE from this graph, as of 2026-10-15.  There is no override and
 # no shim entry below, because no crate in the tree depends on it any more:
@@ -164,8 +167,13 @@ libduckdb-sys    = { path = "patches/libduckdb-sys-1.20001.0" }
 # standard, so files either one wrote read with the other. Only
 # `src/compression.rs` (`mod zstd_codec`) and the dependency differ. Named for
 # the version like the DuckDB patch: when parquet moves, re-vendor it, or
-# `npm test`'s lock check fails.
+# `scripts/cli.sh test`'s lock check fails.
 parquet          = { path = "patches/parquet-60.2.0" }
+# arrow-ipc 60.2.0: the same ZSTD swap as parquet above (`structured-zstd`
+# in `src/compression.rs`, plus the level range in `src/writer.rs`). DataFusion
+# turns its `zstd` feature on through arrow's defaults; without this the C
+# library comes back with skill-db. Re-vendor with arrow like parquet.
+arrow-ipc        = { path = "patches/arrow-ipc-60.2.0" }
 # Minimal [patch] set that keeps crates.io out of the lock (verified): rlx-models
 # still declares `version = "^0.2.x"` registry deps on the runtime stack, and
 # third-party crates (tribev2, …) pull registry `rlx-models-*`. Dropping any of
@@ -245,7 +253,7 @@ rlx-assets        = { git = "https://github.com/MIT-RLX/rlx-models.git", branch 
 anyhow = "1"
 # zstd in pure Rust (terminal logs, iroh payloads, and Parquet via the
 # patched `parquet`). No `cli`: its `libc`; no `legacy`: pre-1.0 frames.
-structured-zstd = { version = "0.4.4", default-features = false, features = [
+structured-zstd = { version = "0.5", default-features = false, features = [
     "std", "hash", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon",
 ] }
 thiserror = "2"
@@ -254,7 +262,20 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # DuckDB — one version for the whole graph: libduckdb-sys declares
 # `links = "duckdb"`, so every crate that links it must agree on it.  (bids-rs
 # no longer does: bids-layout dropped its DuckDB index in 0.0.5.)
-duckdb = { version = "1.20001", features = ["bundled", "json"] }
+# Only the one-time import of pre-skill-db stores uses it (skill-db's
+# `legacy-duckdb`), so no `json` extension: no store had a JSON column, and
+# the real-data import test passes without it (2026-12-26). Less C++ to build.
+duckdb = { version = "1.20001", features = ["bundled"] }
+# DataFusion — the SQL engine under skill-db's stores (Arrow tables in memory,
+# Parquet checkpoints + a write-ahead log on disk). No default features: those
+# add DataFusion's own Parquet/compression readers, which bring the C zstd and
+# xz libraries; skill-db reads and writes its checkpoints with `parquet`
+# below instead (pure-Rust snappy only).
+datafusion = { version = "56", default-features = false, features = [
+    "nested_expressions", "datetime_expressions", "regex_expressions",
+    "string_expressions", "unicode_expressions", "math_expressions", "sql",
+] }
+parquet = { version = "60.1", default-features = false, features = ["arrow", "snap"] }
 # bids-rs — BIDS dataset reading/writing/validation (https://github.com/eugenehp/bids-rs).
 # Only the sqlite-free, network-free subcrates: the `bids` umbrella also pulls
 # bids-dataset (ureq 3 + its own TLS stack).
@@ -483,6 +504,10 @@ opt-level = 1
 opt-level = 1
 [profile.dev.package.skill-db]
 opt-level = 1
+# The EEG search: a day without an index is searched embedding by embedding
+# (hundreds of queries over tens of thousands) while its index builds.
+[profile.dev.package.skill-commands]
+opt-level = 1
 
 # DuckDB is C++ built by `cc`, which takes its -O level from this profile; at
 # opt-level 0 it is large, slow to run, and slow to link.
@@ -490,25 +515,19 @@ opt-level = 1
 opt-level = 1
 
 # ── Release profile ──────────────────────────────────────────────────────────
-#
-# thin LTO gives ~90 % of full (fat) LTO's runtime performance benefit at a
-# fraction of the link-time cost.  On Windows (the slowest CI platform) this
-# shaves 2-5 min off release builds compared to the Cargo default (no LTO).
-#
-# codegen-units = 8 allows the backend to parallelise within each crate.
-# Combined with thin LTO the final binary is only ~1-2 % larger than
-# codegen-units = 1 + fat LTO, but compiles significantly faster.
-# ── Test profile ──────────────────────────────────────────────────────────────
-#
 [profile.release]
 # Built for size as well as speed: every shipped binary is this profile.
-#   * lto = "fat"          — cross-crate dead-code elimination (~5-10%)
+#   * lto = "thin"         — cross-crate optimisation, in parallel and in a
+#                            fraction of fat LTO's memory
 #   * codegen-units = 1    — wider monomorphisation merging (~2-5%)
 #   * strip = "symbols"    — drops the symbol table (macOS ~50 MB, Linux ~70 MB
 #                            of a ~230-290 MB binary; Windows keeps symbols in
 #                            a separate .pdb, so it gains little here)
-# Costs: the link step grows from ~3 min to ~10+ min, and backtraces from a
-# release build show addresses rather than function names.
-lto           = "fat"
+# Thin, not fat (measured 2026-12-26, macOS arm64 app, clean builds): fat LTO
+# made the binary 7.7% smaller (225 vs 243 MB) but peaked at 20.7-27.6 GB in
+# skill-app's final step — more than a 16 GB CI runner, which was killed there
+# — and took 44 min to thin's 22 (final step 24.4 vs 6.3 min, 12.3 GB).
+# Backtraces from a release build show addresses rather than function names.
+lto           = "thin"
 codegen-units = 1
 strip         = "symbols"

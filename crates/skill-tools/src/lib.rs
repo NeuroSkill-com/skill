@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! `skill-tools` — LLM tool definitions, parsing, execution, and context management.
 //!
 //! This crate contains all tool-related logic extracted from the NeuroSkill monolith:

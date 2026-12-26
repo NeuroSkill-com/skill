@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Pure utterance segmentation — no audio I/O, no models, no rlx.
 //!
 //! Turns a stream of per-frame speech probabilities (continuous VAD) or an

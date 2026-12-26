@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -83,7 +83,7 @@ const onboarding: Record<string, string> = {
   "onboarding.enableBluetoothOpen": "Abrir configuración de Bluetooth",
   "onboarding.modelsTitle": "Descargar Modelos Recomendados",
   "onboarding.modelsBody":
-    "Para obtener la mejor experiencia local, descargue estos valores predeterminados ahora: Qwen3.5 4B (Q4_K_M), codificador ZUNA, NeuTTS y Kitten TTS.",
+    "Para obtener la mejor experiencia local, descargue estos valores predeterminados ahora: Qwen3.5 4B (Q4_K_M), codificador ZUNA y NeuTTS.",
   "onboarding.models.downloadAll": "Descargar conjunto recomendado",
   "onboarding.models.download": "Descargar",
   "onboarding.models.downloading": "Descargando…",
@@ -96,9 +96,6 @@ const onboarding: Record<string, string> = {
     "Necesario para incrustaciones de EEG, historial semántico y análisis posteriores del estado cerebral.",
   "onboarding.models.neuttsTitle": "NeuTTS (Nano Q4)",
   "onboarding.models.neuttsDesc": "Motor de voz multilingüe recomendado con mejor calidad y soporte de clonación.",
-  "onboarding.models.kittenTitle": "Gatito TTS",
-  "onboarding.models.kittenDesc":
-    "Lightweight fast voice backend, useful as a quick fallback and for low-resource systems.",
   "onboarding.models.ocrTitle": "Modelos de OCR",
   "onboarding.models.ocrDesc":
     "Text detection + recognition models for extracting text from screenshots. Enables text search across captured screens (~10 MB each).",

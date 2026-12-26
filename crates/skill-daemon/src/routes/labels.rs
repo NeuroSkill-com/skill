@@ -86,6 +86,24 @@ pub(crate) const EMBED_MODEL_NAME: &str = "nomic-embed-text-v1.5";
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn distinct_keeps_the_nearest_of_each_text_and_counts() {
+        let hits = vec![
+            serde_json::json!({ "text": "file saved", "distance": 0.1, "created_at": 10 }),
+            serde_json::json!({ "text": "editing rust", "distance": 0.2, "created_at": 5 }),
+            serde_json::json!({ "text": "File saved ", "distance": 0.3, "created_at": 30 }),
+            serde_json::json!({ "text": "opened x", "distance": 0.4, "created_at": 1 }),
+        ];
+        let out = super::distinct_by_text(hits, 2);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["text"], "file saved");
+        assert_eq!(out[0]["distance"], 0.1);
+        assert_eq!(out[0]["count"], 2);
+        assert_eq!(out[0]["last_at"], 30);
+        assert_eq!(out[1]["text"], "editing rust");
+        assert_eq!(out[1]["count"], 1);
+    }
+
     use super::*;
     use tempfile::TempDir;
 
@@ -190,6 +208,7 @@ mod tests {
                 k: Some(5),
                 ef: Some(32),
                 mode: Some("text".into()),
+                distinct: None,
             }),
         )
         .await;
@@ -514,6 +533,9 @@ async fn search_labels(State(state): State<AppState>, Json(req): Json<SearchLabe
     let ef = req.ef.unwrap_or(64);
     let mode = req.mode.clone().unwrap_or_else(|| "text".into());
     let query_text = req.query.clone();
+    let distinct = req.distinct == Some(true);
+    // Distinct: look further, so k different texts survive the collapsing.
+    let fetch = if distinct { (k * 8).clamp(k, 400) } else { k };
 
     let results = tokio::task::spawn_blocking(move || {
         // Embed the search query
@@ -521,10 +543,15 @@ async fn search_labels(State(state): State<AppState>, Json(req): Json<SearchLabe
             return serde_json::json!({ "results": [], "error": "failed to embed query" });
         };
 
+        let ef = ef.max(fetch);
         let neighbors = match mode.as_str() {
-            "context" => skill_label_index::search_by_context_vec(&query_vec, k, ef, &skill_dir, &label_index),
-            _ => skill_label_index::search_by_text_vec(&query_vec, k, ef, &skill_dir, &label_index),
+            "context" => skill_label_index::search_by_context_vec(&query_vec, fetch, ef, &skill_dir, &label_index),
+            _ => skill_label_index::search_by_text_vec(&query_vec, fetch, ef, &skill_dir, &label_index),
         };
+        if distinct {
+            let hits = serde_json::to_value(&neighbors).unwrap_or_default();
+            return serde_json::json!({ "results": distinct_by_text(hits.as_array().cloned().unwrap_or_default(), k) });
+        }
 
         serde_json::json!({ "results": neighbors })
     })
@@ -532,6 +559,35 @@ async fn search_labels(State(state): State<AppState>, Json(req): Json<SearchLabe
     .unwrap_or_else(|e| serde_json::json!({ "results": [], "error": e.to_string() }));
 
     Json(results)
+}
+
+/// The nearest hit of each text (`hits` are nearest first), with `count`:
+/// how many hits had that text, and `last_at`: the newest one's time.
+fn distinct_by_text(hits: Vec<serde_json::Value>, k: usize) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = vec![];
+    let mut seen: Vec<String> = vec![];
+    for h in hits {
+        let key = h["text"].as_str().unwrap_or("").trim().to_lowercase();
+        let at = h["created_at"].as_i64().unwrap_or(0);
+        match seen.iter().position(|s| *s == key) {
+            Some(i) => {
+                let o = &mut out[i];
+                o["count"] = (o["count"].as_u64().unwrap_or(1) + 1).into();
+                if at > o["last_at"].as_i64().unwrap_or(0) {
+                    o["last_at"] = at.into();
+                }
+            }
+            None => {
+                let mut h = h;
+                h["count"] = 1.into();
+                h["last_at"] = at.into();
+                seen.push(key);
+                out.push(h);
+            }
+        }
+    }
+    out.truncate(k);
+    out
 }
 
 /// Search labels by EEG similarity for a given time window.

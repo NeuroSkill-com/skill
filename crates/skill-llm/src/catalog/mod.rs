@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! LLM model catalog — loaded from the bundled `llm_catalog.json`.
 //!
 //! ## Source of truth

@@ -1,0 +1,14 @@
+[package]
+name = "skill-objc"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "The few Foundation/AppKit helpers NeuroSkill's macOS code needs, on objc2's core runtime (no framework binding crates)"
+
+# Empty on other platforms: dependents use it from `cfg(target_os = "macos")` code.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+
+[lints]
+workspace = true

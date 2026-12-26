@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // File-based snapshot cache so widgets show stale-but-useful data
 // when the daemon is offline, instead of a wall of error states.

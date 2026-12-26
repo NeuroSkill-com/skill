@@ -7,7 +7,7 @@ requests the app sends — and asserts the behaviours that unit tests cannot see
 # build a GPU-capable daemon once (plain `cargo build -p skill-daemon` omits it)
 cargo build --release -p skill-daemon --no-default-features --features apple
 
-npm run test:llm:daemon-e2e -- q35 /path/Qwen3.5-0.8B-Q4_K_M.gguf 18470
+scripts/cli.sh test llm q35 /path/Qwen3.5-0.8B-Q4_K_M.gguf 18470
 #                               label  gguf                        port
 # optional: release|debug  tools|notools  '{"ENV_VAR":"value"}'
 ```

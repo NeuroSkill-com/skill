@@ -106,6 +106,7 @@ exceptions = [
     { allow = ["GPL-3.0-only"], crate = "skill-gpu" },
     { allow = ["GPL-3.0-only"], crate = "skill-headless" },
     { allow = ["GPL-3.0-only"], crate = "skill-health" },
+    { allow = ["GPL-3.0-only"], crate = "skill-objc" },
     { allow = ["GPL-3.0-only"], crate = "skill-oura" },
     { allow = ["GPL-3.0-only"], crate = "skill-history" },
     { allow = ["GPL-3.0-only"], crate = "skill-jobs" },
@@ -115,6 +116,7 @@ exceptions = [
     { allow = ["GPL-3.0-only"], crate = "skill-screenshots" },
     { allow = ["GPL-3.0-only"], crate = "skill-settings" },
     { allow = ["GPL-3.0-only"], crate = "skill-skills" },
+    { allow = ["GPL-3.0-only"], crate = "skill-suggest" },
     { allow = ["GPL-3.0-only"], crate = "skill-time" },
     { allow = ["GPL-3.0-only"], crate = "skill-tools" },
     { allow = ["GPL-3.0-only"], crate = "skill-tray" },
@@ -406,6 +408,9 @@ allow-git = [
     "https://github.com/eugenehp/gtk-rs-core.git",
     # bids-rs — BIDS dataset export (skill-bids); tracks GitHub main.
     "https://github.com/eugenehp/bids-rs",
+    # espeak-ng-rs — pure-Rust eSpeak NG phonemiser (skill-neutts); tracks
+    # GitHub main, pinned in Cargo.lock.
+    "https://github.com/eugenehp/espeak-ng-rs",
     "https://github.com/MIT-RLX/rlx.git",
     "https://github.com/MIT-RLX/rlx-models.git",
     # open_oura — the Oura ring BLE protocol and link layer (MIT).  Unpublished,

@@ -142,6 +142,32 @@ pub(crate) async fn chat_list_sessions_impl(
     Json(out)
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct QuestionsRequest {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// `POST /llm/chat/questions`: questions asked before, for the Ask box to
+/// offer again — each once, newest first, matching `q` (prefix first).
+pub(crate) async fn chat_questions_impl(
+    State(state): State<AppState>,
+    Json(req): Json<QuestionsRequest>,
+) -> Json<serde_json::Value> {
+    let skill_dir = state.skill_dir.lock().map(|g| g.clone()).unwrap_or_default();
+    let limit = req.limit.unwrap_or(8);
+    let questions = tokio::task::spawn_blocking(move || {
+        skill_llm::chat_store::ChatStore::open(&skill_dir)
+            .map(|mut store| store.recent_questions(&req.q, limit))
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    Json(serde_json::json!({ "questions": questions }))
+}
+
 pub(crate) async fn chat_rename_session_impl(
     State(state): State<AppState>,
     Json(req): Json<ChatRenameRequest>,
@@ -330,6 +356,278 @@ pub(crate) fn with_device_context(mut messages: Vec<serde_json::Value>, context:
     messages
 }
 
+/// OpenAI's shape for the calls a turn asked for.
+#[cfg(feature = "llm")]
+fn openai_tool_calls(calls: &[skill_llm::tools::ToolCall]) -> Vec<serde_json::Value> {
+    calls
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            serde_json::json!({
+                "index": i,
+                "id": c.id,
+                "type": "function",
+                "function": { "name": c.function.name, "arguments": c.function.arguments },
+            })
+        })
+        .collect()
+}
+
+/// A request that brought its own tools: one generation, its text (streamed
+/// or whole) and the tool calls it asked for, for the caller to run.
+#[cfg(feature = "llm")]
+async fn client_tools_response(
+    srv: std::sync::Arc<skill_llm::LlmServerState>,
+    messages: Vec<serde_json::Value>,
+    params: skill_llm::GenParams,
+    tools: Vec<skill_llm::tools::Tool>,
+    want_stream: bool,
+    chat_id: String,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !want_stream {
+        return match skill_llm::run_chat_with_client_tools(&srv, messages, params, tools, |_d| {}).await {
+            Ok(turn) => {
+                let mut message = serde_json::json!({ "role": "assistant", "content": turn.content });
+                if !turn.tool_calls.is_empty() {
+                    message["tool_calls"] = serde_json::Value::Array(openai_tool_calls(&turn.tool_calls));
+                }
+                Json(serde_json::json!({
+                    "id": chat_id,
+                    "object": "chat.completion",
+                    "choices": [{ "index": 0, "message": message, "finish_reason": turn.finish_reason }],
+                    "usage": {
+                        "prompt_tokens": turn.prompt_tokens,
+                        "completion_tokens": turn.completion_tokens,
+                        "total_tokens": turn.prompt_tokens + turn.completion_tokens,
+                    },
+                }))
+                .into_response()
+            }
+            Err(e) => Json(serde_json::json!({ "error": e.to_string() })).into_response(),
+        };
+    }
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        let chunk = |delta: serde_json::Value, finish: serde_json::Value| {
+            serde_json::json!({
+                "id": &chat_id,
+                "object": "chat.completion.chunk",
+                "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }],
+            })
+        };
+        // As the other paths say it: the model is reading the prompt.
+        let _ = tx.send(format!(
+            "data: {}\n\n",
+            chunk(serde_json::json!({ "phase": "prefill" }), serde_json::Value::Null)
+        ));
+        let mut in_think = false;
+        let mut buf = String::new();
+        let tx2 = tx.clone();
+        let id2 = chat_id.clone();
+        let result = skill_llm::run_chat_with_client_tools(&srv, messages, params, tools, |delta| {
+            let mut parts: Vec<ThinkPart> = Vec::new();
+            split_think_delta(delta, &mut in_think, &mut buf, &mut parts);
+            for part in parts {
+                let (field, text) = match part {
+                    ThinkPart::Reasoning(t) => ("reasoning_content", t),
+                    ThinkPart::Content(t) => ("content", t),
+                };
+                let c = serde_json::json!({
+                    "id": &id2,
+                    "object": "chat.completion.chunk",
+                    "choices": [{ "index": 0, "delta": { field: text }, "finish_reason": serde_json::Value::Null }],
+                });
+                let _ = tx2.send(format!("data: {c}\n\n"));
+            }
+        })
+        .await;
+        if !buf.is_empty() {
+            let field = if in_think { "reasoning_content" } else { "content" };
+            let _ = tx.send(format!(
+                "data: {}\n\n",
+                chunk(serde_json::json!({ field: buf }), serde_json::Value::Null)
+            ));
+        }
+        match result {
+            Ok(turn) => {
+                if !turn.tool_calls.is_empty() {
+                    let calls = openai_tool_calls(&turn.tool_calls);
+                    let _ = tx.send(format!(
+                        "data: {}\n\n",
+                        chunk(serde_json::json!({ "tool_calls": calls }), serde_json::Value::Null)
+                    ));
+                }
+                let mut fin = chunk(serde_json::json!({}), serde_json::Value::String(turn.finish_reason));
+                fin["usage"] = serde_json::json!({
+                    "prompt_tokens": turn.prompt_tokens,
+                    "completion_tokens": turn.completion_tokens,
+                    "total_tokens": turn.prompt_tokens + turn.completion_tokens,
+                });
+                let _ = tx.send(format!("data: {fin}\n\n"));
+            }
+            Err(e) => {
+                let _ = tx.send(format!(
+                    "data: {}\n\n",
+                    serde_json::json!({ "error": { "message": e.to_string() } })
+                ));
+            }
+        }
+        let _ = tx.send("data: [DONE]\n\n".to_string());
+    });
+    let stream = tokio_stream::wrappers::UnboundedReceiverStream::new(rx);
+    let body = axum::body::Body::from_stream(stream.map(|s| Ok::<_, std::convert::Infallible>(s)));
+    axum::response::Response::builder()
+        .header("Content-Type", "text/event-stream")
+        .header("Cache-Control", "no-cache")
+        .header("Connection", "keep-alive")
+        .body(body)
+        .unwrap_or_else(|_| Json(serde_json::json!({ "error": "stream setup failed" })).into_response())
+}
+
+/// A stream that first reports getting the model ready (`delta.phase`
+/// `download` / `loading`, with progress), then carries the answer.
+#[cfg(feature = "llm")]
+fn stream_after_prep(
+    state: State<AppState>,
+    req: ChatCompletionsRequest,
+    other: Option<String>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<axum::body::Bytes, std::io::Error>>();
+    tokio::spawn(async move {
+        let progress_tx = tx.clone();
+        let on = move |p: super::settings_llm_runtime::LlmPrep| {
+            let chunk = serde_json::json!({
+                "object": "chat.completion.chunk",
+                "choices": [{ "index": 0, "delta": p, "finish_reason": serde_json::Value::Null }],
+            });
+            let _ = progress_tx.send(Ok(format!("data: {chunk}\n\n").into()));
+        };
+        let prep = match &other {
+            None => super::settings_llm_runtime::ensure_llm_ready(&state, on)
+                .await
+                .map(|_| ()),
+            Some(model) => super::llm_engines::ensure(&state, model, None, on).await.map(|_| ()),
+        };
+        if let Err(why) = prep {
+            let err = serde_json::json!({ "error": { "message": why } });
+            let _ = tx.send(Ok(format!("data: {err}\n\ndata: [DONE]\n\n").into()));
+            return;
+        }
+        // Ready: the usual answer, its stream passed on as it comes.
+        let answer = Box::pin(llm_chat_completions_impl(state, Json(req))).await;
+        let mut body = answer.into_body().into_data_stream();
+        while let Some(piece) = body.next().await {
+            if tx.send(piece.map_err(std::io::Error::other)).is_err() {
+                break;
+            }
+        }
+    });
+    let stream = tokio_stream::wrappers::UnboundedReceiverStream::new(rx);
+    axum::response::Response::builder()
+        .header("Content-Type", "text/event-stream")
+        .header("Cache-Control", "no-cache")
+        .header("Connection", "keep-alive")
+        .body(axum::body::Body::from_stream(stream))
+        .unwrap_or_else(|_| Json(serde_json::json!({ "error": "stream setup failed" })).into_response())
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct RoleQuery {
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+}
+
+/// `GET /llm/role?role=code` (or `?model=…`): the model that use chats
+/// with and how it stands — `{ role, model, status, start_error, separate,
+/// n_ctx }` (`separate`: an engine beside the app's, not the app's own;
+/// `n_ctx`: its context in tokens once loaded, for a client to fit its
+/// history in). An editor shows this, not the app's model.
+pub(crate) async fn llm_role_impl(
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<RoleQuery>,
+) -> Json<serde_json::Value> {
+    let role = q.role.clone().unwrap_or_else(|| "chat".into());
+    #[cfg(feature = "llm")]
+    {
+        if let Some(model) = other_model(&state, q.role.as_deref(), q.model.as_deref()) {
+            let (status, error) = super::llm_engines::status(&model);
+            // (0 until the model has run once: not known yet)
+            let n_ctx = super::llm_engines::ready(&model)
+                .map(|srv| srv.n_ctx.load(std::sync::atomic::Ordering::Relaxed))
+                .filter(|n| *n > 0);
+            return Json(serde_json::json!({
+                "role": role, "model": model.trim_end_matches(".gguf"), "status": status,
+                "start_error": error, "separate": true, "n_ctx": n_ctx,
+            }));
+        }
+    }
+    let model = state.llm_model_name.lock().map(|m| m.clone()).unwrap_or_default();
+    let status = state.llm_status.lock().map(|s| s.clone()).unwrap_or_default();
+    let model = if model.is_empty() {
+        state
+            .llm_catalog
+            .lock()
+            .map(|c| c.active_model.trim_end_matches(".gguf").to_string())
+            .unwrap_or_default()
+    } else {
+        model
+    };
+    #[cfg(feature = "llm")]
+    let n_ctx = state
+        .llm_state_cell
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .map(|srv| srv.n_ctx.load(std::sync::atomic::Ordering::Relaxed))
+        .filter(|n| *n > 0);
+    #[cfg(not(feature = "llm"))]
+    let n_ctx: Option<usize> = None;
+    Json(serde_json::json!({
+        "role": role, "model": model, "status": status, "start_error": null, "separate": false, "n_ctx": n_ctx,
+    }))
+}
+
+/// `POST /llm/role/stop?role=code`: unload that use's model if it runs beside
+/// the app's (the app's own stops with `/llm/server/stop`).
+pub(crate) async fn llm_role_stop_impl(
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<RoleQuery>,
+) -> Json<serde_json::Value> {
+    #[cfg(feature = "llm")]
+    if let Some(model) = other_model(&state, q.role.as_deref(), q.model.as_deref()) {
+        return Json(serde_json::json!({ "ok": true, "stopped": super::llm_engines::stop(&model) }));
+    }
+    let _ = (state, q);
+    Json(serde_json::json!({ "ok": true, "stopped": false, "note": "the app's own model: /llm/server/stop" }))
+}
+
+/// The model a chat asks for when it is not the app's own (`None`: the
+/// app's): `model` naming a catalog file (by its name, with or without
+/// `.gguf`), else for `role: "code"` the code model (unless that is empty,
+/// meaning the same as Ask's).
+#[cfg(feature = "llm")]
+pub(crate) fn other_model(state: &AppState, role: Option<&str>, model: Option<&str>) -> Option<String> {
+    let cat = state.llm_catalog.lock().ok()?;
+    let named = model.map(str::trim).filter(|m| !m.is_empty()).and_then(|m| {
+        cat.entries
+            .iter()
+            .filter(|e| !e.is_mmproj)
+            .find(|e| e.filename == m || e.filename.trim_end_matches(".gguf").eq_ignore_ascii_case(m))
+            .map(|e| e.filename.clone())
+    });
+    let wanted = named.or_else(|| {
+        (role == Some("code"))
+            .then(|| state.llm_config.lock().ok().map(|c| c.code_model.clone()))
+            .flatten()
+            .filter(|m| !m.is_empty())
+    })?;
+    (wanted != cat.active_model).then_some(wanted)
+}
+
 pub(crate) async fn llm_chat_completions_impl(
     State(state): State<AppState>,
     Json(req): Json<ChatCompletionsRequest>,
@@ -348,9 +646,31 @@ pub(crate) async fn llm_chat_completions_impl(
 
     #[cfg(feature = "llm")]
     {
-        let srv_opt = state.llm_state_cell.lock().ok().and_then(|g| g.clone());
+        // Which model: the app's own, or another (an editor's code model, or
+        // one named), loaded beside it.
+        let other = other_model(&state, req.role.as_deref(), req.model.as_deref());
+        let srv_opt = match &other {
+            None => state.llm_state_cell.lock().ok().and_then(|g| g.clone()),
+            Some(model) => super::llm_engines::ready(model),
+        };
         let Some(srv) = srv_opt else {
-            return Json(serde_json::json!({"error":"LLM server not running"})).into_response();
+            // Not running: get it ready (download, load), then answer — a
+            // client only asks. A stream hears each step first.
+            if want_stream {
+                return stream_after_prep(State(state), req, other);
+            }
+            let ready = match &other {
+                None => super::settings_llm_runtime::ensure_llm_ready(&state, |_| {})
+                    .await
+                    .map(|_| ()),
+                Some(model) => super::llm_engines::ensure(&state, model, None, |_| {})
+                    .await
+                    .map(|_| ()),
+            };
+            return match ready {
+                Ok(()) => Box::pin(llm_chat_completions_impl(State(state), Json(req))).await,
+                Err(why) => Json(serde_json::json!({ "error": why })).into_response(),
+            };
         };
 
         // Build params: prefer explicit `params` object, fall back to OpenAI top-level fields.
@@ -375,7 +695,23 @@ pub(crate) async fn llm_chat_completions_impl(
         } else {
             req.params
         };
-        let params: skill_llm::GenParams = serde_json::from_value(params_val).unwrap_or_default();
+        let mut params: skill_llm::GenParams = serde_json::from_value(params_val).unwrap_or_default();
+        if matches!(req.reasoning_effort.as_deref(), Some("none" | "minimal")) {
+            params.thinking_budget = Some(0);
+        }
+
+        let chat_id = format!(
+            "chatcmpl-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        );
+
+        // `tool_choice: "none"`: the caller's messages as they are, nothing added.
+        if req.tool_choice.as_ref().and_then(|v| v.as_str()) == Some("none") {
+            return client_tools_response(srv, req.messages, params, Vec::new(), want_stream, chat_id).await;
+        }
 
         // Device problems ride along with the answer. Skipped for the UI's
         // `max_tokens: 0` warm pass, which produces no reply to attach to.
@@ -390,14 +726,16 @@ pub(crate) async fn llm_chat_completions_impl(
         };
         let notice_text = device_notice.map(|n| format!("\n\n---\n{}", n.notice));
 
-        let chat_id = format!(
-            "chatcmpl-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis()
-        );
-
+        // The caller's own tools: one turn, its calls handed back unrun.
+        let client_tools: Vec<skill_llm::tools::Tool> = req
+            .tools
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|t| serde_json::from_value(t).ok())
+            .collect();
+        if !client_tools.is_empty() {
+            return client_tools_response(srv, messages, params, client_tools, want_stream, chat_id).await;
+        }
         if want_stream {
             // SSE streaming response. Unbounded: the delta callbacks are sync and
             // can't wait, and the old 64-slot `try_send` dropped tokens from the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! `skill-llm` — LLM inference engine extracted from the NeuroSkill monolith.
 //!
 //! This crate contains the core LLM logic:
@@ -38,6 +38,10 @@ macro_rules! llm_log {
 pub mod catalog;
 pub mod chat_store;
 
+/// Where Gemma 3's `tokenizer.json` comes from (public, not gated): its GGUF
+/// repos leave it out, and rlx's Gemma runner needs it.
+pub const GEMMA_TOKENIZER_REPO: &str = "unsloth/gemma-3-270m-it";
+
 /// Re-export the `skill_tools::parse` module as `tools` for backwards compatibility.
 /// All tool-call parsing, extraction, validation, and injection lives in `skill-tools`.
 pub use skill_tools::parse as tools;
@@ -53,10 +57,10 @@ pub use event::{LlmEventEmitter, NoopEmitter};
 
 #[cfg(feature = "llm")]
 pub use engine::{
-    cell_status, extract_images_from_messages, init, new_log_buffer, new_state_cell, push_log,
-    run_chat_with_builtin_tools, shutdown_cell, try_init, AfterToolCallFn, BeforeToolCallFn, GenMetrics, GenParams,
-    InferRequest, InferToken, LlmLogBuffer, LlmLogEntry, LlmLogFile, LlmServerState, LlmStateCell, LlmStatus,
-    ToolEvent,
+    cell_status, complete_text, extract_images_from_messages, init, new_log_buffer, new_state_cell, push_log,
+    run_chat_with_builtin_tools, run_chat_with_client_tools, shutdown_cell, try_init, AfterToolCallFn,
+    BeforeToolCallFn, ClientToolTurn, GenMetrics, GenParams, InferRequest, InferToken, LlmLogBuffer, LlmLogEntry,
+    LlmLogFile, LlmServerState, LlmStateCell, LlmStatus, ToolEvent,
 };
 pub use error::{ChatStoreError, DownloadError, EngineError};
 #[cfg(feature = "llm")]

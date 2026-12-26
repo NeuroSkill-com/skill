@@ -1,0 +1,11 @@
+[package]
+name = "skill-suggest"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Suggestions as one types, for the Ask box and code editors: a local n-gram model over the user's own text and code, and tiny GPT models (rlx-tinystories checkpoints) run in pure Rust"
+
+[dependencies]
+
+[lints]
+workspace = true

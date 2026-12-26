@@ -35,10 +35,9 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# Opt into Node.js 24 now so we surface any action incompatibilities before
-# GitHub forces the switch on June 2, 2026.
-# ilammy/msvc-dev-cmd, KyleMayes/install-llvm-action and
-# releases — update these pins when node24 builds ship.
+# Every action here runs on Node.js 24 (the two that never shipped one,
+# msvc-dev-cmd and install-llvm-action, are local composite actions now); this
+# keeps any third-party pin that falls behind on it too.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -51,15 +50,12 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/xtask
 
       # Source of truth: repo-root VERSION. Fails if the Cargo workspace version
-      # drifts from it (bump.js writes both) or a shipped crate stops inheriting it.
+      # drifts from it (bump writes both) or a shipped crate stops inheriting it.
       - name: Verify VERSION matches the Cargo workspace version
-        run: node scripts/ci.mjs resolve-version
+        run: cargo xtask ci resolve-version
 
   changelog-gate:
     name: Changelog fragments gate
@@ -70,14 +66,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/xtask
 
       - name: Validate changelog fragment format (if present)
         run: |
-          node scripts/check-changelog-fragments.js \
+          cargo xtask changes check \
             --base "${{ github.event.pull_request.base.sha }}" \
             --head "${{ github.event.pull_request.head.sha }}"
 
@@ -103,7 +96,7 @@ jobs:
           fetch-depth: 1
 
       # Pinned image rather than the runner's apt shellcheck (older, so its
-      # findings drift from what `npm test -- shellcheck` reports locally).
+      # findings drift from what `scripts/cli.sh test shellcheck` reports locally).
       - name: shellcheck (warnings and errors)
         env:
           SHELLCHECK: docker run --rm -v ${{ github.workspace }}:/mnt -w /mnt koalaman/shellcheck:v0.11.0
@@ -181,45 +174,27 @@ jobs:
           # DuckDB's bundled C++ (libduckdb-sys build script) — see rust-check.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
       - name: Cache + install system deps (incl. mold + clang)
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libwebkit2gtk-4.1-dev libappindicator3-dev
             librsvg2-dev patchelf libssl-dev
             libudev-dev libdbus-1-dev pkg-config
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
 
-      # A cache restore unpacks files without running maintainer scripts, so
-      # libopenblas.so.0 (an update-alternatives link) is missing until a real
-      # install runs them: test binaries then fail to start (exit 127).
-      - name: Ensure OpenBLAS runtime library
-        run: |
-          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
-            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
-            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
-          fi
-
-      - name: Verify system libraries
-        run: |
-          # Fail here, with a clear message, rather than minutes later inside a *-sys build script.
-          missing=0
-          for m in glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1; do
-            pkg-config --exists "$m" || { echo "::error::system library $m is missing: the apt install step did not complete"; missing=1; }
-          done
-          exit $missing
-
-      # clippy (workspace crates; skill-router separately with its CPU backend)
+      # clippy, workspace crates. skill-router (its CPU backend's own feature
+      # graph) is linted in parallel by rust-clippy-router: one after the other
+      # here they added up (~26 + ~13 min).
       - name: cargo clippy (workspace crates)
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
@@ -231,11 +206,89 @@ jobs:
             cargo clippy --locked --target x86_64-unknown-linux-gnu \
               --workspace --exclude skill-router \
               -- -D warnings
-            cargo clippy --locked --target x86_64-unknown-linux-gnu \
-              --no-default-features -p skill-router --features cpu \
-              -- -D warnings
           }
           run_cmd
+
+  rust-clippy-router:
+    name: Rust — clippy (skill-router)
+    runs-on: ubuntu-24.04
+    steps:
+      # ── Free pre-installed software we don't use (~10 GB reclaimed) ──────────
+      # ubuntu-latest ships Android SDK, .NET, Swift, Haskell, CodeQL, large
+      # Docker layers, and mono — none of which this project needs.
+      # Without this, the Rust build cache restore + compile fills the ~14 GB
+      # runner disk and causes "No space left on device" failures.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Fetch skills submodule
+        run: git submodule update --init --depth=1 skills
+
+      - name: Setup Rust bootstrap (Linux)
+        uses: ./.github/actions/setup-rust-bootstrap-linux
+
+      # Swatinem/rust-cache gives smarter per-crate invalidation and automatic
+      # pruning vs manual actions/cache — matches the release workflows.
+      - name: Cache Cargo registry + build artifacts
+        uses: Swatinem/rust-cache@v2.9.1
+        with:
+          workspaces: ". -> target"
+          shared-key: linux-ci-x86_64-unknown-linux-gnu-v1
+          cache-targets: false
+          cache-on-failure: false
+          # rust-check writes this shared registry cache; restore only.
+          save-if: false
+
+      # kache = the compile cache. Its own store (one writer per prefix):
+      # rust-clippy owns kache-linux-ci-clippy.
+      - name: Compiler cache (kache)
+        uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+        with:
+          # (every step on the same release; 2.0.0 leaked its build markers)
+          version: v2.4.0
+          # Own store: clippy emits metadata only, which test builds can't reuse,
+          # and each kache prefix must have exactly one writer.
+          cache-key-prefix: kache-linux-ci-clippy-router
+          max-size: 2GiB
+          pr-comment: false
+          # DuckDB's bundled C++ (libduckdb-sys build script) — see rust-check.
+          cache-c-cpp: true
+
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
+      - name: Cache + install system deps (incl. mold + clang)
+        uses: ./.github/actions/linux-apt
+        with:
+          packages: >-
+            libwebkit2gtk-4.1-dev libappindicator3-dev
+            librsvg2-dev patchelf libssl-dev
+            libudev-dev libdbus-1-dev pkg-config
+            libasound2-dev
+            libpipewire-0.3-dev libgbm-dev
+            cmake binutils mold clang
+            protobuf-compiler libopenblas-dev
+          version: rust-check-v10
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
+
+      - name: cargo clippy (skill-router, CPU backend)
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+        run: |
+          cargo clippy --locked --target x86_64-unknown-linux-gnu \
+            --no-default-features -p skill-router --features cpu \
+            -- -D warnings
 
   rust-check:
     name: Rust — test
@@ -293,43 +346,23 @@ jobs:
           # compile cost). Room for its objects is why max-size went 3 → 4 GiB.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
       - name: Cache + install system deps (incl. mold + clang)
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libwebkit2gtk-4.1-dev libappindicator3-dev
             librsvg2-dev patchelf libssl-dev
             libudev-dev libdbus-1-dev pkg-config
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
-
-      # A cache restore unpacks files without running maintainer scripts, so
-      # libopenblas.so.0 (an update-alternatives link) is missing until a real
-      # install runs them: test binaries then fail to start (exit 127).
-      - name: Ensure OpenBLAS runtime library
-        run: |
-          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
-            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
-            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
-          fi
-
-      - name: Verify system libraries
-        run: |
-          # Fail here, with a clear message, rather than minutes later inside a *-sys build script.
-          missing=0
-          for m in glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1; do
-            pkg-config --exists "$m" || { echo "::error::system library $m is missing: the apt install step did not complete"; missing=1; }
-          done
-          exit $missing
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
 
       # Determine which crates need testing based on changed files.
       # On PRs: compare against the base branch.
@@ -494,9 +527,9 @@ jobs:
           path: ci-metrics/
           retention-days: 30
 
-  # ── Frontend ─────────────────────────────────────────────────────────────────
+  # ── Translations, catalogs, xtask ────────────────────────────────────────────
   frontend-check:
-    name: Scripts — i18n + catalogs + biome
+    name: Scripts — i18n + catalogs + xtask
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -504,36 +537,18 @@ jobs:
           fetch-depth: 1
           submodules: recursive
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          cache: 'npm'
+      - uses: ./.github/actions/xtask
 
-      - name: Update npm to latest
-        run: npm install -g npm@latest
-
-      - name: Cache node_modules
-        id: cache-node-modules
-        uses: actions/cache@v5
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      # Retry handles transient ETXTBSY from esbuild postinstall on Linux.
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci || npm ci
-
-      # The frontend tier of scripts/check.mjs — the same list `npm test -- frontend`
-      # runs locally: translations, biome, catalog/README/HF-cache sync.
-      - name: Frontend checks (scripts/check.mjs frontend)
+      # The frontend tier of `cargo xtask check` — the same list `scripts/cli.sh test
+      # frontend` runs locally: translations, catalog/README/HF-cache sync, and the
+      # ci step (workflow references, VERSION sync, test targets, xtask's own tests).
+      - name: Frontend checks (cargo xtask check frontend)
         id: frontend_checks
         shell: bash
         run: |
           set -euo pipefail
           start_ts="$(date +%s)"
-          node scripts/check.mjs frontend --continue
+          cargo xtask check frontend --continue
           end_ts="$(date +%s)"
           echo "duration_sec=$((end_ts - start_ts))" >> "$GITHUB_OUTPUT"
 
@@ -577,14 +592,11 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Validate Windows app manifest
-        shell: bash
-        run: node scripts/check-windows-manifest.mjs app/manifest.xml
 
       # Puts cl.exe, link.exe, lib.exe, and signtool.exe in PATH.
-      # Required for the espeak-ng static library build (lib.exe).
+      # Required by the C/C++ dependencies' builds (cc/cmake: DuckDB, …).
       - name: Set up MSVC developer environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ./.github/actions/msvc-env
 
       - name: Validate Windows app manifest with mt.exe
         shell: powershell
@@ -651,21 +663,15 @@ jobs:
           max-size: 3GiB
           pr-comment: false
 
-      - name: Install protoc (Windows)
-        run: node scripts/ci.mjs install-protoc-windows
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - uses: ./.github/actions/xtask
         with:
-          node-version-file: .nvmrc
-          cache: 'npm'
+          toolchain: "false"
 
-      - name: Update npm to latest
-        run: npm install -g npm@latest
+      - name: Validate Windows app manifest
+        run: cargo xtask manifest app/manifest.xml
 
-      # Retry handles transient ETXTBSY from esbuild postinstall on Linux.
-      - name: Install JS dependencies
-        run: npm ci || npm ci
+      - name: Install protoc (Windows)
+        run: cargo xtask ci install-protoc-windows
 
       # Catch PowerShell encoding bugs (e.g. UTF-8 multi-byte sequences that
       # Windows-1252-reading PS5.1 misinterprets as string delimiters) before
@@ -698,24 +704,24 @@ jobs:
       #
       # Fix: standalone LLVM 19 (non-MSVC-compat) implements all those builtins
       # AND its headers match the same version VS2022 ships, so there is no
-      # version mismatch.  KyleMayes/install-llvm-action downloads directly
-      # from the LLVM GitHub releases (no Chocolatey dependency), has its own
-      # built-in cache keyed on the version string, and installs to C:\LLVM
+      # version mismatch.  .github/actions/llvm-windows downloads directly
+      # from the LLVM GitHub releases (no Chocolatey dependency), caches it
+      # keyed on the version string, and installs to C:\LLVM
       # (a path without spaces, which avoids quoting issues in env vars).
       #
       # clang-sys checks LIBCLANG_PATH before PATH, so the explicit export
       # below guarantees bindgen finds standalone LLVM's libclang.dll even
-      # when ilammy/msvc-dev-cmd has already put VS's clang-cl on PATH.
+      # when the MSVC environment has already put VS's clang-cl on PATH.
       - name: Install LLVM 19
-        uses: KyleMayes/install-llvm-action@v2.0.9
+        uses: ./.github/actions/llvm-windows
         with:
-          version: "19"
+          version: "19.1.7"
           directory: C:\LLVM
 
       - name: Export LIBCLANG_PATH
         shell: powershell
         run: |
-          # KyleMayes/install-llvm-action sets LLVM_PATH to the install root.
+          # .github/actions/llvm-windows sets LLVM_PATH to the install root.
           # libclang.dll lives in the bin/ subdirectory for Windows builds
           # downloaded from LLVM GitHub releases.
           $dll = Get-ChildItem "C:\LLVM" -Recurse -Filter "libclang.dll" `
@@ -796,33 +802,19 @@ jobs:
           # Read rust-check's cached DuckDB C++ objects too.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
       # Install all system deps in one cached step (includes mold + clang
       # to match rust-check's linker and reuse its build artifacts).
       - name: Cache + install system deps
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libssl-dev pkg-config cmake binutils
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev mold clang
             protobuf-compiler libopenblas-dev
           version: llm-e2e-v8
-
-      # A cache restore unpacks files without running maintainer scripts, so
-      # libopenblas.so.0 (an update-alternatives link) is missing until a real
-      # install runs them: test binaries then fail to start (exit 127).
-      - name: Ensure OpenBLAS runtime library
-        run: |
-          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
-            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
-            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
-          fi
+          check: openssl alsa libpipewire-0.3
+          libs: libopenblas.so.0
 
       - name: Cache HuggingFace model
         uses: actions/cache@v5
@@ -933,34 +925,20 @@ jobs:
           # Read rust-check's cached DuckDB C++ objects too.
           cache-c-cpp: true
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
       # rlsl is pure Rust (no liblsl system dependency) so only the minimal
       # set of packages is needed: mold+clang for the fast linker, and the
       # basic dev headers shared with the workspace build.
       - name: Cache + install system deps
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libssl-dev pkg-config cmake binutils
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev mold clang
             protobuf-compiler libopenblas-dev
           version: lsl-e2e-v3
-
-      # A cache restore unpacks files without running maintainer scripts, so
-      # libopenblas.so.0 (an update-alternatives link) is missing until a real
-      # install runs them: test binaries then fail to start (exit 127).
-      - name: Ensure OpenBLAS runtime library
-        run: |
-          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
-            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
-            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
-          fi
+          check: openssl alsa libpipewire-0.3
+          libs: libopenblas.so.0
 
       - name: Run LSL E2E test
         env:
@@ -1020,7 +998,12 @@ jobs:
         run: git submodule update --init --depth=1 skills
 
       - name: Free disk space
-        run: node scripts/ci.mjs free-disk-space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -1034,43 +1017,23 @@ jobs:
           cache-targets: false
           cache-on-failure: false
 
-      # Refresh the apt index first: a stale one makes cache-apt-pkgs-action request
-      # package versions the mirror no longer has, and the install fails as a whole
-      # while the step still reports success.
-      - name: Refresh apt package index
-        run: sudo apt-get update -o Acquire::Retries=5
-
+      # Cached apt install with a pkg-config check and a direct-install
+      # fallback (.github/actions/linux-apt): the cache action alone can
+      # report success having installed nothing.
       - name: Cache + install system deps (incl. mold + clang)
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: ./.github/actions/linux-apt
         with:
           packages: >-
             libwebkit2gtk-4.1-dev libappindicator3-dev
             librsvg2-dev patchelf libssl-dev
             libudev-dev libdbus-1-dev pkg-config
-            libespeak-ng-dev libasound2-dev
+            libasound2-dev
             libpipewire-0.3-dev libgbm-dev
             cmake binutils mold clang
             protobuf-compiler libopenblas-dev
           version: rust-check-v10
-
-      # A cache restore unpacks files without running maintainer scripts, so
-      # libopenblas.so.0 (an update-alternatives link) is missing until a real
-      # install runs them: test binaries then fail to start (exit 127).
-      - name: Ensure OpenBLAS runtime library
-        run: |
-          if ! ldconfig -p | awk '$1 == "libopenblas.so.0" { f = 1 } END { exit !f }'; then
-            echo "::warning::libopenblas.so.0 missing after the cached apt step; reinstalling"
-            sudo apt-get install -y --no-install-recommends --reinstall libopenblas0-pthread libopenblas-dev
-          fi
-
-      - name: Verify system libraries
-        run: |
-          # Fail here, with a clear message, rather than minutes later inside a *-sys build script.
-          missing=0
-          for m in glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1; do
-            pkg-config --exists "$m" || { echo "::error::system library $m is missing: the apt install step did not complete"; missing=1; }
-          done
-          exit $missing
+          check: glib-2.0 gtk+-3.0 libsoup-3.0 webkit2gtk-4.1 openssl alsa
+          libs: libopenblas.so.0
 
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
@@ -1122,19 +1085,6 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          cache: 'npm'
-
-      - name: Update npm to latest
-        run: npm install -g npm@latest
-
-      - name: npm audit
-        run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
-
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -1154,7 +1104,7 @@ jobs:
   notify:
     name: Discord notification
     runs-on: ubuntu-latest
-    needs: [version-gate, rust-clippy, rust-check, windows-check, frontend-check, audit, llm-e2e, lsl-e2e, coverage]
+    needs: [version-gate, rust-clippy, rust-clippy-router, rust-check, windows-check, frontend-check, audit, llm-e2e, lsl-e2e, coverage]
     if: always()
     # Secret is empty for Dependabot PRs (separate secret store) and forks.
     # Hoist to job-level env so the step's `if` can gate on it.
@@ -1184,7 +1134,9 @@ jobs:
             COMMIT_MSG="${COMMIT_MSG:0:500}…"
           fi
           VERSION="${{ needs.version-gate.result }}"
+          # Both clippy jobs (workspace + skill-router) report as one.
           RUST_CLIPPY="${{ needs.rust-clippy.result }}"
+          [[ "${{ needs.rust-clippy-router.result }}" == "success" ]] || RUST_CLIPPY="${{ needs.rust-clippy-router.result }}"
           RUST="${{ needs.rust-check.result }}"
           WINDOWS="${{ needs.windows-check.result }}"
           FRONTEND="${{ needs.frontend-check.result }}"

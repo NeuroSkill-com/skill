@@ -1,0 +1,4 @@
+# Repositories `scripts/cli.sh git …` runs in besides the submodules and this
+# one (before this one). One path per line, relative to this repository.
+../neuroskill-py
+../neuroloop-py

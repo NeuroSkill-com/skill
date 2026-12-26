@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 //! Companion devices: a second (third, ...) device recorded in parallel with
 //! the session's own, into the same recording and on the same clock — a

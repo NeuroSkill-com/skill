@@ -3,7 +3,7 @@
 .SYNOPSIS
     The Windows installer (NSIS) for NeuroSkill.
 .DESCRIPTION
-    Packages the portable folder scripts/assemble-native.mjs made
+    Packages the portable folder `cargo xtask assemble` made
     (target/<triple>/release/bundle/native/NeuroSkill/) into
       target/<triple>/release/bundle/nsis/NeuroSkill_<ver>_x64-setup.exe
     Release CI signs it, then zips it: the zip is what the app's updater (and
@@ -41,7 +41,7 @@ if ($Version -match '^(\d+\.\d+\.\d+)(?:-[A-Za-z]+\.(\d+))?') {
 $Release = Join-Path $Root "target/$Target/release"
 $Folder = Join-Path $Release "bundle/native/$ProductName"
 if (-not (Test-Path (Join-Path $Folder $Exe))) {
-    throw "$Folder\$Exe not found: run scripts/assemble-native.mjs first"
+    throw "$Folder\$Exe not found: run cargo xtask assemble first"
 }
 $OutDir = Join-Path $Release "bundle/nsis"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

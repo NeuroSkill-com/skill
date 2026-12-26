@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! IP-geolocation fallback for macOS.
 //!
 //! On macOS we don't pull in `ureq` as a dependency — instead we shell out to

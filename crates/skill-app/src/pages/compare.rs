@@ -19,6 +19,7 @@ use crate::pages::history::{METRICS, TRENDS, named};
 use crate::widgets::{self, El, muted_el, note_el};
 
 const T_SESSIONS: &str = "compare.sessions";
+const T_UMAP: &str = "compare.umap";
 const TAGS: [(&str, &str, &str); 2] = [
     ("compare.metrics.a", "compare.ts.a", "compare.body.a"),
     ("compare.metrics.b", "compare.ts.b", "compare.body.b"),
@@ -50,6 +51,10 @@ pub struct State {
     pub body: [Option<Arc<Value>>; 2],
     /// Both as clouds on the same axes, once both series are in.
     pub clouds: Option<Arc<Clouds>>,
+    /// Both recordings' EEG embeddings laid out by UMAP; preferred to the
+    /// clouds of their scores wherever there are embeddings.
+    pub umap: Option<Arc<super::umap::Layout>>,
+    pub umap_pending: bool,
     /// From where they are seen (turned in place: no part of the model).
     pub angle: Angle,
     /// Why what was asked for did not come.
@@ -114,6 +119,11 @@ impl State {
             }
             Msg::Swap => {
                 self.chosen.swap(0, 1);
+                if let Some(l) = self.umap.take() {
+                    let mut l = (*l).clone();
+                    std::mem::swap(&mut l.a, &mut l.b);
+                    self.umap = Some(Arc::new(l));
+                }
                 self.metrics.swap(0, 1);
                 self.series.swap(0, 1);
                 self.body.swap(0, 1);
@@ -127,8 +137,15 @@ impl State {
                 self.series[i] = None;
                 self.body[i] = None;
                 self.clouds = None;
+                self.umap = None;
                 self.error = None;
-                reads(side, (start, end))
+                let mut out = reads(side, (start, end));
+                // Both chosen: their embeddings laid out together.
+                if let [Some(a), Some(b)] = self.chosen {
+                    self.umap_pending = true;
+                    out.push(super::umap::request(a, b, T_UMAP));
+                }
+                out
             }
         }
     }
@@ -142,12 +159,24 @@ impl State {
     }
 
     pub fn receive(&mut self, fetched: &[Fetched], error: Option<&str>) -> Vec<Request> {
-        if let Some(e) = error.filter(|e| e.contains("/v1/analysis/") || e.contains("/v1/history/sessions")) {
+        // (a layout that fails is a note on it, not the page's error)
+        if error.is_some_and(|e| e.contains(super::umap::PATH)) {
+            self.umap_pending = false;
+            self.umap = Some(Arc::new(super::umap::Layout {
+                reason: error.map(crate::daemon::said),
+                ..super::umap::empty()
+            }));
+        } else if let Some(e) = error.filter(|e| e.contains("/v1/analysis/") || e.contains("/v1/history/sessions")) {
             self.error = Some(crate::daemon::said(e));
         }
         let mut out = vec![];
         for f in fetched {
             let Fetched::Json { tag, value } = f else { continue };
+            if *tag == T_UMAP {
+                self.umap_pending = false;
+                self.umap = super::umap::read(value).map(Arc::new);
+                continue;
+            }
             if *tag == T_SESSIONS {
                 let mut list: Vec<Value> = value
                     .as_array()
@@ -207,6 +236,8 @@ pub struct Model {
     /// The body's signals over each.
     pub body: [Option<Arc<Value>>; 2],
     pub clouds: Option<Arc<Clouds>>,
+    pub umap: Option<Arc<super::umap::Layout>>,
+    pub umap_pending: bool,
     pub angle: Angle,
     pub error: Option<String>,
     pub side_by_side: bool,
@@ -220,6 +251,8 @@ pub fn model(s: &State) -> Model {
         series: s.series.clone(),
         body: s.body.clone(),
         clouds: s.clouds.clone(),
+        umap: s.umap.clone(),
+        umap_pending: s.umap_pending,
         angle: s.angle.clone(),
         error: s.error.clone(),
         side_by_side: s.side_by_side,
@@ -281,10 +314,12 @@ pub fn view(m: &Model) -> Vec<El> {
     // Both recordings' raw signals at once, A over B.
     if let (Some(a), Some(b)) = (recording(m, Side::A, sessions), recording(m, Side::B, sessions)) {
         els.push(
+            // A button that reads as one (as plain text it was taken for a label).
             threers::ui::view::button(t("app.compare.rawSideBySide"), move |s: &mut crate::shell::Shell| {
                 crate::pages::settings::signal::open_side_by_side(s, a.clone(), b.clone());
             })
-            .button_style(threers::ui::components::ButtonKind::Plain),
+            .button_style(threers::ui::components::ButtonKind::Secondary)
+            .css("align-self: flex-start"),
         );
     }
     let (Some(a), Some(b)) = (&m.metrics[0], &m.metrics[1]) else {
@@ -296,8 +331,30 @@ pub fn view(m: &Model) -> Vec<El> {
         }
         return els;
     };
-    let both = m.clouds.as_ref().filter(|c| !c.0.is_empty() && !c.1.is_empty());
-    els.extend(both.map(|c| clouds(c, &m.angle)));
+    // The embeddings by UMAP where there are some; else the scores' clouds,
+    // saying why.
+    let laid_out = m.umap.as_ref().filter(|l| !l.a.is_empty() && !l.b.is_empty());
+    if let Some(l) = laid_out {
+        let title = t("app.umap.title");
+        let names = (t("compare.sessionA"), t("compare.sessionB"));
+        els.push(inset_group(
+            title.clone(),
+            super::umap::view(title, l, names, m.angle.0.clone()),
+        ));
+    } else {
+        let both = m.clouds.as_ref().filter(|c| !c.0.is_empty() && !c.1.is_empty());
+        els.extend(both.map(|c| clouds(c, &m.angle)));
+        if m.umap_pending {
+            els.push(widgets::busy_el(format!(
+                "{} · {}",
+                t("app.umap.title"),
+                t("app.umap.computing")
+            )));
+        } else {
+            let why = m.umap.as_ref().and_then(|l| l.reason.as_deref()).map(super::umap::why);
+            els.extend(why.map(|w| muted_el(format!("{} · {w}", t("app.umap.title")))));
+        }
+    }
     // Without EEG in both there are no scores to compare, not scores of 0.
     let eeg = [a, b].map(|v| v["n_epochs"].as_u64().unwrap_or(0) > 0);
     if eeg == [true, true] {
@@ -335,7 +392,7 @@ fn is_wristband(s: &Value) -> bool {
 }
 
 /// A side's colour, everywhere on the page.
-fn colour(side: Side) -> threers::ui::Rgba {
+pub(crate) fn colour(side: Side) -> threers::ui::Rgba {
     widgets::color::METRIC(match side {
         Side::A => "focus",
         Side::B => "relaxation",
@@ -343,7 +400,7 @@ fn colour(side: Side) -> threers::ui::Rgba {
 }
 
 /// Its letter on a disc of its colour.
-fn mark(side: Side) -> El {
+pub(crate) fn mark(side: Side) -> El {
     text(if side == Side::A { "A" } else { "B" })
         .css(
             "width: 20px; height: 20px; border-radius: 10px; font-size: 11px; font-weight: 600; color: #ffffff; \
@@ -647,7 +704,33 @@ mod tests {
             "the one before as A, the newest as B"
         );
         assert_eq!(s.sessions.as_ref().unwrap().len(), 3, "sessions without times left out");
-        assert_eq!(sent.len(), 6, "metrics, series and the body for each side");
+        assert_eq!(
+            sent.len(),
+            7,
+            "metrics, series and the body for each side, and both laid out"
+        );
+        let umap = format!("{:?}", sent.last().unwrap());
+        assert!(
+            umap.contains(super::super::umap::PATH) && umap.contains("aStartUtc"),
+            "{umap}"
+        );
+        assert!(s.umap_pending);
+        // The layout, read; a failed one is a note, not the page's error.
+        s.receive(
+            &[Fetched::Json {
+                tag: T_UMAP,
+                value: json!({ "points": [
+                    { "x": 1.0, "y": 0.0, "z": 0.0, "session": 0 },
+                    { "x": -1.0, "y": 0.0, "z": 0.0, "session": 1 },
+                ], "dim": 8, "backend": "cpu" }),
+            }],
+            None,
+        );
+        assert!(!s.umap_pending);
+        assert_eq!(s.umap.as_ref().map(|l| (l.a.len(), l.b.len())), Some((1, 1)));
+        s.update(Msg::Swap);
+        assert!(s.umap.as_ref().unwrap().a[0][0] < 0.0, "swapped with the recordings");
+        s.update(Msg::Swap);
         s.receive(
             &[
                 Fetched::Json {

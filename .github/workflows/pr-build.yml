@@ -85,7 +85,9 @@ jobs:
       )
 
     name: Preview — aarch64-apple-darwin
-    runs-on: macos-26
+    # Native arm64 runner, same as release-mac.yml (macos-15-intel
+    # cross-compiles it if the hosted arm64 pool runs short again).
+    runs-on: macos-15
 
     # Pull signing secrets from the same environment as the official release.
     environment: Release
@@ -120,9 +122,9 @@ jobs:
 
       # ── [FIX 3] Verify signing secrets BEFORE any PR code is executed ───────
       #
-      # The original workflow checked secrets after npm ci and build-espeak-static.sh,
-      # meaning PR code ran first.  By asserting secrets here — before checkout —
-      # we guarantee no untrusted code ever touches the runner if secrets are absent.
+      # The original workflow checked secrets after the PR's build scripts ran.
+      # Asserting them here — before checkout, in inline shell (no repo code) —
+      # guarantees no untrusted code ever touches the runner if secrets are absent.
       #
       # Fail fast before the 20-minute build if any secret is missing.
       # Values are never printed.
@@ -135,10 +137,17 @@ jobs:
           APPLE_PASSWORD:             ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID:              ${{ secrets.APPLE_TEAM_ID }}
           SKILL_SIGNING_PRIVATE_KEY:  ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: >-
-          node scripts/ci.mjs verify-secrets
-          APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY
-          APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID SKILL_SIGNING_PRIVATE_KEY
+        run: |
+          missing=0
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                      APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID SKILL_SIGNING_PRIVATE_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Secret '$name' is empty or not set."
+              missing=1
+            fi
+          done
+          [ "$missing" = 0 ] || exit 1
+          echo "✓ All required secrets are present."
 
       # ── Resolve what to check out ───────────────────────────────────────────
       #
@@ -208,18 +217,9 @@ jobs:
         with:
           workspaces: ". -> target"
 
-      # ── Node.js ─────────────────────────────────────────────────────────────
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - uses: ./.github/actions/xtask
         with:
-          node-version-file: .nvmrc
-          cache: 'npm'
-
-      - name: Update npm to latest
-        run: npm install -g npm@latest
-
-      - name: Install JS dependencies
-        run: npm ci
+          toolchain: "false"
 
       - name: Install protoc + GNU ar (macOS)
         run: |
@@ -228,13 +228,10 @@ jobs:
           echo "AR=$(brew --prefix binutils)/bin/gar" >> "$GITHUB_ENV"
 
       - name: i18n sync check
-        run: npx tsx scripts/sync-i18n.ts --check
-
-      - name: i18n audit check
-        run: npx tsx scripts/audit-i18n.ts --check
+        run: cargo xtask i18n --check
 
       - name: i18n locales check (all non-en locales)
-        run: node scripts/check-critical-i18n-locales.js
+        run: cargo xtask i18n-locales
 
       # ── Validate Apple notarization credentials ──────────────────────────────
       - name: Validate Apple notarization credentials
@@ -242,14 +239,14 @@ jobs:
           APPLE_ID:       ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID:  ${{ secrets.APPLE_TEAM_ID }}
-        run: node scripts/ci.mjs validate-notarization
+        run: cargo xtask ci validate-notarization
 
       # ── Import Apple Developer certificate into a temporary keychain ─────────
       - name: Import Apple Developer certificate
         env:
           APPLE_CERTIFICATE:          ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: node scripts/ci.mjs import-apple-cert
+        run: cargo xtask ci import-apple-cert
 
       # ── WidgetKit extension (optional; off until notarization-safe) ─────────
       - name: Install XcodeGen
@@ -264,7 +261,7 @@ jobs:
           APPLE_ASC_KEY_ISSUER_ID: ${{ secrets.APPLE_ASC_KEY_ISSUER_ID }}
           APPLE_ASC_KEY_BASE64: ${{ secrets.APPLE_ASC_KEY_BASE64 }}
           APPLE_WIDGET_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_WIDGET_PROVISIONING_PROFILE_BASE64 }}
-        run: node scripts/ci.mjs setup-widget-signing
+        run: cargo xtask ci setup-widget-signing
 
       - name: Build WidgetKit extension
         if: env.ENABLE_WIDGETKIT == 'true'
@@ -274,14 +271,14 @@ jobs:
           AUTH_KEY_PATH: ${{ env.AUTH_KEY_PATH }}
           AUTH_KEY_ID: ${{ env.AUTH_KEY_ID }}
           AUTH_KEY_ISSUER_ID: ${{ env.AUTH_KEY_ISSUER_ID }}
-        run: node scripts/ci.mjs build-widgets
+        run: cargo xtask ci build-widgets
 
       # ── Compile: the app (daemon inside) + skill-tty ─────────────────────
-      # Same recipe as release-mac.yml (scripts/compile-product.mjs).
+      # Same recipe as release-mac.yml (cargo xtask build).
       - name: Compile (Rust)
         run: |
           set -euo pipefail
-          node scripts/compile-product.mjs \
+          cargo xtask build \
             --target aarch64-apple-darwin \
             --release --locked
 
@@ -293,16 +290,11 @@ jobs:
 
       # ── Sign .app + create DMG (background, README, CHANGELOG, LICENSE) ─────
       #
-      # Uses sindresorhus/create-dmg via scripts/create-macos-dmg.sh which
-      # signs .app, creates DMG with composed icon + Retina background + SLA,
+      # scripts/create-macos-dmg.sh signs the .app, builds the DMG with dmgbuild
+      # (which it installs into a venv) — composed icon + Retina background —
       # signs the DMG, and notarizes with Apple.
       - name: Install DMG dependencies
-        run: |
-          # npm@latest no longer runs dependency install scripts by default, so
-          # appdmg's native deps (fs-xattr, macos-alias) skip their node-gyp build
-          # and `volume.node` goes missing. Allowlist their scripts explicitly.
-          npm install --global appdmg --allow-scripts=fs-xattr,macos-alias
-          pip3 install --quiet Pillow
+        run: pip3 install --quiet Pillow
 
       - name: Sign .app + Create DMG
         env:
@@ -371,7 +363,7 @@ jobs:
 
       - name: Prepare changelog notes for preview artifact
         run: >-
-          node scripts/ci.mjs prepare-changelog
+          cargo xtask ci prepare-changelog
           "${{ steps.label.outputs.conf_version }}" preview-notes.md
 
       # ── Upload to GitHub Actions artifacts (14-day retention) ────────────────
@@ -385,7 +377,7 @@ jobs:
       #   *.app.tar.gz.sig — Ed25519 updater signature
       - name: Upload preview artifacts
         id: upload
-        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        uses: actions/upload-artifact@v7
         with:
           name:             ${{ steps.label.outputs.artifact_name }}
           retention-days:   14

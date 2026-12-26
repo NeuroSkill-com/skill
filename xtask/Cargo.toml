@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# The project's build, check, release and packaging commands (`cargo xtask …`,
+# via the alias in .cargo/config.toml; scripts/cli.sh calls it).
+#
+# Its own workspace, with its own Cargo.lock: in the main one, Cargo would unify
+# its features into every crate built alongside it. serde_json's `preserve_order`
+# (needed to rewrite the catalogs without reordering their keys) would then
+# change how the app's own JSON is ordered.
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[profile.dev]
+debug = 0

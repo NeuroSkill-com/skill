@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Animated GIF encoding from a sequence of captured frames.
 //!
 //! These functions are not used in the periodic capture loop (GIF capture is

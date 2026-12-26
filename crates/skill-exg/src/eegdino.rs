@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! EEG-DINO foundation model integration (RLX backend via [`eegdino`]).
 //!
 //! Wraps [`eegdino_rs::EegDinoEncoder`] with HuggingFace weight resolution and

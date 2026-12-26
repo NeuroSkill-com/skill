@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! RLX-backed image embedder (`rlx-embed`).
 //!
 //! Loads `nomic-ai/nomic-embed-vision-v1.5` (the one image-embedding family

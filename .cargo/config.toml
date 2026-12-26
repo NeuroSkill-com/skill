@@ -44,7 +44,7 @@ include = [
 # targeting is handled at two levels:
 #
 #   1. npm builds (recommended):
-#        npm run build                ← scripts/compile-product.mjs picks the target
+#        scripts/cli.sh build                ← scripts/compile-product.mjs picks the target
 #        macOS  → --target aarch64-apple-darwin
 #        Windows/Linux → host triple
 #
@@ -218,4 +218,8 @@ rustflags = ["-C", "link-args=-Wl,--stack,8388608"]
 # of test executables out of target/. `cargo test-slow` runs everything,
 # including them; pass `-- --ignored` to also run the `#[ignore]`d ones.
 [alias]
+# The project's commands (xtask/: build, check, release, CI steps); scripts/cli.sh
+# is the friendlier front end. xtask is its own workspace (see xtask/Cargo.toml),
+# built into target/xtask so cleaning or caching target/debug leaves it alone.
+xtask = "run --manifest-path xtask/Cargo.toml --target-dir target/xtask --locked --quiet --"
 test-slow = "test --workspace --features skill-eeg/slow-tests,skill-tts/slow-tests,skill-asr/slow-tests,skill-screenshots/slow-tests,skill-daemon-state/slow-tests"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //! Built-in tool definitions — JSON Schema specs for each tool the LLM can invoke.
 
 use crate::parse::{Tool, ToolFunction};

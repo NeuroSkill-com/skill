@@ -120,3 +120,18 @@ pub fn phonemize(text: &str, lang: &str) -> Result<String> {
         ))
     }
 }
+
+#[cfg(all(test, feature = "espeak"))]
+mod tests {
+    use super::*;
+
+    /// The bundled data installs and English text comes back as IPA.
+    #[test]
+    fn english_text_becomes_ipa() {
+        assert!(is_espeak_available("en-us"));
+        let ipa = phonemize("Hello world, this is a test.", "en-us").unwrap();
+        assert!(ipa.contains("wˈɜːld") || ipa.contains("wˈɜːɹld"), "{ipa}");
+        assert!(ipa.split(' ').count() >= 5, "{ipa}");
+        assert_eq!(phonemize("", "en-us").unwrap(), "");
+    }
+}

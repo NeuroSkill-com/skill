@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -496,11 +496,11 @@ impl ActivityStore {
     }
 
     /// Open an existing activity database for read-only queries. `None` if
-    /// it has never been created. (DuckDB shares one instance per file, so
+    /// it has never been created. (skill-db shares one instance per store, so
     /// this is a regular connection; the name records the caller's intent.)
     pub fn open_readonly(skill_dir: &Path) -> Option<Self> {
         let path = skill_dir.join(skill_constants::ACTIVITY_FILE);
-        if !path.exists() && !crate::duck::legacy_sqlite_path(&path).exists() {
+        if !crate::duck::store_exists(&path) {
             return None;
         }
         Self::open(skill_dir)
@@ -1281,6 +1281,93 @@ impl ActivityStore {
     }
 
     /// Cognitive load aggregated by file or language.
+    /// One file since `since`: how long, how much was edited and undone, the
+    /// EEG focus on it beside the focus on every file, per day, and AI use.
+    pub fn file_stats(&self, path: &str, since: u64) -> FileStats {
+        let c = self.conn.lock_or_recover();
+        let mut out = FileStats {
+            file_path: path.to_string(),
+            ..FileStats::default()
+        };
+        let since_i = since as i64;
+        let _ = c.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(duration_secs), 0), MIN(seen_at), MAX(seen_at),
+                    COALESCE(SUM(lines_added), 0), COALESCE(SUM(lines_removed), 0),
+                    COALESCE(SUM(undo_count), 0), AVG(eeg_focus), AVG(eeg_mood), COUNT(eeg_focus),
+                    COALESCE(MAX(language), '')
+             FROM file_interactions WHERE file_path = ?1 AND seen_at >= ?2",
+            params![path, since_i],
+            |row| {
+                out.sessions = row.get::<_, i64>(0)? as u64;
+                out.total_secs = row.get::<_, i64>(1)? as u64;
+                out.first_seen = row.get::<_, Option<i64>>(2)?.map(|v| v as u64);
+                out.last_seen = row.get::<_, Option<i64>>(3)?.map(|v| v as u64);
+                out.lines_added = row.get::<_, i64>(4)? as u64;
+                out.lines_removed = row.get::<_, i64>(5)? as u64;
+                out.undos = row.get::<_, i64>(6)? as u64;
+                out.avg_focus = row.get::<_, Option<f64>>(7)?.map(|v| v as f32);
+                out.avg_mood = row.get::<_, Option<f64>>(8)?.map(|v| v as f32);
+                out.focus_samples = row.get::<_, i64>(9)? as u64;
+                out.language = row.get(10)?;
+                Ok(())
+            },
+        );
+        // Edits recorded as chunks of a session (the editor's own events).
+        let _ = c.query_row(
+            "SELECT COALESCE(SUM(e.lines_added), 0), COALESCE(SUM(e.lines_removed), 0),
+                    COALESCE(SUM(e.undo_estimate), 0)
+             FROM file_edit_chunks e JOIN file_interactions f ON f.id = e.interaction_id
+             WHERE f.file_path = ?1 AND f.seen_at >= ?2",
+            params![path, since_i],
+            |row| {
+                out.lines_added += row.get::<_, i64>(0)? as u64;
+                out.lines_removed += row.get::<_, i64>(1)? as u64;
+                out.undos += row.get::<_, i64>(2)? as u64;
+                Ok(())
+            },
+        );
+        out.overall_focus = c
+            .query_row(
+                "SELECT AVG(eeg_focus) FROM file_interactions WHERE seen_at >= ?1",
+                params![since_i],
+                |row| row.get::<_, Option<f64>>(0),
+            )
+            .ok()
+            .flatten()
+            .map(|v| v as f32);
+        if let Ok(mut stmt) = c.prepare(
+            "SELECT seen_at / 86400 AS day, COALESCE(SUM(duration_secs), 0), COUNT(*), AVG(eeg_focus)
+             FROM file_interactions WHERE file_path = ?1 AND seen_at >= ?2
+             GROUP BY day ORDER BY day",
+        ) {
+            out.by_day = stmt
+                .query_map(params![path, since_i], |row| {
+                    Ok(FileDay {
+                        day_start: row.get::<_, i64>(0)? as u64 * 86_400,
+                        secs: row.get::<_, i64>(1)? as u64,
+                        sessions: row.get::<_, i64>(2)? as u64,
+                        avg_focus: row.get::<_, Option<f64>>(3)?.map(|v| v as f32),
+                    })
+                })
+                .map(|rows| rows.filter_map(std::result::Result::ok).collect())
+                .unwrap_or_default();
+        }
+        let _ = c.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN event_type LIKE '%shown' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN event_type LIKE '%accepted' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN event_type LIKE '%rejected' THEN 1 ELSE 0 END), 0)
+             FROM ai_events WHERE file_path = ?1 AND \"at\" >= ?2",
+            params![path, since_i],
+            |row| {
+                out.ai_shown = row.get::<_, i64>(0)? as u64;
+                out.ai_accepted = row.get::<_, i64>(1)? as u64;
+                out.ai_rejected = row.get::<_, i64>(2)? as u64;
+                Ok(())
+            },
+        );
+        out
+    }
+
     pub fn cognitive_load_by(&self, since: u64, by_language: bool) -> Vec<CognitiveLoadRow> {
         let c = self.conn.lock_or_recover();
         let group_col = if by_language { "language" } else { "file_path" };
@@ -5266,6 +5353,18 @@ impl ActivityStore {
     }
 
     /// Return the `limit` most recent file interaction records, newest first.
+    /// The latest session on `path` (its row id), whatever came after it on
+    /// other files: what an edit or a dwell time on that file belongs to.
+    pub fn latest_interaction_id(&self, path: &str) -> Option<i64> {
+        let c = self.conn.lock_or_recover();
+        c.query_row(
+            "SELECT id FROM file_interactions WHERE file_path = ?1 ORDER BY seen_at DESC, id DESC LIMIT 1",
+            params![path],
+            |row| row.get::<_, i64>(0),
+        )
+        .ok()
+    }
+
     pub fn get_recent_files(&self, limit: u32, since: Option<u64>) -> Vec<FileInteractionRow> {
         let c = self.conn.lock_or_recover();
         let (sql, p): (&str, Vec<i64>) = match since {
@@ -5704,6 +5803,40 @@ pub struct FlowStateResult {
     pub avg_focus: Option<f32>,
     pub file_switches: u32,
     pub edit_velocity: f32,
+}
+
+/// One day of a file's [`FileStats`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileDay {
+    /// Start of the (UTC) day, unix seconds.
+    pub day_start: u64,
+    pub secs: u64,
+    pub sessions: u64,
+    pub avg_focus: Option<f32>,
+}
+
+/// One file over a period: time, edits, focus beside the overall focus, AI.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FileStats {
+    pub file_path: String,
+    pub language: String,
+    pub sessions: u64,
+    pub total_secs: u64,
+    pub first_seen: Option<u64>,
+    pub last_seen: Option<u64>,
+    pub lines_added: u64,
+    pub lines_removed: u64,
+    pub undos: u64,
+    /// EEG focus while this file was in front (sessions recorded with EEG).
+    pub avg_focus: Option<f32>,
+    pub avg_mood: Option<f32>,
+    pub focus_samples: u64,
+    /// Every file's EEG focus over the same period, to compare with.
+    pub overall_focus: Option<f32>,
+    pub by_day: Vec<FileDay>,
+    pub ai_shown: u64,
+    pub ai_accepted: u64,
+    pub ai_rejected: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -6844,6 +6977,65 @@ mod tests {
         let rust = result.by_language.iter().find(|r| r.key == "rust");
         let ts = result.by_language.iter().find(|r| r.key == "typescript");
         assert!(rust.unwrap().avg_focus > ts.unwrap().avg_focus);
+    }
+
+    #[test]
+    fn latest_interaction_id_is_per_file() {
+        let store = open_temp();
+        let a1 = store
+            .insert_file_interaction("/a.rs", "code", "", "rust", "", "", 100, None, None)
+            .unwrap();
+        let a2 = store
+            .insert_file_interaction("/a.rs", "code", "", "rust", "", "", 200, None, None)
+            .unwrap();
+        // Another file after it: /a.rs's latest is still its own.
+        store.insert_file_interaction("/b.ts", "code", "", "typescript", "", "", 300, None, None);
+        assert_ne!(a1, a2);
+        assert_eq!(store.latest_interaction_id("/a.rs"), Some(a2));
+        assert_eq!(store.latest_interaction_id("/nowhere"), None);
+    }
+
+    #[test]
+    fn file_stats_sums_one_file_and_compares_its_focus() {
+        let store = open_temp();
+        let a = store
+            .insert_file_interaction("/a.rs", "code", "proj", "rust", "", "", 100, Some(80.0), Some(60.0))
+            .expect("row");
+        store.insert_file_interaction("/a.rs", "code", "proj", "rust", "", "", 86_500, Some(60.0), None);
+        store.insert_file_interaction("/b.ts", "code", "proj", "typescript", "", "", 200, Some(30.0), None);
+        store.insert_edit_chunk(a, 110, 7, 2, 0, 1);
+        store.insert_ai_event("ai_suggestion_shown", "copilot", "/a.rs", "rust", 120, None, None);
+        store.insert_ai_event("ai_suggestion_accepted", "copilot", "/a.rs", "rust", 130, None, None);
+        store.insert_ai_event(
+            "ai_suggestion_accepted",
+            "copilot",
+            "/b.ts",
+            "typescript",
+            140,
+            None,
+            None,
+        );
+
+        let s = store.file_stats("/a.rs", 0);
+        assert_eq!(s.sessions, 2);
+        assert_eq!(s.language, "rust");
+        assert_eq!((s.first_seen, s.last_seen), (Some(100), Some(86_500)));
+        assert_eq!((s.lines_added, s.lines_removed, s.undos), (7, 2, 1));
+        assert!((s.avg_focus.unwrap() - 70.0).abs() < 0.01);
+        assert!((s.avg_mood.unwrap() - 60.0).abs() < 0.01);
+        assert_eq!(s.focus_samples, 2);
+        // All three sessions: (80 + 60 + 30) / 3.
+        assert!((s.overall_focus.unwrap() - 170.0 / 3.0).abs() < 0.01);
+        assert_eq!(s.by_day.len(), 2, "two days");
+        assert_eq!(s.by_day[1].day_start, 86_400);
+        assert_eq!((s.ai_shown, s.ai_accepted, s.ai_rejected), (1, 1, 0));
+
+        // Since the second day: the first session drops out.
+        assert_eq!(store.file_stats("/a.rs", 86_400).sessions, 1);
+        // A file never seen: zeros, no focus.
+        let none = store.file_stats("/nowhere", 0);
+        assert_eq!(none.sessions, 0);
+        assert!(none.avg_focus.is_none());
     }
 
     #[test]

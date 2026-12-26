@@ -5,8 +5,8 @@ name: HF downloads cache
 # when the cache drifted. Keeps offline catalog sorting current without
 # requiring network at app runtime.
 #
-# Local:  npm run sync:hf:downloads
-# Check:  npm test -- catalogs
+# Local:  scripts/cli.sh sync hf-downloads
+# Check:  scripts/cli.sh test catalogs
 
 on:
   schedule:
@@ -34,16 +34,13 @@ jobs:
       - name: Checkout default branch
         uses: actions/checkout@v6
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/xtask
 
       - name: Crawl HuggingFace + write cache
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_DOWNLOADS_MLX_TOP: ${{ github.event.inputs.mlx_top || '100' }}
-        run: node scripts/update-hf-downloads-cache.mjs --write --verbose
+        run: cargo xtask sync hf-downloads --write --verbose
 
       - name: Open PR if the cache drifted
         env:
@@ -81,7 +78,7 @@ jobs:
           - Used by the LLM picker to sort families by popularity (desc)
 
           ## Test plan
-          - [ ] \`npm test -- catalogs\`
+          - [ ] \`scripts/cli.sh test catalogs\`
           - [ ] Settings → LLM family dropdown shows popular models first
           EOF
           )"
