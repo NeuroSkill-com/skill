@@ -6,6 +6,17 @@ name: Build - Linux
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      # For measuring compile time (Linux runners vary least): empty or on
+      # = what a release builds.
+      codegen_units:
+        description: 'Override [profile.release] codegen-units (empty = Cargo.toml)'
+        type: string
+        default: ''
+      threers_lean:
+        description: 'THREERS_LEAN (.cargo/config.toml sets 1; off builds all of threers)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -81,9 +92,17 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+          CODEGEN_UNITS: ${{ inputs.codegen_units || '' }}
+          LEAN: ${{ inputs.threers_lean == false && '0' || '1' }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ -n "$CODEGEN_UNITS" ]; then
+            export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="$CODEGEN_UNITS"
+          fi
+          # An environment variable overrides the [env] table's.
+          export THREERS_LEAN="$LEAN"
+          echo "codegen-units: ${CODEGEN_UNITS:-Cargo.toml}, THREERS_LEAN=$LEAN"
           # Shared recipe: the app (linux = CUDA+wgpu, daemon inside) → tty.
           cargo xtask build \
             --target x86_64-unknown-linux-gnu \
