@@ -65,20 +65,45 @@ jobs:
           cache-key: windows-cross-release-v1
 
       # cargo-xwin wants the MSVC-style names: clang-cl (C/C++), llvm-lib
-      # (archives), lld-link (the linker; also embeds app/manifest.xml).
-      - name: Install LLVM (clang-cl, lld-link, llvm-lib)
+      # (archives), lld-link (the linker; also embeds app/manifest.xml); some
+      # build scripts (psm) ask cc-rs for llvm-ar. LLVM's own bin directory
+      # has them all under their plain names (/usr/bin only has -18 ones).
+      - name: Install LLVM (clang-cl, lld-link, llvm-lib, llvm-ar)
         run: |
           set -euo pipefail
           sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18
-          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang-cl
-          sudo ln -sf /usr/bin/lld-18 /usr/local/bin/lld-link
-          sudo ln -sf /usr/bin/llvm-ar-18 /usr/local/bin/llvm-lib
-          clang-cl --version | head -1
-          lld-link --version
+          bin=/usr/lib/llvm-18/bin
+          for t in clang-cl lld-link llvm-lib llvm-ar; do test -x "$bin/$t" || { echo "::error::$bin/$t missing"; exit 1; }; done
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/clang-cl" --version | head -1
 
+      # Pinned: the cache below holds this version's download.
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-xwin
+          tool: cargo-xwin@0.25.0
+
+      # The MSVC CRT + Windows SDK files cargo-xwin fetches from Microsoft
+      # (1.1 GB unpacked): 10 min 55 s to download on the first trial run.
+      - name: Restore cargo-xwin's CRT + SDK
+        id: xwin-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/cargo-xwin
+          key: cargo-xwin-0.25.0-crt-sdk-v1
+
+      # `cargo xwin env` downloads them when missing; on its own step so the
+      # cache is saved even if the compile then fails.
+      - name: Fetch cargo-xwin's CRT + SDK
+        if: steps.xwin-cache.outputs.cache-hit != 'true'
+        run: cargo xwin env --target "$TARGET" > /dev/null
+
+      # Not from tags (no later run could read them), only when missing.
+      - name: Save cargo-xwin's CRT + SDK
+        if: steps.xwin-cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/cargo-xwin
+          key: cargo-xwin-0.25.0-crt-sdk-v1
 
       # rlx-cpu links `openblas` on Windows: upstream's import library (BLAS +
       # LAPACK), copied to the name the linker looks for. The DLL it names,
