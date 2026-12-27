@@ -24,6 +24,10 @@ on:
         type: choice
         options: [rust-lld, link.exe]
         default: rust-lld
+      codegen_units:
+        description: 'Override [profile.release] codegen-units (empty = Cargo.toml)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -369,12 +373,17 @@ jobs:
           # skill-app is the job's longest single step. `link.exe` is the way
           # back (the workflow_dispatch choice, or `linker:` from release.yml).
           LINKER: ${{ inputs.linker || 'rust-lld' }}
+          # For measuring (workflow_dispatch only): unset, Cargo.toml decides.
+          CODEGEN_UNITS: ${{ inputs.codegen_units || '' }}
         run: |
           set -euo pipefail
           if [ "$LINKER" = rust-lld ]; then
             export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld
           fi
-          echo "linker: $LINKER"
+          if [ -n "$CODEGEN_UNITS" ]; then
+            export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="$CODEGEN_UNITS"
+          fi
+          echo "linker: $LINKER, codegen-units: ${CODEGEN_UNITS:-Cargo.toml}"
           cargo xtask build \
             --target x86_64-pc-windows-msvc \
             --release --locked --timings
