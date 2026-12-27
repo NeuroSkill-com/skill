@@ -12,7 +12,7 @@ on:
         default: false
       linker:
         type: string
-        default: rust-lld
+        default: link.exe
   workflow_dispatch:
     inputs:
       dry_run:
@@ -22,8 +22,8 @@ on:
       linker:
         description: 'Linker for the Rust build'
         type: choice
-        options: [rust-lld, link.exe]
-        default: rust-lld
+        options: [link.exe, rust-lld]
+        default: link.exe
       codegen_units:
         description: 'Override [profile.release] codegen-units (empty = Cargo.toml)'
         type: string
@@ -347,7 +347,8 @@ jobs:
       # No LLVM: nothing in the Windows graph uses bindgen/libclang any more
       # (`cargo tree -i clang-sys --target x86_64-pc-windows-msvc` is empty),
       # so the standalone LLVM 19 this job installed went unused. The linker is
-      # rust-lld, which ships with Rust (see Compile below).
+      # MSVC's link.exe; rust-lld (shipped with Rust) is selectable (see
+      # Compile below).
       #
       # About lld-link: an earlier step pinned link.exe
       # and set SKILL_NO_LLD on the theory that lld-link could not resolve
@@ -368,11 +369,12 @@ jobs:
           # mismatch.  The NSIS installer bundles the VC++ Redist DLLs
           # app-locally so end users don't need a separate install.
           CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreadedDLL
-          # rust-lld (LLVM's lld-link, shipped with the Rust toolchain, so no
-          # LLVM install) instead of MSVC's link.exe: the final link of
-          # skill-app is the job's longest single step. `link.exe` is the way
-          # back (the workflow_dispatch choice, or `linker:` from release.yml).
-          LINKER: ${{ inputs.linker || 'rust-lld' }}
+          # MSVC's link.exe by default. rust-lld (LLVM's lld-link, shipped
+          # with the Rust toolchain) links too but saved nothing: on
+          # 2026-12-26 dry runs skill-app's final unit (thin LTO + link) took
+          # 24.1 min with rust-lld and 23.0 with link.exe; codegen-units 1
+          # was 22.7. Selectable here and as `linker:` from release.yml.
+          LINKER: ${{ inputs.linker || 'link.exe' }}
           # For measuring (workflow_dispatch only): unset, Cargo.toml decides.
           CODEGEN_UNITS: ${{ inputs.codegen_units || '' }}
         run: |
