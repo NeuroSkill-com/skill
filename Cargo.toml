@@ -520,13 +520,16 @@ opt-level = 1
 # Built for size as well as speed: every shipped binary is this profile.
 #   * lto = "thin"         — cross-crate optimisation, in parallel and in a
 #                            fraction of fat LTO's memory
-#   * codegen-units = 16   — each big crate (skill-app, threers, skill-daemon)
-#                            is optimised on all cores instead of one; thin
-#                            LTO still optimises across the pieces. 1 merged
-#                            a little more (~2-5% smaller/faster, by repute)
-#                            but held those crates to one core each: in the
-#                            rc.4 release they were 8-14 min apiece on 3-4
-#                            core runners.
+#   * codegen-units = 1    — 16 (0.1.5-rc.5) made release builds slower, not
+#                            faster: thin LTO then has 16x the modules to
+#                            import between and optimise, so skill-app's
+#                            final unit took 17.2-17.4 min instead of 9.4 on
+#                            the Linux release runner, and the crates before
+#                            it gained nothing (20.8 vs 18.1 min; a 4-core
+#                            runner is already kept busy by crates side by
+#                            side). Whole compile 38.0 vs 27.5 min (dry runs
+#                            2026-12-27). It only helps with idle cores to
+#                            spare, as on a 14-core Mac building one crate.
 #   * strip = "symbols"    — drops the symbol table (macOS ~50 MB, Linux ~70 MB
 #                            of a ~230-290 MB binary; Windows keeps symbols in
 #                            a separate .pdb, so it gains little here)
@@ -536,5 +539,5 @@ opt-level = 1
 # — and took 44 min to thin's 22 (final step 24.4 vs 6.3 min, 12.3 GB).
 # Backtraces from a release build show addresses rather than function names.
 lto           = "thin"
-codegen-units = 16
+codegen-units = 1
 strip         = "symbols"

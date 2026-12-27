@@ -39,8 +39,10 @@ jobs:
     uses: ./.github/workflows/release-mac-linux.yml
     secrets: inherit
 
+  # Compiled on Linux (cargo-xwin), signed and packaged on Windows; the
+  # all-Windows build, release-windows.yml, stays runnable by hand.
   build-windows:
-    uses: ./.github/workflows/release-windows.yml
+    uses: ./.github/workflows/release-windows-linux.yml
     secrets: inherit
 
   build-linux:

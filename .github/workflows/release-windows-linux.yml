@@ -1,26 +1,40 @@
-name: Trial — Windows build on Linux (compile with cargo-xwin)
+name: Build - Windows (on Linux)
 
-# Measures compiling the Windows release on a Linux runner, and proves the
-# result: the exe goes through the rest of `Build - Windows` unchanged (its
-# `exe_artifact` input) — assembly, which checks every DLL it imports ships
-# or is part of Windows, the start-up check (`--help`, OpenBLAS off PATH),
-# the PE header check (8 MB stack, embedded manifest) and the NSIS installer.
+# Compiles the Windows release on a Linux runner, then signs and packages it
+# on Windows: `Build - Windows` (release-windows.yml) with its `exe_artifact`
+# input, so everything after the compile is the native release's own steps —
+# signing the exe (signtool, the .pfx), assembly (which checks every DLL it
+# imports ships or is part of Windows), the start-up check (`--help`,
+# OpenBLAS off PATH), the PE header check (8 MB stack, embedded manifest), the
+# NSIS installer, the updater zip and its signature. Publishes nothing:
+# release.yml calls this for a version tag and publishes all platforms at
+# once.
 #
 #   compile (Linux)   cargo-xwin's environment around the usual recipe
 #                     (`cargo xtask build`): the MSVC CRT + Windows SDK import
-#                     libraries it downloads, clang-cl for the C/C++ crates
-#                     (ring, onig, esaxx, libusb, bzip2), lld-link as linker,
-#                     and upstream OpenBLAS's import library, as on Windows.
-#   windows           release-windows.yml with exe_artifact, dry run (unsigned,
-#                     stages nothing).
+#                     libraries it downloads (cached), clang-cl for the C/C++
+#                     crates (ring, onig, esaxx, libusb, bzip2), lld-link as
+#                     linker, and upstream OpenBLAS's import library, as on
+#                     Windows.
+#   windows           release-windows.yml with exe_artifact: ~5 min.
 #
-# workflow_dispatch only, never on the release path; publishes nothing. If it
-# passes and the compile is faster, the next step moves signing (osslsigncode,
-# the same .pfx) and NSIS (makensis) to Linux too, or keeps that short
-# Windows job.
+# Why: the trial on 2026-12-27 (run 52102943530) compiled in 35.1 min (16
+# codegen units) against 51-69 min on the Windows runner, and the result
+# passed every check of the Windows job. Building on Windows stays possible:
+# run `Build - Windows` by hand, or point release.yml back at it.
 
 on:
+  workflow_call:
+    inputs:
+      dry_run:
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'CI test only — build unsigned, stage nothing'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -151,15 +165,15 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: cargo-timings-windows-cross
+          name: cargo-timings-windows
           path: target/cargo-timings/
           retention-days: 30
 
   windows:
-    name: Package + check on Windows
+    name: Sign + package on Windows
     needs: compile
     uses: ./.github/workflows/release-windows.yml
     with:
-      dry_run: true
+      dry_run: ${{ inputs.dry_run }}
       exe_artifact: windows-exe-linux
     secrets: inherit
