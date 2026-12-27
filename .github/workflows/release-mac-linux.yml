@@ -1,0 +1,564 @@
+name: Build - Mac (on Linux)
+
+# Builds, signs and notarizes the macOS release assets on Linux runners: the
+# recipe trial-macos-cross.yml proved on 2026-12-26 (run 51889396335:
+# notarized, Gatekeeper-accepted, launches). Publishes nothing: release.yml
+# calls this for a version tag and publishes all platforms at once. Run it by
+# hand (Actions → Run workflow) for a signed build without a release.
+#
+# Why: the hosted macOS arm64 pool runs short ("The job was not acquired by
+# Runner of type hosted even after multiple attempts" cancelled rc.5's Mac
+# build), and macOS minutes cost ~10x Linux. What still needs a Mac, all on
+# the Intel pool and a few minutes each:
+#
+#   sdk          packs the runner's MacOSX.sdk into the Actions cache, once a
+#                week (`sdk-cache` finds this week's copy, then it is skipped)
+#   notarize-*   `xcrun notarytool` with the Apple ID credentials (rcodesign
+#                notarizes only with an App Store Connect API key), once for
+#                the .app, once for the DMG
+#   verify       Apple's own tools on the finished DMG (Gatekeeper, stapler,
+#                codesign --deep --strict); release assets are staged only
+#                after it passes
+#
+# Jobs: preflight + sdk → compile (Linux) → package-app (Linux) → notarize-app
+# (Mac) → package-dmg (Linux: staple, DMG, updater bundle) → notarize-dmg (Mac)
+# → verify (Mac) → stage (Linux: release-darwin-aarch64 artifact).
+#
+# Deltas from the native build (release-mac.yml, kept for running by hand):
+#   * The DMG is UDBZ (bzip2), not ULFO (lzfse): what libdmg-hfsplus writes.
+#   * rcodesign sets no team identifier on the DMG's own signature (the app's
+#     has it); Apple notarizes and staples the DMG regardless.
+#   * The final check cannot launch the arm64 app on the Intel runner; the
+#     trial launched it on arm64 (verify_runner: macos-15 when testing).
+#   * No WidgetKit appex (off in the native build too: ENABLE_WIDGETKIT=false).
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      verify_runner:
+        description: >-
+          Runner for the final check. macos-15 (arm64) also launches the app,
+          when its often-short pool has a runner.
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  TARGET: aarch64-apple-darwin
+
+jobs:
+  # Tag ↔ VERSION and every secret, in a minute, before an hour of compiling.
+  preflight:
+    name: Pre-flight (version, secrets)
+    runs-on: ubuntu-24.04
+    environment: Release
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version_meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # full history so git tag --format can read the annotation
+
+      - uses: ./.github/actions/xtask
+
+      - name: Resolve version
+        id: version_meta
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF:        ${{ github.ref }}
+          GITHUB_REF_NAME:   ${{ github.ref_name }}
+        run: cargo xtask ci resolve-version
+
+      - name: Verify signing and notarization secrets are present
+        env:
+          APPLE_CERTIFICATE:             ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD:    ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY:        ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID:                      ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD:                ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID:                 ${{ secrets.APPLE_TEAM_ID }}
+          SKILL_SIGNING_PRIVATE_KEY:     ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: >-
+          cargo xtask ci verify-secrets
+          APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY
+          APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID SKILL_SIGNING_PRIVATE_KEY
+
+      # Only Developer ID Application certificates pass Gatekeeper.
+      - name: Validate Apple signing identity is Developer ID Application
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: cargo xtask ci validate-apple-signing-identity
+
+  # This week's packed SDK in the Actions cache? Then no macOS job is needed
+  # to pack it. Weekly so runner image SDK updates arrive.
+  sdk-cache:
+    name: Find the packed SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      hit: ${{ steps.find.outputs.cache-hit }}
+    steps:
+      - id: key
+        run: echo "key=macos-sdk-v1-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - id: find
+        uses: actions/cache/restore@v5
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          lookup-only: true
+          enableCrossOsArchive: true
+
+  sdk:
+    name: Pack MacOSX.sdk
+    needs: sdk-cache
+    if: needs.sdk-cache.outputs.hit != 'true'
+    # Intel: the SDK is the same, and the hosted arm64 pool runs short.
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - name: Pack the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          echo "SDK: $sdk ($(xcrun --sdk macosx --show-sdk-version))"
+          # -h: the SDK path is usually a symlink (MacOSX.sdk → MacOSX15.x.sdk).
+          tar -C "$(dirname "$sdk")" -chf - "$(basename "$sdk")" | xz -T0 -6 > MacOSX.sdk.tar.xz
+          ls -lh MacOSX.sdk.tar.xz
+
+      # Saved from macOS, restored on Linux: both sides need enableCrossOsArchive.
+      - uses: actions/cache/save@v5
+        with:
+          key: ${{ needs.sdk-cache.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          enableCrossOsArchive: true
+
+  compile:
+    name: Compile on Linux — aarch64-apple-darwin
+    needs: [preflight, sdk-cache, sdk]
+    if: >-
+      always() && needs.preflight.result == 'success' && needs.sdk-cache.result == 'success'
+      && (needs.sdk.result == 'success' || needs.sdk.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
+
+      # Headroom for the release profile's peak (12.3 GB measured in skill-app's
+      # thin-LTO step, four crates compiling at once around it).
+      - name: Add swap
+        run: |
+          sudo fallocate -l 16G /swapfile-build
+          sudo chmod 600 /swapfile-build
+          sudo mkswap /swapfile-build >/dev/null
+          sudo swapon /swapfile-build
+          free -h
+
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/xtask
+
+      # Toolchain + registry cache, as the other release jobs (no compiler
+      # cache: see the action).
+      - name: Release setup (Rust)
+        uses: ./.github/actions/release-setup
+        with:
+          target: ${{ env.TARGET }}
+          cache-key: macos-cross-release-v1
+
+      # cargo-zigbuild drives zig as cc/c++/ar/linker; pip's ziglang is the
+      # install cargo-zigbuild documents. 0.15.1 specifically:
+      #   0.14 prefixes the sysroot onto every absolute -L path (target/…/out
+      #        too), so no library is found;
+      #   0.13 writes a stray .o into the cwd even for `-E`, and fails when
+      #        the cwd is read-only.
+      - name: Install zig + cargo-zigbuild
+        run: |
+          pip3 install --quiet --break-system-packages ziglang==0.15.1
+          python3 -m ziglang version
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - uses: actions/cache/restore@v5
+        with:
+          key: ${{ needs.sdk-cache.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: Unpack the SDK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sdk"
+          tar -C "$RUNNER_TEMP/sdk" -xJf MacOSX.sdk.tar.xz
+          rm MacOSX.sdk.tar.xz
+          sdk="$(find "$RUNNER_TEMP/sdk" -maxdepth 1 -name 'MacOSX*.sdk' | head -1)"
+          echo "SDKROOT=$sdk" >> "$GITHUB_ENV"
+          echo "SDKROOT=$sdk"
+
+      # Newer SDKs (26.x) list only `arm64e-macos` in many .tbd stubs
+      # (libiconv, …). Apple's ld64 accepts arm64e stubs for an arm64 link;
+      # zig's linker does not ("undefined symbol: _iconv_open"). Add
+      # `arm64-macos` beside it — the stubs only name the symbols, the real
+      # dylib on the user's Mac is the same either way.
+      - name: Add arm64 to arm64e-only SDK stubs
+        run: |
+          set -euo pipefail
+          n=0
+          while IFS= read -r -d '' f; do
+            grep -q 'arm64-macos' "$f" && continue
+            grep -q 'arm64e-macos' "$f" || continue
+            chmod u+w "$f"
+            sed -i 's/arm64e-macos/arm64-macos, arm64e-macos/g' "$f"
+            n=$((n + 1))
+          done < <(find "$SDKROOT" -name '*.tbd' -type f -print0)
+          echo "patched $n stubs"
+
+      # The resource log every 30 s streams into the step log, so a runner
+      # killed mid-build (out of memory) still leaves evidence of what ran out.
+      - name: Compile (Rust, cargo-zigbuild)
+        run: |
+          ( while sleep 30; do
+              echo "::group::resources $(date -u +%H:%M:%S)"
+              free -m | sed -n '2,3p'
+              df -h / | tail -1
+              ps -eo rss,etimes,comm --sort=-rss | head -6
+              echo "::endgroup::"
+            done ) &
+          monitor=$!
+          cargo xtask build --target "$TARGET" --release --locked --timings --zig
+          kill "$monitor"
+
+      - name: Inspect binaries
+        run: |
+          set -euo pipefail
+          for b in skill-app skill-tty; do
+            f="target/$TARGET/release/$b"
+            file "$f"
+            llvm-objdump --macho --private-headers "$f" | grep -A3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN' || true
+          done
+
+      # The updater signer, for package-dmg (Linux, host build).
+      - name: Build skill-sign
+        run: cargo build --locked -q -p skill-sign
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-binaries
+          path: |
+            target/${{ env.TARGET }}/release/skill-app
+            target/${{ env.TARGET }}/release/skill-tty
+            target/debug/skill-sign
+          retention-days: 7
+
+      - name: Upload cargo build timings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cargo-timings-macos
+          path: target/cargo-timings/
+          retention-days: 30
+
+  # The order is the native build's: the .app is notarized and stapled before
+  # it goes into the DMG, then the DMG gets its own ticket. Stapling needs no
+  # login (rcodesign fetches the ticket), so it stays on Linux.
+  package-app:
+    name: Sign the .app on Linux
+    needs: compile
+    runs-on: ubuntu-24.04
+    environment: Release
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-binaries
+          path: target
+
+      - uses: ./.github/actions/macos-packaging-tools
+
+      - name: Assemble + sign
+        env:
+          APPLE_CERTIFICATE:          ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID:              ${{ secrets.APPLE_TEAM_ID }}
+          PHASE: app
+          FOR_NOTARIZATION: '1'
+        run: |
+          chmod +x "target/$TARGET/release/skill-app" "target/$TARGET/release/skill-tty"
+          bash scripts/package-macos-linux.sh "$TARGET"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-app-signed
+          path: target/${{ env.TARGET }}/release/bundle/NeuroSkill.app.tar
+          retention-days: 7
+
+  notarize-app:
+    name: Notarize the .app (macOS, notarytool)
+    needs: package-app
+    runs-on: macos-15-intel
+    environment: Release
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-app-signed
+
+      - name: Submit
+        env:
+          APPLE_ID:       ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID:  ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          tar -xf NeuroSkill.app.tar
+          # notarytool takes an archive; ditto keeps the bundle's symlinks.
+          ditto -c -k --keepParent NeuroSkill.app NeuroSkill.zip
+          xcrun notarytool submit NeuroSkill.zip \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 1800 --output-format json | tee result.json
+          status="$(python3 -c 'import json;print(json.load(open("result.json"))["status"])')"
+          if [[ "$status" != "Accepted" ]]; then
+            id="$(python3 -c 'import json;print(json.load(open("result.json"))["id"])')"
+            xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+            echo "::error::.app notarization: $status"
+            exit 1
+          fi
+
+  package-dmg:
+    name: DMG + updater bundle on Linux
+    needs: [preflight, package-app, notarize-app]
+    runs-on: ubuntu-24.04
+    environment: Release
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-app-signed
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-binaries
+          path: target
+
+      - uses: ./.github/actions/macos-packaging-tools
+
+      - name: Staple the .app, build + sign the DMG
+        env:
+          APPLE_CERTIFICATE:          ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID:              ${{ secrets.APPLE_TEAM_ID }}
+          PHASE: dmg
+          STAPLE_APP: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "target/$TARGET/release/bundle/macos"
+          tar -C "target/$TARGET/release/bundle/macos" -xf NeuroSkill.app.tar
+          bash scripts/package-macos-linux.sh "$TARGET"
+
+      # From the stapled .app, as the native build: ASCII-only file name (the
+      # URL in latest.json must be a valid URI; a ™ broke the Tauri builds'
+      # updater, which older installs still run), NeuroSkill.app inside.
+      - name: Updater bundle + signature
+        env:
+          SKILL_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          MACOS="target/$TARGET/release/bundle/macos"
+          DMG="$(find "target/$TARGET/release/bundle/dmg" -maxdepth 1 -name '*.dmg' | head -1)"
+          [[ "$DMG" == *"_${VERSION}_"* ]] || { echo "::error::DMG $DMG does not carry version $VERSION"; exit 1; }
+          TAR_PATH="$MACOS/NeuroSkill_${VERSION}_aarch64.app.tar.gz"
+          tar --owner=0 --group=0 -czf "$TAR_PATH" -C "$MACOS" NeuroSkill.app
+          chmod +x target/debug/skill-sign
+          target/debug/skill-sign "$TAR_PATH"
+          ls -l "$TAR_PATH" "$TAR_PATH.sig"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg
+          path: target/${{ env.TARGET }}/release/bundle/dmg/*.dmg
+          retention-days: 7
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-updater
+          path: |
+            target/${{ env.TARGET }}/release/bundle/macos/*.app.tar.gz
+            target/${{ env.TARGET }}/release/bundle/macos/*.app.tar.gz.sig
+          retention-days: 7
+          compression-level: 0
+
+  notarize-dmg:
+    name: Notarize + staple the DMG (macOS, notarytool)
+    needs: package-dmg
+    runs-on: macos-15-intel
+    environment: Release
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-dmg
+
+      - name: Submit + staple
+        env:
+          APPLE_ID:       ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID:  ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          DMG="$(find . -maxdepth 1 -name '*.dmg' | head -1)"
+          xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 1800 --output-format json | tee result.json
+          status="$(python3 -c 'import json;print(json.load(open("result.json"))["status"])')"
+          if [[ "$status" != "Accepted" ]]; then
+            id="$(python3 -c 'import json;print(json.load(open("result.json"))["id"])')"
+            xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+            echo "::error::DMG notarization: $status"
+            exit 1
+          fi
+          # Apple's ticket server can lag the verdict.
+          for i in 1 2 3 4 5; do xcrun stapler staple "$DMG" && break; [[ $i -eq 5 ]] && exit 1; sleep 30; done
+          xcrun stapler validate "$DMG"
+          mkdir -p out && mv "$DMG" out/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg-stapled
+          path: out/*.dmg
+          retention-days: 7
+          compression-level: 0
+
+  verify:
+    name: Verify the DMG on macOS (no build)
+    needs: notarize-dmg
+    runs-on: ${{ inputs.verify_runner || 'macos-15-intel' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-dmg-stapled
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-updater
+
+      - name: Verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG="$(find . -maxdepth 1 -name '*.dmg' | head -1)"
+          hdiutil verify "$DMG"
+          # stapler and spctl ask Apple's ticket server (CloudKit); it can
+          # time out on a runner ("The request timed out", Error 68).
+          retry() { local i; for i in 1 2 3 4; do "$@" && return 0; echo "retry $i: $*"; sleep 20; done; return 1; }
+          echo "── DMG ──"
+          codesign -dvv "$DMG" 2>&1 | grep -E 'Authority|Identifier' || true
+          codesign -dvv "$DMG" 2>&1 | grep -q '^Authority=Developer ID Application' \
+            || { echo "::error::DMG is not Developer ID signed"; exit 1; }
+          retry xcrun stapler validate "$DMG"
+          retry spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+          MNT="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$MNT" "$DMG" >/dev/null
+          trap 'hdiutil detach "$MNT" >/dev/null || true' EXIT
+          ls -la "$MNT"
+          test -L "$MNT/Applications"
+          APP="$MNT/NeuroSkill.app"
+          echo "── app in the DMG ──"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvv "$APP" 2>&1 | grep -E 'flags=|Authority|TeamIdentifier'
+          codesign -dvv "$APP/Contents/MacOS/skill-tty.app" 2>&1 | grep -E 'flags=|TeamIdentifier'
+          retry xcrun stapler validate "$APP"
+          retry spctl --assess --type execute --verbose=2 "$APP"
+          echo "── binary ──"
+          BIN="$APP/Contents/MacOS/NeuroSkill"
+          lipo -info "$BIN"
+          vtool -show-build "$BIN"
+          # Anything outside /System and /usr/lib would not exist on a user's Mac.
+          if otool -L "$BIN" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/|/usr/lib/)'; then
+            echo "::error::links a library that is not part of macOS"
+            exit 1
+          fi
+          # The updater bundle (what installed copies download) is the same
+          # stapled app: unpack it and check it the same way.
+          echo "── updater bundle ──"
+          mkdir upd && tar -C upd -xzf ./*.app.tar.gz
+          codesign --verify --deep --strict --verbose=2 upd/NeuroSkill.app
+          retry xcrun stapler validate upd/NeuroSkill.app
+          retry spctl --assess --type execute --verbose=2 upd/NeuroSkill.app
+          cmp "$BIN" upd/NeuroSkill.app/Contents/MacOS/NeuroSkill
+          # An Intel runner cannot run the arm64 binary.
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            "$BIN" --help
+          else
+            echo "$(uname -m) runner: launch not tested"
+          fi
+
+  # Hand the assets to release.yml's publish job, only once verify passed.
+  #   NeuroSkill_<ver>_aarch64.dmg              — drag-to-install disk image
+  #   NeuroSkill_<ver>_aarch64.app.tar.gz(.sig) — updater bundle + signature
+  stage:
+    name: Stage release assets
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/xtask
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-dmg-stapled
+          path: out
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-updater
+          path: out
+
+      - name: Stage
+        run: |
+          set -euo pipefail
+          TAR="$(find out -maxdepth 1 -name '*.app.tar.gz' | head -1)"
+          DMG="$(find out -maxdepth 1 -name '*.dmg' | head -1)"
+          cargo xtask ci stage-release-assets \
+            --platform darwin-aarch64 --dir release-assets \
+            --updater "$TAR" --sig-file "$TAR.sig" "$DMG"
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-darwin-aarch64
+          path: release-assets/
+          retention-days: 14

@@ -1,8 +1,9 @@
-name: Build - Mac
+name: Build - Mac (native)
 
-# Builds, signs and notarizes the macOS release assets. Publishes nothing:
-# release.yml calls this for a version tag and publishes all platforms at once.
-# Run it by hand (Actions → Run workflow) for a signed build without a release.
+# The native macOS build (arm64 runner). Since 0.1.5-rc.6 release.yml builds
+# the Mac assets on Linux (release-mac-linux.yml); this stays runnable by hand
+# (Actions → Run workflow) for a signed native build to compare against, or as
+# the way back. Publishes nothing.
 on:
   workflow_call:
   workflow_dispatch:

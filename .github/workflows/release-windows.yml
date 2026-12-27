@@ -13,6 +13,12 @@ on:
       linker:
         type: string
         default: link.exe
+      # Name of an artifact holding skill-app.exe compiled elsewhere (the
+      # Linux cross-compile in trial-windows-cross.yml): no compile here, the
+      # rest of the job (assemble, start-up check, NSIS, signing) runs on it.
+      exe_artifact:
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       dry_run:
@@ -362,6 +368,7 @@ jobs:
       #
       # The app (the daemon inside) gets `--features windows` (CUDA + wgpu).
       - name: Compile (Rust)
+        if: inputs.exe_artifact == ''
         shell: bash
         env:
           # Dynamic CRT: native deps (DirectML, ONNX Runtime)
@@ -389,6 +396,35 @@ jobs:
           cargo xtask build \
             --target x86_64-pc-windows-msvc \
             --release --locked --timings
+
+      - name: Use the exe compiled on Linux
+        if: inputs.exe_artifact != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.exe_artifact }}
+          path: target/x86_64-pc-windows-msvc/release
+
+      # What the linker must have put in the exe, whichever linker it was:
+      # the 8 MB main-thread stack (.cargo/config.toml; 1 MB overflows at
+      # start-up) and app/manifest.xml embedded (identity, common controls 6,
+      # per-monitor DPI).
+      - name: Check the exe's PE headers
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "target/x86_64-pc-windows-msvc/release/skill-app.exe"
+          $headers = & dumpbin /headers $exe
+          $stack = $headers | Select-String 'size of stack reserve'
+          Write-Host "$stack"
+          if ("$stack" -notmatch '\b800000\b') { Write-Error "stack reserve is not 8 MB (0x800000)"; exit 1 }
+          $out = Join-Path $env:RUNNER_TEMP "embedded.manifest"
+          & mt.exe -nologo "-inputresource:$exe;#1" "-out:$out"
+          if ($LASTEXITCODE -ne 0) { Write-Error "no manifest embedded in $exe"; exit 1 }
+          $embedded = Get-Content -Raw $out
+          foreach ($want in @("com.neuroskill.skill", "Microsoft.Windows.Common-Controls", "PerMonitorV2")) {
+            if ($embedded -notmatch [regex]::Escape($want)) { Write-Error "embedded manifest lacks $want (app/manifest.xml)"; exit 1 }
+          }
+          Write-Host "[ok] 8 MB stack reserve, app/manifest.xml embedded"
 
       # rlx-cpu and turbovec resolve cblas_sgemm via libopenblas.dll at runtime
       # (the name baked into the import lib — not openblas.dll, see #115).
@@ -424,7 +460,7 @@ jobs:
       # The --timings flag produces an HTML report showing per-crate compile
       # durations.  Upload it so slow crates can be identified and targeted.
       - name: Upload cargo build timings
-        if: always()
+        if: always() && inputs.exe_artifact == ''
         uses: actions/upload-artifact@v7
         with:
           name: cargo-timings-windows

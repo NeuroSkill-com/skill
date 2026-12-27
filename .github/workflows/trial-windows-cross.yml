@@ -1,0 +1,140 @@
+name: Trial — Windows build on Linux (compile with cargo-xwin)
+
+# Measures compiling the Windows release on a Linux runner, and proves the
+# result: the exe goes through the rest of `Build - Windows` unchanged (its
+# `exe_artifact` input) — assembly, which checks every DLL it imports ships
+# or is part of Windows, the start-up check (`--help`, OpenBLAS off PATH),
+# the PE header check (8 MB stack, embedded manifest) and the NSIS installer.
+#
+#   compile (Linux)   cargo-xwin's environment around the usual recipe
+#                     (`cargo xtask build`): the MSVC CRT + Windows SDK import
+#                     libraries it downloads, clang-cl for the C/C++ crates
+#                     (ring, onig, esaxx, libusb, bzip2), lld-link as linker,
+#                     and upstream OpenBLAS's import library, as on Windows.
+#   windows           release-windows.yml with exe_artifact, dry run (unsigned,
+#                     stages nothing).
+#
+# workflow_dispatch only, never on the release path; publishes nothing. If it
+# passes and the compile is faster, the next step moves signing (osslsigncode,
+# the same .pfx) and NSIS (makensis) to Linux too, or keeps that short
+# Windows job.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  TARGET: x86_64-pc-windows-msvc
+  OPENBLAS_VERSION: 0.3.30   # as scripts/install-openblas-windows.ps1
+
+jobs:
+  compile:
+    name: Compile on Linux — x86_64-pc-windows-msvc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /usr/local/share/powershell /usr/local/share/chromium /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
+
+      # Headroom for the release profile's thin-LTO peak (12.3 GB measured).
+      - name: Add swap
+        run: |
+          sudo fallocate -l 16G /swapfile-build
+          sudo chmod 600 /swapfile-build
+          sudo mkswap /swapfile-build >/dev/null
+          sudo swapon /swapfile-build
+          free -h
+
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - uses: ./.github/actions/xtask
+
+      - name: Release setup (Rust)
+        uses: ./.github/actions/release-setup
+        with:
+          target: ${{ env.TARGET }}
+          cache-key: windows-cross-release-v1
+
+      # cargo-xwin wants the MSVC-style names: clang-cl (C/C++), llvm-lib
+      # (archives), lld-link (the linker; also embeds app/manifest.xml).
+      - name: Install LLVM (clang-cl, lld-link, llvm-lib)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang-cl
+          sudo ln -sf /usr/bin/lld-18 /usr/local/bin/lld-link
+          sudo ln -sf /usr/bin/llvm-ar-18 /usr/local/bin/llvm-lib
+          clang-cl --version | head -1
+          lld-link --version
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-xwin
+
+      # rlx-cpu links `openblas` on Windows: upstream's import library (BLAS +
+      # LAPACK), copied to the name the linker looks for. The DLL it names,
+      # libopenblas.dll, is shipped by the Windows job.
+      - name: OpenBLAS import library
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/OpenBLAS"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/openblas.zip" \
+            "https://github.com/OpenMathLib/OpenBLAS/releases/download/v$OPENBLAS_VERSION/OpenBLAS-$OPENBLAS_VERSION-x64.zip"
+          mkdir -p "$dir" && unzip -q "$RUNNER_TEMP/openblas.zip" -d "$dir"
+          cp "$dir/lib/libopenblas.lib" "$dir/lib/openblas.lib"
+          echo "OPENBLAS_DIR=$dir" >> "$GITHUB_ENV"
+          echo "OPENBLAS_LIB_DIR=$dir/lib" >> "$GITHUB_ENV"
+
+      # `cargo xwin env` prints the cross environment (CC/CXX/AR per target,
+      # the linker, -Lnative for the CRT + SDK libraries, keeping
+      # .cargo/config.toml's /STACK flag); the recipe runs inside it.
+      - name: Compile (Rust, cargo-xwin)
+        env:
+          CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreadedDLL
+        run: |
+          set -euo pipefail
+          ( while sleep 30; do
+              echo "::group::resources $(date -u +%H:%M:%S)"
+              free -m | sed -n '2,3p'
+              df -h / | tail -1
+              ps -eo rss,etimes,comm --sort=-rss | head -6
+              echo "::endgroup::"
+            done ) &
+          monitor=$!
+          eval "$(cargo xwin env --target "$TARGET")"
+          env | grep -E '^CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_(LINKER|RUSTFLAGS)=' | sed -E 's/(-Lnative=)[^ ]+/\1…/g'
+          cargo xtask build --target "$TARGET" --release --locked --timings
+          kill "$monitor"
+
+      - name: Upload the exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-exe-linux
+          path: target/${{ env.TARGET }}/release/skill-app.exe
+          retention-days: 7
+
+      - name: Upload cargo build timings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cargo-timings-windows-cross
+          path: target/cargo-timings/
+          retention-days: 30
+
+  windows:
+    name: Package + check on Windows
+    needs: compile
+    uses: ./.github/workflows/release-windows.yml
+    with:
+      dry_run: true
+      exe_artifact: windows-exe-linux
+    secrets: inherit

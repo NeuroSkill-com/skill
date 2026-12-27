@@ -32,8 +32,11 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # On Linux runners (macOS only for the SDK, notarytool and the final check,
+  # on the Intel pool): the hosted arm64 pool runs short. The native build,
+  # release-mac.yml, stays runnable by hand.
   build-mac:
-    uses: ./.github/workflows/release-mac.yml
+    uses: ./.github/workflows/release-mac-linux.yml
     secrets: inherit
 
   build-windows:
