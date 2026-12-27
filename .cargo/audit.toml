@@ -61,6 +61,12 @@ ignore = [
     # zone casts); skill-db never names a zone. Same entry in deny.toml.
     "RUSTSEC-2026-0555", # chrono-tz — unmaintained
 
+    # ── zbus 5 — unknown header field stops a connection reading ───────────────
+    # Fixed only in zbus >= 6.9.0, which zbus 6 here is on (notify-rust, ashpd).
+    # zbus 5.19 stays for accesskit_unix 0.24.2 (newest; Linux screen readers)
+    # and keyring 4's secret-service 5; Linux-only. Same entry as deny.toml.
+    "RUSTSEC-2026-0724", # zbus 5.19 — no fixed 5.x release
+
     # ── ttf-parser — unmaintained, no patched release ────────────────────────
     # Arrives with the native app: winit → sctk-adwaita (Linux Wayland window
     # decorations) → ab_glyph → owned_ttf_parser. Not in deny.toml: it is

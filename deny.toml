@@ -52,6 +52,13 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no patched release; move to jiff or time later" },
     # DataFusion 56 turns on arrow's `chrono-tz` unconditionally. Same entry as .cargo/audit.toml.
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, no patched release; pulled in by DataFusion's arrow features" },
+    # zbus: one message with an unknown header field stops a connection reading
+    # (fixed in 6.9.0 only). zbus 6 is on 6.9.0 (notify-rust, xcap's ashpd);
+    # zbus 5.19 has no fixed release and stays for accesskit_unix 0.24.2 (the
+    # newest; Linux screen readers via threers' accessibility) and keyring 4's
+    # Secret Service store (secret-service 5). Linux-only, session bus. Drop
+    # once both move to zbus 6. Same entry as .cargo/audit.toml.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19 has no fix (only >=6.9.0); held by accesskit_unix 0.24.2 and keyring 4's secret-service 5; zbus 6 is on 6.9.0" },
 ]
 
 # ── Licenses ──────────────────────────────────────────────────────────────────
