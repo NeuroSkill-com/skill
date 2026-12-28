@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-24T09:05:27.497Z",
+  "updated_at": "2026-12-28T17:55:18.869Z",
   "source": "huggingface",
   "endpoint": "https://huggingface.co",
   "catalog_repos": 45,
@@ -7,1216 +7,1216 @@
   "failures": [],
   "repos": {
     "HauhauCS/Qwen3.5-27B-Uncensored-HauhauCS-Aggressive": {
-      "downloads": 33749,
+      "downloads": 38837,
       "likes": 365,
       "author": "HauhauCS"
     },
     "HauhauCS/Qwen3.5-35B-A3B-Uncensored-HauhauCS-Aggressive": {
-      "downloads": 188438,
-      "likes": 1545,
+      "downloads": 231506,
+      "likes": 1546,
       "author": "HauhauCS"
     },
     "HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive": {
-      "downloads": 416246,
-      "likes": 972,
+      "downloads": 453157,
+      "likes": 984,
       "author": "HauhauCS"
     },
     "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive": {
-      "downloads": 1031820,
-      "likes": 2776,
+      "downloads": 1174943,
+      "likes": 2814,
       "author": "HauhauCS"
     },
     "LiquidAI/LFM2.5-1.2B-Instruct-GGUF": {
-      "downloads": 267816,
+      "downloads": 288291,
       "likes": 243,
       "author": "LiquidAI"
     },
     "LiquidAI/LFM2.5-1.2B-Thinking-GGUF": {
-      "downloads": 220873,
+      "downloads": 285066,
       "likes": 125,
       "author": "LiquidAI"
     },
     "LiquidAI/LFM2.5-VL-1.6B-GGUF": {
-      "downloads": 279366,
+      "downloads": 353990,
       "likes": 111,
       "author": "LiquidAI"
     },
     "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF": {
-      "downloads": 71153,
+      "downloads": 79467,
       "likes": 41,
       "author": "Qwen"
     },
     "Tesslate/OmniCoder-9B-GGUF": {
-      "downloads": 12015,
+      "downloads": 11334,
       "likes": 356,
       "author": "Tesslate"
     },
     "bartowski/Qwen2.5.1-Coder-7B-Instruct-GGUF": {
-      "downloads": 8290,
+      "downloads": 8896,
       "likes": 130,
       "author": "bartowski"
     },
     "bartowski/Qwen_Qwen3.5-0.8B-GGUF": {
-      "downloads": 61672,
-      "likes": 25,
+      "downloads": 65501,
+      "likes": 24,
       "author": "bartowski"
     },
     "bartowski/Qwen_Qwen3.5-27B-GGUF": {
-      "downloads": 43328,
-      "likes": 76,
+      "downloads": 44709,
+      "likes": 75,
       "author": "bartowski"
     },
     "bartowski/Qwen_Qwen3.5-4B-GGUF": {
-      "downloads": 166328,
-      "likes": 100,
+      "downloads": 181723,
+      "likes": 104,
       "author": "bartowski"
     },
     "bartowski/Qwen_Qwen3.5-9B-GGUF": {
-      "downloads": 249400,
-      "likes": 143,
+      "downloads": 258072,
+      "likes": 142,
       "author": "bartowski"
     },
     "bartowski/mistralai_Mistral-Medium-3.5-128B-GGUF": {
-      "downloads": 12585,
-      "likes": 12,
+      "downloads": 13847,
+      "likes": 13,
       "author": "bartowski"
     },
     "byteshape/Qwen3-30B-A3B-Instruct-2507-GGUF": {
-      "downloads": 3083,
+      "downloads": 3012,
       "likes": 84,
       "author": "byteshape"
     },
     "eugenehp/Qwen3.5-27B-Claude-4.6-Opus-Reasoning-Distilled-GGUF": {
-      "downloads": 1865,
+      "downloads": 2026,
       "likes": 3,
       "author": "eugenehp"
     },
     "mlx-community/DeepSeek-V4.1-Flash-1017-oQ4e-mtp": {
-      "downloads": 17755,
-      "likes": 28,
+      "downloads": 23502,
+      "likes": 27,
       "author": "mlx-community"
     },
     "mlx-community/DeepSeek-V4.1-Flash-1214-oQ2.5e-mtp": {
-      "downloads": 13405,
+      "downloads": 20548,
       "likes": 5,
       "author": "mlx-community"
     },
     "mlx-community/Devstral-Small-2-24B-Instruct-2512-4bit": {
-      "downloads": 67563,
+      "downloads": 70399,
       "likes": 13,
       "author": "mlx-community"
     },
     "mlx-community/FLUX.2-Klein-4B-4bit": {
-      "downloads": 27320,
+      "downloads": 28273,
       "likes": 3,
       "author": "mlx-community"
     },
     "mlx-community/GLM-OCR-8bit": {
-      "downloads": 126999,
+      "downloads": 168837,
       "likes": 10,
       "author": "mlx-community"
     },
-    "mlx-community/Inkling-2-Mini-4bit": {
-      "downloads": 21215,
-      "likes": 54,
-      "author": "mlx-community"
-    },
     "mlx-community/Inkling-2-Mini-oQ4e-mtp": {
-      "downloads": 52136,
+      "downloads": 38249,
       "likes": 106,
       "author": "mlx-community"
     },
     "mlx-community/Inkling-2-Small-oQ4e": {
-      "downloads": 15752,
-      "likes": 11,
+      "downloads": 20852,
+      "likes": 10,
       "author": "mlx-community"
     },
     "mlx-community/KAT-Coder-V2.5-Dev-OptiQ-4bit": {
-      "downloads": 70276,
+      "downloads": 27081,
       "likes": 24,
       "author": "mlx-community"
     },
     "mlx-community/Kimi-K2.5": {
-      "downloads": 173701,
+      "downloads": 165709,
       "likes": 41,
       "author": "mlx-community"
     },
     "mlx-community/Kokoro-82M-bf16": {
-      "downloads": 49191,
+      "downloads": 52870,
       "likes": 72,
       "author": "mlx-community"
     },
     "mlx-community/Ling-3.1-flash-1019-oQ4e-mtp": {
-      "downloads": 12410,
+      "downloads": 18866,
       "likes": 0,
       "author": "mlx-community"
     },
     "mlx-community/Llama-3.2-1B-Instruct-4bit": {
-      "downloads": 311016,
+      "downloads": 286771,
       "likes": 22,
       "author": "mlx-community"
     },
     "mlx-community/Llama-3.2-3B-Instruct-4bit": {
-      "downloads": 21780,
+      "downloads": 21930,
       "likes": 52,
       "author": "mlx-community"
     },
     "mlx-community/MiniMax-M3.1-Flash-oQ4e-mtp": {
-      "downloads": 12865,
-      "likes": 4,
+      "downloads": 19295,
+      "likes": 3,
       "author": "mlx-community"
     },
     "mlx-community/Ministral-3-3B-Instruct-2512-4bit": {
-      "downloads": 16319,
-      "likes": 9,
+      "downloads": 17680,
+      "likes": 10,
       "author": "mlx-community"
     },
     "mlx-community/Mistral-7B-Instruct-v0.3-4bit": {
-      "downloads": 18083,
+      "downloads": 18290,
       "likes": 11,
       "author": "mlx-community"
     },
+    "mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit": {
+      "downloads": 15844,
+      "likes": 15,
+      "author": "mlx-community"
+    },
     "mlx-community/Muse-Spark-Open-816B-A42B-oQ3e": {
-      "downloads": 13116,
+      "downloads": 19704,
       "likes": 7,
       "author": "mlx-community"
     },
+    "mlx-community/NemoChonk-Flash-422B-A24B-Preview-oQ4e-mtp": {
+      "downloads": 16580,
+      "likes": 5,
+      "author": "mlx-community"
+    },
     "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp": {
-      "downloads": 19372,
-      "likes": 44,
+      "downloads": 32180,
+      "likes": 54,
       "author": "mlx-community"
     },
     "mlx-community/Qwen-Image-2.1-mflux-q4": {
-      "downloads": 12891,
+      "downloads": 19469,
       "likes": 5,
       "author": "mlx-community"
     },
     "mlx-community/Qwen2.5-0.5B-Instruct-4bit": {
-      "downloads": 16362,
+      "downloads": 17136,
       "likes": 8,
       "author": "mlx-community"
     },
     "mlx-community/Qwen2.5-1.5B-Instruct-4bit": {
-      "downloads": 15735,
+      "downloads": 16371,
       "likes": 6,
       "author": "mlx-community"
     },
     "mlx-community/Qwen2.5-32B-Instruct-4bit": {
-      "downloads": 12929,
+      "downloads": 13070,
       "likes": 4,
       "author": "mlx-community"
     },
     "mlx-community/Qwen2.5-3B-Instruct-4bit": {
-      "downloads": 17866,
+      "downloads": 18182,
       "likes": 3,
       "author": "mlx-community"
     },
     "mlx-community/Qwen2.5-7B-Instruct-4bit": {
-      "downloads": 13267,
-      "likes": 20,
+      "downloads": 13370,
+      "likes": 21,
       "author": "mlx-community"
     },
     "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit": {
-      "downloads": 220298,
+      "downloads": 220455,
       "likes": 35,
       "author": "mlx-community"
     },
     "mlx-community/Qwen2.5-VL-3B-Instruct-4bit": {
-      "downloads": 12901,
+      "downloads": 13135,
       "likes": 8,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-0.6B-4bit": {
-      "downloads": 31988,
-      "likes": 18,
+      "downloads": 26484,
+      "likes": 19,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-0.6B-8bit": {
-      "downloads": 14016,
+      "downloads": 19057,
       "likes": 10,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-1.7B-4bit": {
-      "downloads": 22462,
+      "downloads": 24623,
       "likes": 9,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-4B-4bit": {
-      "downloads": 26333,
+      "downloads": 27830,
       "likes": 17,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-4B-Instruct-2507-4bit": {
-      "downloads": 68574,
+      "downloads": 54339,
       "likes": 20,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-8B-4bit": {
-      "downloads": 31648,
+      "downloads": 32099,
       "likes": 20,
       "author": "mlx-community"
     },
-    "mlx-community/Qwen3-ASR-0.6B-8bit": {
-      "downloads": 40145,
-      "likes": 6,
-      "author": "mlx-community"
-    },
     "mlx-community/Qwen3-ASR-1.7B-8bit": {
-      "downloads": 15562,
+      "downloads": 18635,
       "likes": 27,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit": {
-      "downloads": 18690,
-      "likes": 70,
+      "downloads": 21306,
+      "likes": 71,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ": {
-      "downloads": 20906,
+      "downloads": 19235,
       "likes": 16,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit": {
-      "downloads": 14257,
+      "downloads": 15636,
       "likes": 9,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit": {
-      "downloads": 18302,
+      "downloads": 20115,
       "likes": 5,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit": {
-      "downloads": 13044,
+      "downloads": 15129,
       "likes": 3,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit": {
-      "downloads": 28705,
-      "likes": 21,
+      "downloads": 36928,
+      "likes": 22,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16": {
-      "downloads": 28941,
+      "downloads": 33305,
       "likes": 27,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit": {
-      "downloads": 25526,
+      "downloads": 28071,
       "likes": 3,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit": {
-      "downloads": 22618,
+      "downloads": 26990,
       "likes": 40,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit": {
-      "downloads": 31125,
+      "downloads": 33761,
       "likes": 4,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit": {
-      "downloads": 20124,
+      "downloads": 29211,
       "likes": 10,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16": {
-      "downloads": 16242,
+      "downloads": 20889,
       "likes": 17,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-VL-2B-Instruct-4bit": {
-      "downloads": 40234,
+      "downloads": 41463,
       "likes": 2,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-VL-4B-Instruct-4bit": {
-      "downloads": 24483,
-      "likes": 9,
+      "downloads": 25854,
+      "likes": 12,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3-VL-8B-Instruct-4bit": {
-      "downloads": 133672,
+      "downloads": 175841,
       "likes": 12,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.5-0.8B-4bit": {
-      "downloads": 14745,
+      "downloads": 16413,
       "likes": 6,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.5-2B-4bit": {
-      "downloads": 13691,
+      "downloads": 15396,
       "likes": 7,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.5-4B-4bit": {
-      "downloads": 27981,
+      "downloads": 30427,
       "likes": 9,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.5-4B-MLX-4bit": {
-      "downloads": 30372,
-      "likes": 59,
+      "downloads": 34788,
+      "likes": 60,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.5-9B-4bit": {
-      "downloads": 24941,
-      "likes": 24,
+      "downloads": 25270,
+      "likes": 25,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.5-9B-MLX-4bit": {
-      "downloads": 36362,
-      "likes": 210,
+      "downloads": 42744,
+      "likes": 211,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.6-35B-A3B-4bit": {
-      "downloads": 61984,
-      "likes": 141,
+      "downloads": 48522,
+      "likes": 142,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.8-27B-4bit": {
-      "downloads": 1773005,
+      "downloads": 1357373,
       "likes": 275,
       "author": "mlx-community"
     },
     "mlx-community/Qwen3.8-27B-8bit": {
-      "downloads": 13446,
+      "downloads": 11803,
       "likes": 105,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-3bit-text": {
-      "downloads": 12759,
+      "downloads": 13938,
       "likes": 9,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-4bit": {
-      "downloads": 63255,
-      "likes": 58,
+      "downloads": 70475,
+      "likes": 60,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-4bit-text": {
-      "downloads": 24203,
+      "downloads": 26820,
       "likes": 26,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-6bit": {
-      "downloads": 11455,
-      "likes": 12,
+      "downloads": 12596,
+      "likes": 14,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-8bit": {
-      "downloads": 12769,
+      "downloads": 14486,
       "likes": 11,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-oQ3e-mtp": {
-      "downloads": 18573,
-      "likes": 26,
+      "downloads": 20505,
+      "likes": 30,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-oQ4e-mtp": {
-      "downloads": 151693,
-      "likes": 507,
+      "downloads": 166958,
+      "likes": 515,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-oQ6e-mtp": {
-      "downloads": 40042,
-      "likes": 48,
+      "downloads": 41922,
+      "likes": 54,
       "author": "mlx-community"
     },
     "mlx-community/Qwen4-35B-A3B-oQ8e-mtp": {
-      "downloads": 34607,
-      "likes": 52,
+      "downloads": 36720,
+      "likes": 51,
       "author": "mlx-community"
     },
     "mlx-community/S3TokenizerV2": {
-      "downloads": 20028,
+      "downloads": 22977,
       "likes": 1,
       "author": "mlx-community"
     },
     "mlx-community/VoxCPM2-8bit": {
-      "downloads": 18579,
+      "downloads": 23367,
       "likes": 11,
       "author": "mlx-community"
     },
+    "mlx-community/chatterbox-multilingual-v3": {
+      "downloads": 12587,
+      "likes": 9,
+      "author": "mlx-community"
+    },
     "mlx-community/chatterbox-turbo-4bit": {
-      "downloads": 244851,
+      "downloads": 244494,
       "likes": 9,
       "author": "mlx-community"
     },
     "mlx-community/gemma-2-9b-it-4bit": {
-      "downloads": 22522,
+      "downloads": 22578,
       "likes": 1,
       "author": "mlx-community"
     },
     "mlx-community/gemma-3-12b-it-4bit": {
-      "downloads": 21239,
+      "downloads": 23460,
       "likes": 8,
       "author": "mlx-community"
     },
     "mlx-community/gemma-3-12b-it-qat-4bit": {
-      "downloads": 20020,
+      "downloads": 20259,
       "likes": 21,
       "author": "mlx-community"
     },
     "mlx-community/gemma-3-1b-it-qat-4bit": {
-      "downloads": 19206,
+      "downloads": 19458,
       "likes": 6,
       "author": "mlx-community"
     },
     "mlx-community/gemma-3-27b-it-4bit": {
-      "downloads": 153930,
+      "downloads": 188842,
       "likes": 13,
       "author": "mlx-community"
     },
     "mlx-community/gemma-3-27b-it-qat-4bit": {
-      "downloads": 20475,
+      "downloads": 20600,
       "likes": 24,
       "author": "mlx-community"
     },
     "mlx-community/gemma-3-4b-it-8bit": {
-      "downloads": 20668,
+      "downloads": 21107,
       "likes": 6,
       "author": "mlx-community"
     },
     "mlx-community/gemma-3-4b-it-qat-4bit": {
-      "downloads": 42025,
+      "downloads": 41669,
       "likes": 9,
       "author": "mlx-community"
     },
     "mlx-community/gemma-4-12B-it-4bit": {
-      "downloads": 11603,
+      "downloads": 12681,
       "likes": 18,
       "author": "mlx-community"
     },
     "mlx-community/gemma-4-26b-a4b-it-4bit": {
-      "downloads": 16844,
+      "downloads": 18576,
       "likes": 93,
       "author": "mlx-community"
     },
     "mlx-community/gemma-4-E2B-it-qat-mobile": {
-      "downloads": 13625,
+      "downloads": 14710,
       "likes": 3,
       "author": "mlx-community"
     },
     "mlx-community/gemma-4-e2b-it-4bit": {
-      "downloads": 20798,
+      "downloads": 22779,
       "likes": 39,
       "author": "mlx-community"
     },
     "mlx-community/gemma-4-e4b-it-4bit": {
-      "downloads": 22667,
+      "downloads": 27168,
       "likes": 46,
       "author": "mlx-community"
     },
     "mlx-community/gpt-oss-20b-MXFP4-Q8": {
-      "downloads": 164522,
+      "downloads": 166066,
       "likes": 112,
       "author": "mlx-community"
     },
     "mlx-community/index-tts2-mlx": {
-      "downloads": 31964,
+      "downloads": 32477,
       "likes": 1,
       "author": "mlx-community"
     },
     "mlx-community/mel-roformer-mlx": {
-      "downloads": 31888,
+      "downloads": 32329,
       "likes": 1,
       "author": "mlx-community"
     },
     "mlx-community/olmOCR-2-7B-1025-mlx-8bit": {
-      "downloads": 117830,
+      "downloads": 75977,
       "likes": 2,
       "author": "mlx-community"
     },
     "mlx-community/orpheus-3b-0.1-ft-bf16": {
-      "downloads": 239219,
+      "downloads": 239315,
       "likes": 4,
       "author": "mlx-community"
     },
     "mlx-community/parakeet-tdt-0.6b-v2": {
-      "downloads": 644754,
+      "downloads": 625385,
       "likes": 48,
       "author": "mlx-community"
     },
     "mlx-community/parakeet-tdt-0.6b-v3": {
-      "downloads": 3485985,
-      "likes": 72,
+      "downloads": 3308033,
+      "likes": 76,
       "author": "mlx-community"
     },
     "mlx-community/whisper-base-mlx": {
-      "downloads": 23991,
+      "downloads": 24475,
       "likes": 2,
       "author": "mlx-community"
     },
-    "mlx-community/whisper-base.en-mlx": {
-      "downloads": 11489,
-      "likes": 0,
-      "author": "mlx-community"
-    },
     "mlx-community/whisper-large-v3-mlx": {
-      "downloads": 101688,
+      "downloads": 101719,
       "likes": 110,
       "author": "mlx-community"
     },
     "mlx-community/whisper-large-v3-turbo": {
-      "downloads": 458957,
+      "downloads": 395612,
       "likes": 131,
       "author": "mlx-community"
     },
     "mlx-community/whisper-large-v3-turbo-4bit": {
-      "downloads": 12456,
+      "downloads": 11852,
       "likes": 8,
       "author": "mlx-community"
     },
     "mlx-community/whisper-large-v3-turbo-q4": {
-      "downloads": 25809,
+      "downloads": 27108,
       "likes": 8,
       "author": "mlx-community"
     },
     "mlx-community/whisper-small-mlx": {
-      "downloads": 194495,
+      "downloads": 193065,
       "likes": 5,
       "author": "mlx-community"
     },
     "mlx-community/whisper-small.en-mlx": {
-      "downloads": 20966,
+      "downloads": 22112,
       "likes": 0,
       "author": "mlx-community"
     },
     "mlx-community/whisper-tiny": {
-      "downloads": 24177,
+      "downloads": 23355,
       "likes": 1,
       "author": "mlx-community"
     },
     "nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF": {
-      "downloads": 39944,
-      "likes": 236,
+      "downloads": 50193,
+      "likes": 239,
       "author": "nvidia"
     },
     "openbmb/MiniCPM5-1B-GGUF": {
-      "downloads": 39188,
-      "likes": 240,
+      "downloads": 40769,
+      "likes": 239,
       "author": "openbmb"
     },
     "prism-ml/Bonsai-1.7B-gguf": {
-      "downloads": 43352,
+      "downloads": 32234,
       "likes": 101,
       "author": "prism-ml"
     },
     "prism-ml/Bonsai-27B-gguf": {
-      "downloads": 127746,
-      "likes": 950,
+      "downloads": 128249,
+      "likes": 949,
       "author": "prism-ml"
     },
     "prism-ml/Bonsai-4B-gguf": {
-      "downloads": 16964,
+      "downloads": 15200,
       "likes": 68,
       "author": "prism-ml"
     },
     "prism-ml/Bonsai-8B-gguf": {
-      "downloads": 70685,
+      "downloads": 80839,
       "likes": 803,
       "author": "prism-ml"
     },
     "prism-ml/Ternary-Bonsai-27B-gguf": {
-      "downloads": 28722,
-      "likes": 1443,
+      "downloads": 28338,
+      "likes": 1441,
       "author": "prism-ml"
     },
     "unsloth/Inkling-2-Mini-GGUF": {
-      "downloads": 9786614,
-      "likes": 2304,
+      "downloads": 9048094,
+      "likes": 2326,
       "author": "unsloth"
     },
     "unsloth/MiniMax-M2.5-GGUF": {
-      "downloads": 9482,
+      "downloads": 10143,
       "likes": 247,
       "author": "unsloth"
     },
     "unsloth/Ministral-3-14B-Instruct-2512-GGUF": {
-      "downloads": 65173,
+      "downloads": 73473,
       "likes": 95,
       "author": "unsloth"
     },
     "unsloth/Ministral-3-14B-Reasoning-2512-GGUF": {
-      "downloads": 30228,
+      "downloads": 30583,
       "likes": 52,
       "author": "unsloth"
     },
     "unsloth/Phi-4-reasoning-plus-GGUF": {
-      "downloads": 13557,
+      "downloads": 13233,
       "likes": 101,
       "author": "unsloth"
     },
     "unsloth/Qwen3-0.6B-GGUF": {
-      "downloads": 444182,
-      "likes": 153,
+      "downloads": 516029,
+      "likes": 154,
       "author": "unsloth"
     },
     "unsloth/Qwen3-Coder-Next-GGUF": {
-      "downloads": 344728,
-      "likes": 905,
+      "downloads": 547163,
+      "likes": 910,
       "author": "unsloth"
     },
     "unsloth/Qwen3-VL-30B-A3B-Instruct-GGUF": {
-      "downloads": 84842,
+      "downloads": 101684,
       "likes": 122,
       "author": "unsloth"
     },
     "unsloth/Qwen3.5-0.8B-GGUF": {
-      "downloads": 930698,
-      "likes": 270,
+      "downloads": 1091262,
+      "likes": 272,
       "author": "unsloth"
     },
     "unsloth/Qwen3.6-27B-GGUF": {
-      "downloads": 399402,
-      "likes": 978,
+      "downloads": 452230,
+      "likes": 977,
       "author": "unsloth"
     },
     "unsloth/Qwen3.6-27B-MTP-GGUF": {
-      "downloads": 63712,
-      "likes": 1289,
+      "downloads": 62956,
+      "likes": 1288,
       "author": "unsloth"
     },
     "unsloth/Qwen3.6-35B-A3B-GGUF": {
-      "downloads": 2319575,
-      "likes": 1886,
+      "downloads": 2308063,
+      "likes": 1897,
       "author": "unsloth"
     },
     "unsloth/gemma-3-270m-it-GGUF": {
-      "downloads": 82682,
-      "likes": 181,
+      "downloads": 89733,
+      "likes": 183,
       "author": "unsloth"
     },
     "unsloth/gemma-4-26B-A4B-it-GGUF": {
-      "downloads": 4863858,
-      "likes": 1434,
+      "downloads": 4527391,
+      "likes": 1445,
       "author": "unsloth"
     },
     "unsloth/gemma-4-31B-it-GGUF": {
-      "downloads": 1038847,
-      "likes": 717,
+      "downloads": 1257496,
+      "likes": 721,
       "author": "unsloth"
     },
     "unsloth/gemma-4-E2B-it-GGUF": {
-      "downloads": 1364855,
-      "likes": 390,
+      "downloads": 1577049,
+      "likes": 392,
       "author": "unsloth"
     },
     "unsloth/gemma-4-E4B-it-GGUF": {
-      "downloads": 1177939,
-      "likes": 736,
+      "downloads": 1346027,
+      "likes": 741,
       "author": "unsloth"
     },
     "unsloth/gpt-oss-20b-GGUF": {
-      "downloads": 577151,
-      "likes": 957,
+      "downloads": 580195,
+      "likes": 958,
       "author": "unsloth"
     }
   },
   "mlx_community_top": [
     {
       "repo": "mlx-community/parakeet-tdt-0.6b-v3",
-      "downloads": 3485985,
-      "likes": 72
+      "downloads": 3308033,
+      "likes": 76
     },
     {
       "repo": "mlx-community/Qwen3.8-27B-4bit",
-      "downloads": 1773005,
+      "downloads": 1357373,
       "likes": 275
     },
     {
       "repo": "mlx-community/parakeet-tdt-0.6b-v2",
-      "downloads": 644754,
+      "downloads": 625385,
       "likes": 48
     },
     {
       "repo": "mlx-community/whisper-large-v3-turbo",
-      "downloads": 458957,
+      "downloads": 395612,
       "likes": 131
     },
     {
       "repo": "mlx-community/Llama-3.2-1B-Instruct-4bit",
-      "downloads": 311016,
+      "downloads": 286771,
       "likes": 22
     },
     {
       "repo": "mlx-community/chatterbox-turbo-4bit",
-      "downloads": 244851,
+      "downloads": 244494,
       "likes": 9
     },
     {
       "repo": "mlx-community/orpheus-3b-0.1-ft-bf16",
-      "downloads": 239219,
+      "downloads": 239315,
       "likes": 4
     },
     {
       "repo": "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit",
-      "downloads": 220298,
+      "downloads": 220455,
       "likes": 35
     },
     {
       "repo": "mlx-community/whisper-small-mlx",
-      "downloads": 194495,
+      "downloads": 193065,
       "likes": 5
     },
     {
-      "repo": "mlx-community/Kimi-K2.5",
-      "downloads": 173701,
-      "likes": 41
-    },
-    {
-      "repo": "mlx-community/gpt-oss-20b-MXFP4-Q8",
-      "downloads": 164522,
-      "likes": 112
-    },
-    {
       "repo": "mlx-community/gemma-3-27b-it-4bit",
-      "downloads": 153930,
+      "downloads": 188842,
       "likes": 13
     },
     {
-      "repo": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
-      "downloads": 151693,
-      "likes": 507
-    },
-    {
       "repo": "mlx-community/Qwen3-VL-8B-Instruct-4bit",
-      "downloads": 133672,
+      "downloads": 175841,
       "likes": 12
     },
     {
       "repo": "mlx-community/GLM-OCR-8bit",
-      "downloads": 126999,
+      "downloads": 168837,
       "likes": 10
     },
     {
-      "repo": "mlx-community/olmOCR-2-7B-1025-mlx-8bit",
-      "downloads": 117830,
-      "likes": 2
+      "repo": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+      "downloads": 166958,
+      "likes": 515
+    },
+    {
+      "repo": "mlx-community/gpt-oss-20b-MXFP4-Q8",
+      "downloads": 166066,
+      "likes": 112
+    },
+    {
+      "repo": "mlx-community/Kimi-K2.5",
+      "downloads": 165709,
+      "likes": 41
     },
     {
       "repo": "mlx-community/whisper-large-v3-mlx",
-      "downloads": 101688,
+      "downloads": 101719,
       "likes": 110
     },
     {
-      "repo": "mlx-community/KAT-Coder-V2.5-Dev-OptiQ-4bit",
-      "downloads": 70276,
-      "likes": 24
-    },
-    {
-      "repo": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
-      "downloads": 68574,
-      "likes": 20
-    },
-    {
-      "repo": "mlx-community/Devstral-Small-2-24B-Instruct-2512-4bit",
-      "downloads": 67563,
-      "likes": 13
+      "repo": "mlx-community/olmOCR-2-7B-1025-mlx-8bit",
+      "downloads": 75977,
+      "likes": 2
     },
     {
       "repo": "mlx-community/Qwen4-35B-A3B-4bit",
-      "downloads": 63255,
-      "likes": 58
+      "downloads": 70475,
+      "likes": 60
     },
     {
-      "repo": "mlx-community/Qwen3.6-35B-A3B-4bit",
-      "downloads": 61984,
-      "likes": 141
+      "repo": "mlx-community/Devstral-Small-2-24B-Instruct-2512-4bit",
+      "downloads": 70399,
+      "likes": 13
     },
     {
-      "repo": "mlx-community/Inkling-2-Mini-oQ4e-mtp",
-      "downloads": 52136,
-      "likes": 106
+      "repo": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+      "downloads": 54339,
+      "likes": 20
     },
     {
       "repo": "mlx-community/Kokoro-82M-bf16",
-      "downloads": 49191,
+      "downloads": 52870,
       "likes": 72
     },
     {
+      "repo": "mlx-community/Qwen3.6-35B-A3B-4bit",
+      "downloads": 48522,
+      "likes": 142
+    },
+    {
+      "repo": "mlx-community/Qwen3.5-9B-MLX-4bit",
+      "downloads": 42744,
+      "likes": 211
+    },
+    {
+      "repo": "mlx-community/Qwen4-35B-A3B-oQ6e-mtp",
+      "downloads": 41922,
+      "likes": 54
+    },
+    {
       "repo": "mlx-community/gemma-3-4b-it-qat-4bit",
-      "downloads": 42025,
+      "downloads": 41669,
       "likes": 9
     },
     {
       "repo": "mlx-community/Qwen3-VL-2B-Instruct-4bit",
-      "downloads": 40234,
+      "downloads": 41463,
       "likes": 2
     },
     {
-      "repo": "mlx-community/Qwen3-ASR-0.6B-8bit",
-      "downloads": 40145,
-      "likes": 6
+      "repo": "mlx-community/Inkling-2-Mini-oQ4e-mtp",
+      "downloads": 38249,
+      "likes": 106
     },
     {
-      "repo": "mlx-community/Qwen4-35B-A3B-oQ6e-mtp",
-      "downloads": 40042,
-      "likes": 48
-    },
-    {
-      "repo": "mlx-community/Qwen3.5-9B-MLX-4bit",
-      "downloads": 36362,
-      "likes": 210
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+      "downloads": 36928,
+      "likes": 22
     },
     {
       "repo": "mlx-community/Qwen4-35B-A3B-oQ8e-mtp",
-      "downloads": 34607,
-      "likes": 52
+      "downloads": 36720,
+      "likes": 51
     },
     {
-      "repo": "mlx-community/Qwen3-0.6B-4bit",
-      "downloads": 31988,
-      "likes": 18
+      "repo": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "downloads": 34788,
+      "likes": 60
+    },
+    {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
+      "downloads": 33761,
+      "likes": 4
+    },
+    {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16",
+      "downloads": 33305,
+      "likes": 27
     },
     {
       "repo": "mlx-community/index-tts2-mlx",
-      "downloads": 31964,
+      "downloads": 32477,
       "likes": 1
     },
     {
       "repo": "mlx-community/mel-roformer-mlx",
-      "downloads": 31888,
+      "downloads": 32329,
       "likes": 1
     },
     {
+      "repo": "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp",
+      "downloads": 32180,
+      "likes": 54
+    },
+    {
       "repo": "mlx-community/Qwen3-8B-4bit",
-      "downloads": 31648,
+      "downloads": 32099,
       "likes": 20
     },
     {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
-      "downloads": 31125,
-      "likes": 4
-    },
-    {
-      "repo": "mlx-community/Qwen3.5-4B-MLX-4bit",
-      "downloads": 30372,
-      "likes": 59
-    },
-    {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16",
-      "downloads": 28941,
-      "likes": 27
-    },
-    {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
-      "downloads": 28705,
-      "likes": 21
-    },
-    {
       "repo": "mlx-community/Qwen3.5-4B-4bit",
-      "downloads": 27981,
+      "downloads": 30427,
       "likes": 9
     },
     {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit",
+      "downloads": 29211,
+      "likes": 10
+    },
+    {
       "repo": "mlx-community/FLUX.2-Klein-4B-4bit",
-      "downloads": 27320,
+      "downloads": 28273,
+      "likes": 3
+    },
+    {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit",
+      "downloads": 28071,
       "likes": 3
     },
     {
       "repo": "mlx-community/Qwen3-4B-4bit",
-      "downloads": 26333,
+      "downloads": 27830,
       "likes": 17
     },
     {
-      "repo": "mlx-community/whisper-large-v3-turbo-q4",
-      "downloads": 25809,
-      "likes": 8
-    },
-    {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit",
-      "downloads": 25526,
-      "likes": 3
-    },
-    {
-      "repo": "mlx-community/Qwen3.5-9B-4bit",
-      "downloads": 24941,
-      "likes": 24
-    },
-    {
-      "repo": "mlx-community/Qwen3-VL-4B-Instruct-4bit",
-      "downloads": 24483,
-      "likes": 9
-    },
-    {
-      "repo": "mlx-community/Qwen4-35B-A3B-4bit-text",
-      "downloads": 24203,
-      "likes": 26
-    },
-    {
-      "repo": "mlx-community/whisper-tiny",
-      "downloads": 24177,
-      "likes": 1
-    },
-    {
-      "repo": "mlx-community/whisper-base-mlx",
-      "downloads": 23991,
-      "likes": 2
-    },
-    {
       "repo": "mlx-community/gemma-4-e4b-it-4bit",
-      "downloads": 22667,
+      "downloads": 27168,
       "likes": 46
     },
     {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
-      "downloads": 22618,
-      "likes": 40
-    },
-    {
-      "repo": "mlx-community/gemma-2-9b-it-4bit",
-      "downloads": 22522,
-      "likes": 1
-    },
-    {
-      "repo": "mlx-community/Qwen3-1.7B-4bit",
-      "downloads": 22462,
-      "likes": 9
-    },
-    {
-      "repo": "mlx-community/Llama-3.2-3B-Instruct-4bit",
-      "downloads": 21780,
-      "likes": 52
-    },
-    {
-      "repo": "mlx-community/gemma-3-12b-it-4bit",
-      "downloads": 21239,
+      "repo": "mlx-community/whisper-large-v3-turbo-q4",
+      "downloads": 27108,
       "likes": 8
     },
     {
-      "repo": "mlx-community/Inkling-2-Mini-4bit",
-      "downloads": 21215,
-      "likes": 54
-    },
-    {
-      "repo": "mlx-community/whisper-small.en-mlx",
-      "downloads": 20966,
-      "likes": 0
-    },
-    {
-      "repo": "mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ",
-      "downloads": 20906,
-      "likes": 16
-    },
-    {
-      "repo": "mlx-community/gemma-4-e2b-it-4bit",
-      "downloads": 20798,
-      "likes": 39
-    },
-    {
-      "repo": "mlx-community/gemma-3-4b-it-8bit",
-      "downloads": 20668,
-      "likes": 6
-    },
-    {
-      "repo": "mlx-community/gemma-3-27b-it-qat-4bit",
-      "downloads": 20475,
+      "repo": "mlx-community/KAT-Coder-V2.5-Dev-OptiQ-4bit",
+      "downloads": 27081,
       "likes": 24
     },
     {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit",
-      "downloads": 20124,
-      "likes": 10
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
+      "downloads": 26990,
+      "likes": 40
     },
     {
-      "repo": "mlx-community/S3TokenizerV2",
-      "downloads": 20028,
-      "likes": 1
-    },
-    {
-      "repo": "mlx-community/gemma-3-12b-it-qat-4bit",
-      "downloads": 20020,
-      "likes": 21
-    },
-    {
-      "repo": "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp",
-      "downloads": 19372,
-      "likes": 44
-    },
-    {
-      "repo": "mlx-community/gemma-3-1b-it-qat-4bit",
-      "downloads": 19206,
-      "likes": 6
-    },
-    {
-      "repo": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
-      "downloads": 18690,
-      "likes": 70
-    },
-    {
-      "repo": "mlx-community/VoxCPM2-8bit",
-      "downloads": 18579,
-      "likes": 11
-    },
-    {
-      "repo": "mlx-community/Qwen4-35B-A3B-oQ3e-mtp",
-      "downloads": 18573,
+      "repo": "mlx-community/Qwen4-35B-A3B-4bit-text",
+      "downloads": 26820,
       "likes": 26
     },
     {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
-      "downloads": 18302,
-      "likes": 5
+      "repo": "mlx-community/Qwen3-0.6B-4bit",
+      "downloads": 26484,
+      "likes": 19
     },
     {
-      "repo": "mlx-community/Mistral-7B-Instruct-v0.3-4bit",
-      "downloads": 18083,
-      "likes": 11
+      "repo": "mlx-community/Qwen3-VL-4B-Instruct-4bit",
+      "downloads": 25854,
+      "likes": 12
     },
     {
-      "repo": "mlx-community/Qwen2.5-3B-Instruct-4bit",
-      "downloads": 17866,
-      "likes": 3
+      "repo": "mlx-community/Qwen3.5-9B-4bit",
+      "downloads": 25270,
+      "likes": 25
     },
     {
-      "repo": "mlx-community/DeepSeek-V4.1-Flash-1017-oQ4e-mtp",
-      "downloads": 17755,
-      "likes": 28
-    },
-    {
-      "repo": "mlx-community/gemma-4-26b-a4b-it-4bit",
-      "downloads": 16844,
-      "likes": 93
-    },
-    {
-      "repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
-      "downloads": 16362,
-      "likes": 8
-    },
-    {
-      "repo": "mlx-community/Ministral-3-3B-Instruct-2512-4bit",
-      "downloads": 16319,
+      "repo": "mlx-community/Qwen3-1.7B-4bit",
+      "downloads": 24623,
       "likes": 9
     },
     {
+      "repo": "mlx-community/whisper-base-mlx",
+      "downloads": 24475,
+      "likes": 2
+    },
+    {
+      "repo": "mlx-community/DeepSeek-V4.1-Flash-1017-oQ4e-mtp",
+      "downloads": 23502,
+      "likes": 27
+    },
+    {
+      "repo": "mlx-community/gemma-3-12b-it-4bit",
+      "downloads": 23460,
+      "likes": 8
+    },
+    {
+      "repo": "mlx-community/VoxCPM2-8bit",
+      "downloads": 23367,
+      "likes": 11
+    },
+    {
+      "repo": "mlx-community/whisper-tiny",
+      "downloads": 23355,
+      "likes": 1
+    },
+    {
+      "repo": "mlx-community/S3TokenizerV2",
+      "downloads": 22977,
+      "likes": 1
+    },
+    {
+      "repo": "mlx-community/gemma-4-e2b-it-4bit",
+      "downloads": 22779,
+      "likes": 39
+    },
+    {
+      "repo": "mlx-community/gemma-2-9b-it-4bit",
+      "downloads": 22578,
+      "likes": 1
+    },
+    {
+      "repo": "mlx-community/whisper-small.en-mlx",
+      "downloads": 22112,
+      "likes": 0
+    },
+    {
+      "repo": "mlx-community/Llama-3.2-3B-Instruct-4bit",
+      "downloads": 21930,
+      "likes": 52
+    },
+    {
+      "repo": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+      "downloads": 21306,
+      "likes": 71
+    },
+    {
+      "repo": "mlx-community/gemma-3-4b-it-8bit",
+      "downloads": 21107,
+      "likes": 6
+    },
+    {
       "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
-      "downloads": 16242,
+      "downloads": 20889,
       "likes": 17
     },
     {
       "repo": "mlx-community/Inkling-2-Small-oQ4e",
-      "downloads": 15752,
-      "likes": 11
-    },
-    {
-      "repo": "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
-      "downloads": 15735,
-      "likes": 6
-    },
-    {
-      "repo": "mlx-community/Qwen3-ASR-1.7B-8bit",
-      "downloads": 15562,
-      "likes": 27
-    },
-    {
-      "repo": "mlx-community/Qwen3.5-0.8B-4bit",
-      "downloads": 14745,
-      "likes": 6
-    },
-    {
-      "repo": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit",
-      "downloads": 14257,
-      "likes": 9
-    },
-    {
-      "repo": "mlx-community/Qwen3-0.6B-8bit",
-      "downloads": 14016,
+      "downloads": 20852,
       "likes": 10
     },
     {
-      "repo": "mlx-community/Qwen3.5-2B-4bit",
-      "downloads": 13691,
-      "likes": 7
-    },
-    {
-      "repo": "mlx-community/gemma-4-E2B-it-qat-mobile",
-      "downloads": 13625,
-      "likes": 3
-    },
-    {
-      "repo": "mlx-community/Qwen3.8-27B-8bit",
-      "downloads": 13446,
-      "likes": 105
+      "repo": "mlx-community/gemma-3-27b-it-qat-4bit",
+      "downloads": 20600,
+      "likes": 24
     },
     {
       "repo": "mlx-community/DeepSeek-V4.1-Flash-1214-oQ2.5e-mtp",
-      "downloads": 13405,
+      "downloads": 20548,
       "likes": 5
     },
     {
-      "repo": "mlx-community/Qwen2.5-7B-Instruct-4bit",
-      "downloads": 13267,
-      "likes": 20
+      "repo": "mlx-community/Qwen4-35B-A3B-oQ3e-mtp",
+      "downloads": 20505,
+      "likes": 30
+    },
+    {
+      "repo": "mlx-community/gemma-3-12b-it-qat-4bit",
+      "downloads": 20259,
+      "likes": 21
+    },
+    {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+      "downloads": 20115,
+      "likes": 5
     },
     {
       "repo": "mlx-community/Muse-Spark-Open-816B-A42B-oQ3e",
-      "downloads": 13116,
+      "downloads": 19704,
+      "likes": 7
+    },
+    {
+      "repo": "mlx-community/Qwen-Image-2.1-mflux-q4",
+      "downloads": 19469,
+      "likes": 5
+    },
+    {
+      "repo": "mlx-community/gemma-3-1b-it-qat-4bit",
+      "downloads": 19458,
+      "likes": 6
+    },
+    {
+      "repo": "mlx-community/MiniMax-M3.1-Flash-oQ4e-mtp",
+      "downloads": 19295,
+      "likes": 3
+    },
+    {
+      "repo": "mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ",
+      "downloads": 19235,
+      "likes": 16
+    },
+    {
+      "repo": "mlx-community/Qwen3-0.6B-8bit",
+      "downloads": 19057,
+      "likes": 10
+    },
+    {
+      "repo": "mlx-community/Ling-3.1-flash-1019-oQ4e-mtp",
+      "downloads": 18866,
+      "likes": 0
+    },
+    {
+      "repo": "mlx-community/Qwen3-ASR-1.7B-8bit",
+      "downloads": 18635,
+      "likes": 27
+    },
+    {
+      "repo": "mlx-community/gemma-4-26b-a4b-it-4bit",
+      "downloads": 18576,
+      "likes": 93
+    },
+    {
+      "repo": "mlx-community/Mistral-7B-Instruct-v0.3-4bit",
+      "downloads": 18290,
+      "likes": 11
+    },
+    {
+      "repo": "mlx-community/Qwen2.5-3B-Instruct-4bit",
+      "downloads": 18182,
+      "likes": 3
+    },
+    {
+      "repo": "mlx-community/Ministral-3-3B-Instruct-2512-4bit",
+      "downloads": 17680,
+      "likes": 10
+    },
+    {
+      "repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+      "downloads": 17136,
+      "likes": 8
+    },
+    {
+      "repo": "mlx-community/NemoChonk-Flash-422B-A24B-Preview-oQ4e-mtp",
+      "downloads": 16580,
+      "likes": 5
+    },
+    {
+      "repo": "mlx-community/Qwen3.5-0.8B-4bit",
+      "downloads": 16413,
+      "likes": 6
+    },
+    {
+      "repo": "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
+      "downloads": 16371,
+      "likes": 6
+    },
+    {
+      "repo": "mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit",
+      "downloads": 15844,
+      "likes": 15
+    },
+    {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit",
+      "downloads": 15636,
+      "likes": 9
+    },
+    {
+      "repo": "mlx-community/Qwen3.5-2B-4bit",
+      "downloads": 15396,
       "likes": 7
     },
     {
       "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit",
-      "downloads": 13044,
+      "downloads": 15129,
       "likes": 3
     },
     {
-      "repo": "mlx-community/Qwen2.5-32B-Instruct-4bit",
-      "downloads": 12929,
-      "likes": 4
-    },
-    {
-      "repo": "mlx-community/Qwen2.5-VL-3B-Instruct-4bit",
-      "downloads": 12901,
-      "likes": 8
-    },
-    {
-      "repo": "mlx-community/Qwen-Image-2.1-mflux-q4",
-      "downloads": 12891,
-      "likes": 5
-    },
-    {
-      "repo": "mlx-community/MiniMax-M3.1-Flash-oQ4e-mtp",
-      "downloads": 12865,
-      "likes": 4
+      "repo": "mlx-community/gemma-4-E2B-it-qat-mobile",
+      "downloads": 14710,
+      "likes": 3
     },
     {
       "repo": "mlx-community/Qwen4-35B-A3B-8bit",
-      "downloads": 12769,
+      "downloads": 14486,
       "likes": 11
     },
     {
       "repo": "mlx-community/Qwen4-35B-A3B-3bit-text",
-      "downloads": 12759,
+      "downloads": 13938,
+      "likes": 9
+    },
+    {
+      "repo": "mlx-community/Qwen2.5-7B-Instruct-4bit",
+      "downloads": 13370,
+      "likes": 21
+    },
+    {
+      "repo": "mlx-community/Qwen2.5-VL-3B-Instruct-4bit",
+      "downloads": 13135,
+      "likes": 8
+    },
+    {
+      "repo": "mlx-community/Qwen2.5-32B-Instruct-4bit",
+      "downloads": 13070,
+      "likes": 4
+    },
+    {
+      "repo": "mlx-community/gemma-4-12B-it-4bit",
+      "downloads": 12681,
+      "likes": 18
+    },
+    {
+      "repo": "mlx-community/Qwen4-35B-A3B-6bit",
+      "downloads": 12596,
+      "likes": 14
+    },
+    {
+      "repo": "mlx-community/chatterbox-multilingual-v3",
+      "downloads": 12587,
       "likes": 9
     },
     {
       "repo": "mlx-community/whisper-large-v3-turbo-4bit",
-      "downloads": 12456,
+      "downloads": 11852,
       "likes": 8
     },
     {
-      "repo": "mlx-community/Ling-3.1-flash-1019-oQ4e-mtp",
-      "downloads": 12410,
-      "likes": 0
-    },
-    {
-      "repo": "mlx-community/gemma-4-12B-it-4bit",
-      "downloads": 11603,
-      "likes": 18
-    },
-    {
-      "repo": "mlx-community/whisper-base.en-mlx",
-      "downloads": 11489,
-      "likes": 0
-    },
-    {
-      "repo": "mlx-community/Qwen4-35B-A3B-6bit",
-      "downloads": 11455,
-      "likes": 12
+      "repo": "mlx-community/Qwen3.8-27B-8bit",
+      "downloads": 11803,
+      "likes": 105
     }
   ]
 }
