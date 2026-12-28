@@ -16,6 +16,11 @@
 // table cannot use the compact encoding. That is about size, not a fault, and
 // release builds never reach it; the note would otherwise end every build.
 #![allow(linker_messages)]
+// A release build on Windows is a GUI program: no console window beside the
+// app (the Tauri shell had this; it was lost in the move to threers, so
+// 0.1.5-rc.4 and rc.5 opened one). Started from a terminal, it writes to that
+// terminal instead: see `attach_parent_console`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod crash;
 mod daemon;
@@ -239,7 +244,30 @@ fn startup(step: &str) {
     }
 }
 
+/// A Windows GUI program has no console of its own: started from one (cmd,
+/// PowerShell), write `--help`, `--snapshot` reports and logs to it. Output
+/// already redirected (a pipe, a file, ssh) keeps going there.
+#[cfg(all(windows, not(debug_assertions)))]
+fn attach_parent_console() {
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> isize;
+        fn AttachConsole(pid: u32) -> i32;
+    }
+    // SAFETY: plain Win32 calls with constant arguments, before any other
+    // thread exists. With no parent console AttachConsole fails, harmlessly.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE) == 0 {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
 fn main() {
+    #[cfg(all(windows, not(debug_assertions)))]
+    attach_parent_console();
     startup("main");
     // A mistake in how the UI is used (CSS it does not take): skipped and
     // logged in the app, a debug build too, rather than the window gone;

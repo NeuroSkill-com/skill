@@ -166,8 +166,6 @@ pub(crate) async fn exec_bash(args: &Value, scripts_dir: &std::path::Path, requi
 
     let scripts_dir = scripts_dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        use std::process::Command;
-
         let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
 
         // If the command is long (>8 KB), write it to a script file
@@ -196,7 +194,7 @@ pub(crate) async fn exec_bash(args: &Value, scripts_dir: &std::path::Path, requi
             (command.clone(), None)
         };
 
-        let mut cmd = Command::new("bash");
+        let mut cmd = skill_constants::background_command("bash");
         if script_path.is_some() {
             cmd.arg(&actual_arg).current_dir(&home);
         } else {

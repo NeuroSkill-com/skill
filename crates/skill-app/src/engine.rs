@@ -40,7 +40,7 @@ fn end(pid: u32) {
         .args(["-TERM", &pid.to_string()])
         .status();
     #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill")
+    let _ = skill_constants::background_command("taskkill")
         .args(["/PID", &pid.to_string(), "/F"])
         .status();
 }
@@ -60,7 +60,7 @@ fn listeners(port: u16) -> Result<Vec<u32>, String> {
     }
     #[cfg(windows)]
     {
-        let out = std::process::Command::new("netstat")
+        let out = skill_constants::background_command("netstat")
             .args(["-ano", "-p", "TCP"])
             .output()
             .map_err(|e| format!("netstat: {e}"))?;

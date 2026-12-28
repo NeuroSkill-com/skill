@@ -88,12 +88,12 @@ pub fn tighten_dir_permissions(path: &Path) -> anyhow::Result<()> {
 fn restrict_windows_acl(path: &Path) -> anyhow::Result<()> {
     let path_str = path.to_string_lossy();
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "*S-1-5-32-544".into());
-    let _ = std::process::Command::new("icacls")
+    let _ = skill_constants::background_command("icacls")
         .args([path_str.as_ref(), "/inheritance:r"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
-    let status = std::process::Command::new("icacls")
+    let status = skill_constants::background_command("icacls")
         .args([path_str.as_ref(), "/grant:r", &format!("{user}:(F)")])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

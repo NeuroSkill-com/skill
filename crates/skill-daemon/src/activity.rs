@@ -1636,7 +1636,7 @@ fn detect_git_branch(file_path: &str) -> String {
         return String::new();
     }
     let dir = path.parent().unwrap_or(std::path::Path::new("."));
-    std::process::Command::new("git")
+    skill_constants::background_command("git")
         .args(["branch", "--show-current"])
         .current_dir(dir)
         .output()
@@ -2913,7 +2913,7 @@ fn extract_clipboard_image_to_temp() -> Option<std::path::PathBuf> {
         r#"Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage(); if ($img) {{ $img.Save('{}', [System.Drawing.Imaging.ImageFormat]::Png) }}"#,
         tmp_path.display()
     );
-    let output = std::process::Command::new("powershell")
+    let output = skill_constants::background_command("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

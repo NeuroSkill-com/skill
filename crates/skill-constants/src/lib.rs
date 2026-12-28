@@ -27,6 +27,24 @@ pub use target::{
     X86_64_UNKNOWN_LINUX_GNU,
 };
 
+// ── Helper programs without a console window ──────────────────────────────────
+
+/// A command for a helper program run in the background (`git`, `reg`,
+/// `taskkill`, PowerShell). On Windows it opens no console window: the
+/// release app is a GUI program, so each console program it starts would
+/// otherwise flash one of its own.
+pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 // ── Poison-recovering Mutex helper ────────────────────────────────────────────
 
 /// Extension trait for `std::sync::Mutex` that recovers from poison.

@@ -306,20 +306,20 @@ impl ServiceInstaller {
         let already = !matches!(status, ServiceStatus::NotInstalled);
 
         if already {
-            let _ = std::process::Command::new("sc.exe")
+            let _ = skill_constants::background_command("sc.exe")
                 .args(["stop", &self.service_name])
                 .output();
-            let _ = std::process::Command::new("sc.exe")
+            let _ = skill_constants::background_command("sc.exe")
                 .args(["delete", &self.service_name])
                 .output();
         }
 
-        std::process::Command::new("sc.exe")
+        skill_constants::background_command("sc.exe")
             .args(["create", &self.service_name, &format!("binPath= {bin}"), "start= auto"])
             .output()
             .context("sc create")?;
 
-        std::process::Command::new("sc.exe")
+        skill_constants::background_command("sc.exe")
             .args([
                 "failure",
                 &self.service_name,
@@ -329,7 +329,7 @@ impl ServiceInstaller {
             .output()
             .context("sc failure")?;
 
-        std::process::Command::new("sc.exe")
+        skill_constants::background_command("sc.exe")
             .args(["start", &self.service_name])
             .output()
             .context("sc start")?;
@@ -342,10 +342,10 @@ impl ServiceInstaller {
     }
 
     fn uninstall_windows_service(&self) -> anyhow::Result<()> {
-        let _ = std::process::Command::new("sc.exe")
+        let _ = skill_constants::background_command("sc.exe")
             .args(["stop", &self.service_name])
             .output();
-        std::process::Command::new("sc.exe")
+        skill_constants::background_command("sc.exe")
             .args(["delete", &self.service_name])
             .output()
             .context("sc delete")?;
@@ -353,7 +353,7 @@ impl ServiceInstaller {
     }
 
     fn status_windows_service(&self) -> ServiceStatus {
-        let out = std::process::Command::new("sc.exe")
+        let out = skill_constants::background_command("sc.exe")
             .args(["query", &self.service_name])
             .output();
         match out {

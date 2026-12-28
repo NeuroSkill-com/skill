@@ -255,7 +255,7 @@ mod windows {
     const REG_PATH: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
     pub fn is_enabled(app_name: &str) -> bool {
-        std::process::Command::new("reg")
+        skill_constants::background_command("reg")
             .args(["query", REG_PATH, "/v", app_name])
             .output()
             .map(|o| o.status.success())
@@ -263,7 +263,7 @@ mod windows {
     }
 
     pub fn enable(app_name: &str, exe: &str) -> anyhow::Result<()> {
-        let out = std::process::Command::new("reg")
+        let out = skill_constants::background_command("reg")
             .args(["add", REG_PATH, "/v", app_name, "/t", "REG_SZ", "/d", exe, "/f"])
             .output()
             .context("reg add failed")?;
@@ -276,7 +276,7 @@ mod windows {
 
     pub fn disable(app_name: &str) -> anyhow::Result<()> {
         // Ignore "not found" errors — the key may never have been written.
-        let _ = std::process::Command::new("reg")
+        let _ = skill_constants::background_command("reg")
             .args(["delete", REG_PATH, "/v", app_name, "/f"])
             .output();
         Ok(())

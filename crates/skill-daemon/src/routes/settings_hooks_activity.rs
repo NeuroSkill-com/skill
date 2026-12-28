@@ -451,7 +451,7 @@ pub(crate) async fn activity_forgotten_files_impl(
             .into_iter()
             .filter(|f| {
                 let dir = std::path::Path::new(f).parent().unwrap_or(std::path::Path::new("."));
-                std::process::Command::new("git")
+                skill_constants::background_command("git")
                     .args(["diff", "--name-only", "HEAD", "--", f])
                     .current_dir(dir)
                     .output()

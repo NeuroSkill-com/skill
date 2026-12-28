@@ -198,7 +198,7 @@ pub fn install_vsix(id: &str, vsix: &std::path::Path, what: &str) -> serde_json:
         let cli = fork
             .find_cli()
             .ok_or_else(|| format!("{} CLI not found in PATH or known install locations", fork.name))?;
-        let out = std::process::Command::new(&cli)
+        let out = skill_constants::background_command(&cli)
             .arg("--install-extension")
             .arg(vsix)
             .arg("--force")
@@ -255,17 +255,17 @@ fn install_vscode_extension(fork: &VsFork) -> Result<String, String> {
     }
 
     // Build
-    std::process::Command::new("npm")
+    skill_constants::background_command("npm")
         .arg("install")
         .current_dir(&ext_dir)
         .output()
         .map_err(|e| format!("npm install: {e}"))?;
-    std::process::Command::new("npx")
+    skill_constants::background_command("npx")
         .args(["tsc", "-p", "tsconfig.json"])
         .current_dir(&ext_dir)
         .output()
         .map_err(|e| format!("tsc: {e}"))?;
-    let vsce = std::process::Command::new("npx")
+    let vsce = skill_constants::background_command("npx")
         .args(["@vscode/vsce", "package", "--no-dependencies"])
         .current_dir(&ext_dir)
         .output()
@@ -280,7 +280,7 @@ fn install_vscode_extension(fork: &VsFork) -> Result<String, String> {
         .unwrap_or_else(|| ext_dir.join("neuroskill-0.1.0.vsix").to_string_lossy().to_string());
 
     // Install
-    let install = std::process::Command::new(&code_bin)
+    let install = skill_constants::background_command(&code_bin)
         .args(["--install-extension", &vsix, "--force"])
         .output()
         .map_err(|e| format!("install: {e}"))?;
@@ -304,7 +304,7 @@ fn install_browser_extension(target: &str) -> Result<String, String> {
     let build_target = if target == "edge" { "chrome" } else { target };
 
     // npm install — pipe output for diagnostics
-    let npm_out = std::process::Command::new("npm")
+    let npm_out = skill_constants::background_command("npm")
         .arg("install")
         .current_dir(&ext_dir)
         .output()
@@ -316,7 +316,7 @@ fn install_browser_extension(target: &str) -> Result<String, String> {
         ));
     }
 
-    let build = std::process::Command::new("node")
+    let build = skill_constants::background_command("node")
         .args(["build/build.mjs"])
         .env("BROWSER_TARGET", build_target)
         .current_dir(&ext_dir)

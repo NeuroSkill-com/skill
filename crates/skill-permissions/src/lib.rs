@@ -100,7 +100,9 @@ pub fn open(pane: Pane) {
     if pane == Pane::Bluetooth {
         // Bluetooth & devices, then Privacy → Bluetooth (per-app BLE access).
         for page in ["ms-settings:bluetooth", "ms-settings:privacy-bluetooth"] {
-            let _ = std::process::Command::new("cmd").args(["/C", "start", page]).spawn();
+            let _ = skill_constants::background_command("cmd")
+                .args(["/C", "start", page])
+                .spawn();
         }
     }
     #[cfg(target_os = "linux")]
