@@ -352,6 +352,13 @@ rlx-tts-bench = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "m
 # rlx-ocr keeps its default features (rlx + tensor-ops); consumers add `convert-rten`.
 rlx-ocr       = { git = "https://github.com/MIT-RLX/rlx-models.git", branch = "main" }
 
+# LSL core and its iroh bridge, from GitHub `main` like the device crates
+# below (pinned by Cargo.lock). Since 0.1.4 they compress with
+# structured-zstd 0.5 like the arrow-ipc/parquet patches, so a build has
+# one copy of it, not two.
+rlsl      = { git = "https://github.com/eugenehp/rlsl", branch = "main" }
+rlsl-iroh = { git = "https://github.com/eugenehp/rlsl", branch = "main" }
+
 # ── BLE device crates (GitHub `main`) ──────────────────────────────────────────
 #
 # Every one reaches the radio through `webbluetooth`, and every one keeps all of

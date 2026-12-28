@@ -9,9 +9,9 @@ description = "LSL and rlsl-iroh stream sink for Skill — receive EEG from any 
 skill-constants = { path = "../skill-constants" }
 skill-devices   = { path = "../skill-devices" }
 
-# LSL core + iroh bridge (published on crates.io)
-rlsl      = { version = "0.1.3", features = ["compression"] }
-rlsl-iroh = "0.1.3"
+# LSL core + iroh bridge (GitHub main; see the workspace Cargo.toml)
+rlsl      = { workspace = true, features = ["compression"] }
+rlsl-iroh = { workspace = true }
 
 tokio       = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
 async-trait = "0.1"

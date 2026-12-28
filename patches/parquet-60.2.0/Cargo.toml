@@ -627,7 +627,7 @@ features = ["xxhash64"]
 default-features = false
 
 [dependencies.structured-zstd]
-version = "0.4.4"
+version = "0.5"
 features = [
     "std",
     "hash",

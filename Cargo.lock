@@ -575,7 +575,7 @@ dependencies = [
  "arrow-select",
  "flatbuffers",
  "lz4_flex 0.14.2",
- "structured-zstd 0.4.4",
+ "structured-zstd",
 ]
 
 [[package]]
@@ -8455,7 +8455,7 @@ dependencies = [
  "num-traits",
  "seq-macro",
  "snap",
- "structured-zstd 0.4.4",
+ "structured-zstd",
  "twox-hash",
 ]
 
@@ -9876,9 +9876,8 @@ dependencies = [
 
 [[package]]
 name = "rlsl"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efd234c0432cc6ee7fff5a42156858acdf9e19114323bdffc52a755faa76c5ff"
+version = "0.1.4"
+source = "git+https://github.com/eugenehp/rlsl?branch=main#6105dadcf05cbe843cbca1e2f80b74f316df9998"
 dependencies = [
  "crossbeam-channel",
  "fxhash",
@@ -9888,16 +9887,15 @@ dependencies = [
  "once_cell",
  "parking_lot 0.12.5",
  "socket2 0.5.10",
- "structured-zstd 0.4.4",
+ "structured-zstd",
  "tokio",
  "uuid",
 ]
 
 [[package]]
 name = "rlsl-iroh"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc7cbc0f8811650fa9f985399f829f19628fee7f15a7a0ed508c1afce4b716c3"
+version = "0.1.4"
+source = "git+https://github.com/eugenehp/rlsl?branch=main#6105dadcf05cbe843cbca1e2f80b74f316df9998"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -9911,7 +9909,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snap",
- "structured-zstd 0.4.4",
+ "structured-zstd",
  "tokio",
 ]
 
@@ -14277,7 +14275,7 @@ dependencies = [
  "skill-time",
  "skill-tools",
  "skill-tts",
- "structured-zstd 0.5.0",
+ "structured-zstd",
  "sysinfo 0.40.5",
  "tempfile",
  "thiserror 2.0.24",
@@ -14551,7 +14549,7 @@ dependencies = [
  "rand 0.10.5",
  "serde",
  "serde_json",
- "structured-zstd 0.5.0",
+ "structured-zstd",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
@@ -15135,15 +15133,6 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
-
-[[package]]
-name = "structured-zstd"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5541de742174ab5d5309a27acc720e231c4194ebb4a83e3671aaeb8736caad06"
-dependencies = [
- "twox-hash",
-]
 
 [[package]]
 name = "structured-zstd"
