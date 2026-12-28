@@ -1,0 +1,89 @@
+name: macOS SDK (cache)
+
+# The macOS SDK the Mac release compiles against on Linux (release-mac-linux.yml),
+# packed from a macOS runner into the Actions cache. Apple's SDK may not be
+# published, and this repository is public, so it lives only in the cache:
+# not a release asset, not an artifact.
+#
+# Daily on main, so a release finds it:
+#   * a cache saved on main is readable from a release's tag (one saved on a
+#     tag is readable from that tag only);
+#   * the cache evicts the least recently used entry past 10 GB, and the CI
+#     caches are used many times a day: restoring the SDK daily keeps it
+#     from going first (rc.6 found it evicted and packed it again, 3.5 min).
+# Weekly key, so runner image SDK updates arrive. A release run calls this
+# too and packs only on a miss.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      key:
+        description: Cache key of this week's packed SDK (MacOSX.sdk.tar.xz)
+        value: ${{ jobs.find.outputs.key }}
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    name: Find the packed SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      hit: ${{ steps.find.outputs.cache-hit }}
+    steps:
+      - id: key
+        run: echo "key=macos-sdk-v1-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - id: find
+        uses: actions/cache/restore@v5
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          lookup-only: true
+          enableCrossOsArchive: true
+
+  pack:
+    name: Pack MacOSX.sdk
+    needs: find
+    if: needs.find.outputs.hit != 'true'
+    # Intel: the SDK is the same, and the hosted arm64 pool runs short.
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - name: Pack the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          echo "SDK: $sdk ($(xcrun --sdk macosx --show-sdk-version))"
+          # -h: the SDK path is usually a symlink (MacOSX.sdk → MacOSX15.x.sdk).
+          tar -C "$(dirname "$sdk")" -chf - "$(basename "$sdk")" | xz -T0 -6 > MacOSX.sdk.tar.xz
+          ls -lh MacOSX.sdk.tar.xz
+
+      # Saved from macOS, restored on Linux: both sides need enableCrossOsArchive.
+      - uses: actions/cache/save@v5
+        with:
+          key: ${{ needs.find.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          enableCrossOsArchive: true
+
+  # A restore marks the entry used (a lookup may not), so the daily run keeps
+  # it off the eviction end of the cache.
+  touch:
+    name: Keep the packed SDK in the cache
+    needs: find
+    if: needs.find.outputs.hit == 'true' && github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/cache/restore@v5
+        with:
+          key: ${{ needs.find.outputs.key }}
+          path: MacOSX.sdk.tar.xz
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - run: ls -lh MacOSX.sdk.tar.xz

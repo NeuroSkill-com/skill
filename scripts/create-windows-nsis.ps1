@@ -50,6 +50,10 @@ $Installer = Join-Path $OutDir "${ProductName}_${Version}_${Arch}-setup.exe"
 $Icon = Join-Path $Root "app/icons/icon.ico"
 $License = Join-Path $Root "LICENSE"
 $Key = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$ProductName"
+# Windows or Linux (release CI packages on Linux): the host's separator for the
+# files makensis reads, and its option prefix (`-` only, off Windows).
+$FolderGlob = Join-Path $Folder "*"
+$Opt = if ([IO.Path]::DirectorySeparatorChar -eq '\') { "/" } else { "-" }
 
 $nsi = @"
 Unicode true
@@ -111,7 +115,7 @@ Section "$ProductName (required)"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "skill"
 
   SetOutPath "`$INSTDIR"
-  File /r "$Folder\*"
+  File /r "$FolderGlob"
   File "/oname=icon.ico" "$Icon"
   WriteUninstaller "`$INSTDIR\uninstall.exe"
 
@@ -162,7 +166,7 @@ if (-not $makensis) {
         Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $makensis) { throw "makensis not found (install NSIS)" }
-& $makensis /V2 $nsiPath
+& $makensis "${Opt}V2" $nsiPath
 if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
 Write-Host "installer=$Installer"
 if ($env:GITHUB_OUTPUT) {

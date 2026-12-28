@@ -138,18 +138,45 @@ if [[ "${SKIP_NOTARIZE:-0}" != "1" ]] \
   NOTARIZE_READY=1
 fi
 
+# Submits $1 and waits for Apple's verdict; anything but Accepted prints
+# Apple's log and fails (notarytool itself exits 0 for a rejection).
+notarize() {
+  local result id status
+  result="$(mktemp)"
+  xcrun notarytool submit "$1" \
+    --apple-id  "$APPLE_ID" \
+    --password  "$APPLE_PASSWORD" \
+    --team-id   "$APPLE_TEAM_ID" \
+    --wait --timeout 1800 --output-format json | tee "$result"
+  echo
+  status="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$result")"
+  if [[ "$status" != "Accepted" ]]; then
+    id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$result")"
+    xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+    echo "ERROR: notarization of $(basename "$1"): $status" >&2
+    exit 1
+  fi
+}
+
+# Staples $1's ticket; Apple's ticket server can lag the verdict a minute.
+staple() {
+  local i
+  for i in 1 2 3 4 5; do
+    xcrun stapler staple "$1" && break
+    [[ $i -eq 5 ]] && { echo "ERROR: no ticket to staple to $1" >&2; exit 1; }
+    echo "  ticket not available yet (attempt $i), retrying in 30 s"
+    sleep 30
+  done
+  xcrun stapler validate "$1"
+}
+
 if [[ "$NOTARIZE_READY" == "1" ]]; then
   APP_ZIP="$(mktemp -d)/$PRODUCT_NAME.zip"
   echo "  Submitting .app for notarization …"
   ditto -c -k --keepParent "$APP_DIR" "$APP_ZIP"
-  xcrun notarytool submit "$APP_ZIP" \
-    --apple-id  "$APPLE_ID" \
-    --password  "$APPLE_PASSWORD" \
-    --team-id   "$APPLE_TEAM_ID" \
-    --wait --timeout 1800
+  notarize "$APP_ZIP"
   rm -f "$APP_ZIP"
-  xcrun stapler staple "$APP_DIR"
-  xcrun stapler validate "$APP_DIR"
+  staple "$APP_DIR"
   echo "  ✓ .app notarized and stapled"
 fi
 
@@ -216,13 +243,8 @@ fi
 # with it to /Applications.
 if [[ "$NOTARIZE_READY" == "1" ]]; then
   echo "  Submitting DMG to Apple for notarization …"
-  xcrun notarytool submit "$DMG_OUT" \
-    --apple-id  "$APPLE_ID" \
-    --password  "$APPLE_PASSWORD" \
-    --team-id   "$APPLE_TEAM_ID" \
-    --wait --timeout 1800
-  xcrun stapler staple "$DMG_OUT"
-  xcrun stapler validate "$DMG_OUT"
+  notarize "$DMG_OUT"
+  staple "$DMG_OUT"
   echo "  ✓ DMG notarized and stapled"
 else
   echo "  ⊘ Skipping notarization (set APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID to enable)"

@@ -59,6 +59,10 @@ const COMMANDS: &[(&str, &str)] = &[
         "Install protoc via choco or direct download (Windows)",
     ),
     (
+        "fetch-vcredist",
+        "DIR  The VC++ runtime DLLs from Microsoft's VS feed (Windows packaging on Linux)",
+    ),
+    (
         "compile-product",
         "The shared app + tty cargo recipe (same as `cargo xtask build`)",
     ),
@@ -177,6 +181,7 @@ pub fn main(argv: Vec<String>) -> Result<()> {
         "validate-apple-signing-identity" => validate_apple_signing_identity(&ctx),
         "free-disk-space" => free_disk_space(&ctx),
         "install-protoc-windows" => install_protoc_windows(&ctx),
+        "fetch-vcredist" => fetch_vcredist(&ctx, &args),
         "compile-product" => crate::build::main(argv[1..].to_vec()),
         "self-test" => self_test(&ctx),
         "dry-run-release" => dry_run_release(&ctx, &args),
@@ -1032,6 +1037,97 @@ fn install_protoc_windows(ctx: &Ctx) -> Result<()> {
         println!("[ok] Installed protoc via direct download");
     }
     ctx.run(&["protoc", "--version"])
+}
+
+// ── VC++ runtime from the VS feed ────────────────────────────────────────────
+
+/// The VC++ runtime the app ships beside its exe (the exe is built with the
+/// dynamic CRT, and vcomp140 is OpenMP's). scripts/ensure-vcredist.ps1 takes
+/// the same five from a Windows runner's Visual Studio.
+const VCREDIST_DLLS: &[&str] = &[
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+    "msvcp140.dll",
+    "msvcp140_1.dll",
+    "vcomp140.dll",
+];
+
+/// The newest MSVC toolset's x64 redistributable, from the Visual Studio
+/// package feed cargo-xwin takes the CRT libraries from: the channel names
+/// the package manifest, which lists each package's URL and SHA-256. Its
+/// five DLLs go into DIR, and CRT_REDIST_DIR names it (as on Windows).
+fn fetch_vcredist(ctx: &Ctx, args: &Args) -> Result<()> {
+    let dir = PathBuf::from(args.pos.first().context("usage: cargo xtask ci fetch-vcredist DIR")?);
+    let channel: Value = serde_json::from_str(&util::out_checked(&[
+        "curl",
+        "-fsSL",
+        "https://aka.ms/vs/17/release/channel",
+    ])?)?;
+    let manifest_url = channel["channelItems"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|i| i["id"] == "Microsoft.VisualStudio.Manifests.VisualStudio")
+        .and_then(|i| i["payloads"][0]["url"].as_str())
+        .context("the VS channel names no package manifest")?
+        .to_string();
+    let manifest: Value = serde_json::from_str(&util::out_checked(&["curl", "-fsSL", &manifest_url])?)?;
+    let re = Regex::new(r"^Microsoft\.VC\.([\d.]+)\.CRT\.Redist\.X64\.base$").unwrap();
+    let version = |id: &str| -> Option<Vec<u32>> {
+        let v = re.captures(id)?.get(1)?.as_str();
+        v.split('.').map(|n| n.parse().ok()).collect()
+    };
+    let package = manifest["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((version(p["id"].as_str()?)?, p)))
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, p)| p)
+        .context("the VS manifest lists no x64 CRT redistributable")?;
+    let id = package["id"].as_str().unwrap_or_default();
+    let payload = &package["payloads"][0];
+    let (url, sha) = (
+        payload["url"].as_str().context("no payload URL")?,
+        payload["sha256"].as_str().context("no payload SHA-256")?.to_lowercase(),
+    );
+    ctx.log(format!("{id} ({})", package["version"].as_str().unwrap_or("?")));
+
+    let tmp = std::env::var("RUNNER_TEMP")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let vsix = tmp.join(format!("{id}.vsix"));
+    let vsix_s = vsix.to_string_lossy().into_owned();
+    ctx.run(&["curl", "-fsSL", "--retry", "5", url, "-o", &vsix_s])?;
+    let got = sha256_hex(&fs::read(&vsix)?);
+    if got != sha {
+        bail!("{id}: SHA-256 {got}, the manifest says {sha}");
+    }
+
+    // x64/Microsoft.VC143.CRT/… and x64/Microsoft.VC143.OpenMP/vcomp140.dll,
+    // not the debug or spectre copies beside them.
+    let names = util::out_checked(&["unzip", "-Z1", &vsix_s])?;
+    fs::create_dir_all(&dir)?;
+    let dir_s = dir.to_string_lossy().into_owned();
+    for dll in VCREDIST_DLLS {
+        let entry = names
+            .lines()
+            .find(|n| {
+                let parts: Vec<&str> = n.split('/').collect();
+                parts.len() >= 3
+                    && parts[parts.len() - 1].eq_ignore_ascii_case(dll)
+                    && parts[parts.len() - 3] == "x64"
+                    && Regex::new(r"^Microsoft\.VC\d+\.(CRT|OpenMP)$")
+                        .unwrap()
+                        .is_match(parts[parts.len() - 2])
+            })
+            .with_context(|| format!("{id} has no x64 {dll}"))?;
+        ctx.run(&["unzip", "-q", "-j", "-o", &vsix_s, entry, "-d", &dir_s])?;
+    }
+    let _ = fs::remove_file(&vsix);
+    gh_env(ctx.cmd, "CRT_REDIST_DIR", &dir_s);
+    println!("[ok] {} VC++ runtime DLLs in {dir_s}", VCREDIST_DLLS.len());
+    Ok(())
 }
 
 // ── Self-test / dry run ──────────────────────────────────────────────────────

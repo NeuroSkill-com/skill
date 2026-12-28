@@ -907,12 +907,49 @@ fn push_and_tag(kind: &str, branch: &str, upstream: &str, tag: &str, next: &str)
     if upstream.is_empty() {
         log(format!("git push -u origin {branch}"));
         run(&["git", "push", "-u", "origin", branch])?;
+    } else if only_bumped_since_upstream() {
+        // The pre-push hook passed on the parent when it was pushed; for a
+        // version string and changelog it would rebuild and test the changed
+        // crates again (about a minute).
+        log("git push --no-verify (only the version and changelog changed since the last push)");
+        run(&["git", "push", "--no-verify"])?;
+        self::tag(vec!["--no-verify".into()])?;
+        return pushed(kind, branch, tag, next);
     } else {
         log("git push");
         run(&["git", "push"])?;
     }
     self::tag(vec![])?;
+    pushed(kind, branch, tag, next)
+}
 
+/// HEAD is one commit past its upstream, and that commit only bumps the
+/// version and moves changelog text.
+fn only_bumped_since_upstream() -> bool {
+    let parent = git(&["rev-parse", "HEAD^"]);
+    if parent.is_empty() || parent != git(&["rev-parse", "@{u}"]) {
+        return false;
+    }
+    let files = git(&["diff", "--name-only", "HEAD^", "HEAD"]);
+    let lines = git(&["diff", "-U0", "HEAD^", "HEAD", "--", "Cargo.toml", "Cargo.lock"]);
+    is_version_bump(&files, &lines)
+}
+
+/// `files`: the paths a commit changes; `cargo_diff`: its `git diff -U0` of
+/// Cargo.toml and Cargo.lock. True when nothing but the version moved.
+fn is_version_bump(files: &str, cargo_diff: &str) -> bool {
+    let paths_ok = files
+        .lines()
+        .all(|f| matches!(f, "VERSION" | "Cargo.toml" | "Cargo.lock" | "CHANGELOG.md") || f.starts_with("changes/"));
+    let lines_ok = cargo_diff
+        .lines()
+        .filter(|l| (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++") && !l.starts_with("---"))
+        .all(|l| l[1..].starts_with("version = \""));
+    !files.trim().is_empty() && paths_ok && lines_ok
+}
+
+/// What to say once the branch and tag are pushed.
+fn pushed(kind: &str, branch: &str, tag: &str, next: &str) -> Result<()> {
     println!();
     println!("\x1b[1;32m✓\x1b[0m {tag} pushed — release.yml is building every platform");
     dim("  watch:  scripts/cli.sh release status");
@@ -1050,6 +1087,20 @@ pub fn release(args: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The release commit (VERSION, the workspace version, the changelog) is
+    /// pushed without re-running the pre-push checks; anything else is not.
+    #[test]
+    fn only_a_version_bump_skips_the_push_checks() {
+        let files =
+            "CHANGELOG.md\nCargo.lock\nCargo.toml\nVERSION\nchanges/releases/0.1.5-rc.6.md\nchanges/unreleased/x.md\n";
+        let bump = "diff --git a/Cargo.toml b/Cargo.toml\n--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -3 +3 @@\n-version = \"0.1.5-rc.5\"\n+version = \"0.1.5-rc.6\"\n";
+        assert!(is_version_bump(files, bump));
+        let dep = format!("{bump}@@ -9 +9 @@\n-serde = \"1.0.1\"\n+serde = \"1.0.2\"\n");
+        assert!(!is_version_bump(files, &dep));
+        assert!(!is_version_bump("VERSION\ncrates/skill-app/src/main.rs\n", bump));
+        assert!(!is_version_bump("", ""));
+    }
 
     /// A version bumped in the tree, not committed and not tagged, is
     /// released as it is; a clean tree (or one with only other work) bumps;

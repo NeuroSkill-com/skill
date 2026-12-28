@@ -1,14 +1,9 @@
 name: Build - Windows (on Linux)
 
-# Compiles the Windows release on a Linux runner, then signs and packages it
-# on Windows: `Build - Windows` (release-windows.yml) with its `exe_artifact`
-# input, so everything after the compile is the native release's own steps —
-# signing the exe (signtool, the .pfx), assembly (which checks every DLL it
-# imports ships or is part of Windows), the start-up check (`--help`,
-# OpenBLAS off PATH), the PE header check (8 MB stack, embedded manifest), the
-# NSIS installer, the updater zip and its signature. Publishes nothing:
-# release.yml calls this for a version tag and publishes all platforms at
-# once.
+# Compiles, signs and packages the Windows release on Linux, then installs it
+# on a clean Windows runner and checks it there before anything is published.
+# Publishes nothing: release.yml calls this for a version tag and publishes
+# all platforms at once.
 #
 #   compile (Linux)   cargo-xwin's environment around the usual recipe
 #                     (`cargo xtask build`): the MSVC CRT + Windows SDK import
@@ -16,12 +11,21 @@ name: Build - Windows (on Linux)
 #                     crates (ring, onig, esaxx, libusb, bzip2), lld-link as
 #                     linker, and upstream OpenBLAS's import library, as on
 #                     Windows.
-#   windows           release-windows.yml with exe_artifact: ~5 min.
+#   package (Linux)   the app folder (`cargo xtask assemble`: checks every
+#                     redistributable DLL the exe imports ships), with
+#                     libopenblas.dll and the VC++ runtime (`cargo xtask ci
+#                     fetch-vcredist`: Microsoft's VS package feed); the NSIS
+#                     installer (scripts/create-windows-nsis.ps1, makensis);
+#                     Authenticode signing with osslsigncode when the .pfx is
+#                     set; the updater zip and its signature.
+#   test (Windows)    scripts/test-windows-installer.ps1 on the installer:
+#                     silent install, PE headers (8 MB stack, manifest, GUI
+#                     subsystem), --help with only Windows on PATH, uninstall.
 #
-# Why: the trial on 2026-12-27 (run 52102943530) compiled in 35.1 min (16
-# codegen units) against 51-69 min on the Windows runner, and the result
-# passed every check of the Windows job. Building on Windows stays possible:
-# run `Build - Windows` by hand, or point release.yml back at it.
+# Why: compiling on Linux took 25.8 min (2026-12-27) against 51-69 on the
+# Windows runner, and packaging there needs no Windows toolchain. All on
+# Windows stays possible: run `Build - Windows` (release-windows.yml) by hand,
+# or point release.yml back at it.
 
 on:
   workflow_call:
@@ -121,7 +125,7 @@ jobs:
 
       # rlx-cpu links `openblas` on Windows: upstream's import library (BLAS +
       # LAPACK), copied to the name the linker looks for. The DLL it names,
-      # libopenblas.dll, is shipped by the Windows job.
+      # libopenblas.dll, is shipped by the package job.
       - name: OpenBLAS import library
         run: |
           set -euo pipefail
@@ -154,11 +158,17 @@ jobs:
           cargo xtask build --target "$TARGET" --release --locked --timings
           kill "$monitor"
 
+      # The updater signer, for package (Linux, host build).
+      - name: Build skill-sign
+        run: cargo build --locked -q -p skill-sign
+
       - name: Upload the exe
         uses: actions/upload-artifact@v7
         with:
           name: windows-exe-linux
-          path: target/${{ env.TARGET }}/release/skill-app.exe
+          path: |
+            target/${{ env.TARGET }}/release/skill-app.exe
+            target/debug/skill-sign
           retention-days: 7
 
       - name: Upload cargo build timings
@@ -169,11 +179,196 @@ jobs:
           path: target/cargo-timings/
           retention-days: 30
 
-  windows:
-    name: Sign + package on Windows
+  package:
+    name: Sign + package on Linux
     needs: compile
-    uses: ./.github/workflows/release-windows.yml
-    with:
-      dry_run: ${{ inputs.dry_run }}
-      exe_artifact: windows-exe-linux
-    secrets: inherit
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.dry_run && 'CI-Test' || 'Release' }}
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version_meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # full history so git tag --format can read the annotation
+
+      - uses: ./.github/actions/xtask
+
+      - name: Validate Windows app manifest
+        run: cargo xtask manifest app/manifest.xml
+
+      - name: Resolve version
+        id: version_meta
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF:        ${{ github.ref }}
+          GITHUB_REF_NAME:   ${{ github.ref_name }}
+          DRY_RUN:           ${{ inputs.dry_run || 'false' }}
+        run: cargo xtask ci resolve-version
+
+      # The release key signs the updater zip; the Authenticode .pfx is
+      # optional (both of its secrets, or neither).
+      - name: Verify signing secrets are present
+        if: steps.version_meta.outputs.dry_run != 'true'
+        env:
+          WINDOWS_CERTIFICATE:          ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          SKILL_SIGNING_PRIVATE_KEY:    ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cargo xtask ci verify-secrets SKILL_SIGNING_PRIVATE_KEY
+          if [[ -n "$WINDOWS_CERTIFICATE" && -n "$WINDOWS_CERTIFICATE_PASSWORD" ]]; then
+            echo "HAVE_WINDOWS_CERT=true" >> "$GITHUB_ENV"
+          elif [[ -n "$WINDOWS_CERTIFICATE$WINDOWS_CERTIFICATE_PASSWORD" ]]; then
+            echo "::error::WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD must both be set or both be absent."
+            exit 1
+          else
+            echo "::warning::WINDOWS_CERTIFICATE is not set. The exe and installer are not Authenticode-signed; Windows SmartScreen may warn users."
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-exe-linux
+          path: target
+
+      # makensis (NSIS 3) and osslsigncode; pwsh, zip and unzip are on the image.
+      - name: Install packaging tools
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends nsis osslsigncode
+          makensis -VERSION; echo; osslsigncode --version | head -1; pwsh -v
+
+      - name: OpenBLAS DLL + VC++ runtime
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/OpenBLAS"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/openblas.zip" \
+            "https://github.com/OpenMathLib/OpenBLAS/releases/download/v$OPENBLAS_VERSION/OpenBLAS-$OPENBLAS_VERSION-x64.zip"
+          mkdir -p "$dir" && unzip -q "$RUNNER_TEMP/openblas.zip" -d "$dir"
+          test -f "$dir/bin/libopenblas.dll"
+          echo "OPENBLAS_DLL=$dir/bin/libopenblas.dll" >> "$GITHUB_ENV"
+          cargo xtask ci fetch-vcredist "$RUNNER_TEMP/crt"
+
+      # Authenticode with the release .pfx (RFC 3161 time stamp), in place.
+      - name: Signing helper
+        if: steps.version_meta.outputs.dry_run != 'true' && env.HAVE_WINDOWS_CERT == 'true'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$WINDOWS_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/signing.pfx"
+          echo "SIGNING_PFX=$RUNNER_TEMP/signing.pfx" >> "$GITHUB_ENV"
+
+      - name: Sign the exe
+        if: env.SIGNING_PFX != ''
+        env:
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          f="target/$TARGET/release/skill-app.exe"
+          osslsigncode sign -pkcs12 "$SIGNING_PFX" -pass "$WINDOWS_CERTIFICATE_PASSWORD" \
+            -h sha256 -ts http://timestamp.digicert.com -in "$f" -out "$f.signed"
+          mv "$f.signed" "$f"
+          osslsigncode verify -in "$f" | grep -E 'Signature verification|Timestamp' || true
+
+      - name: Assemble app folder
+        env:
+          VERSION: ${{ steps.version_meta.outputs.version }}
+        run: |
+          cargo xtask assemble --target "$TARGET" --version "$VERSION" \
+            --extra "$OPENBLAS_DLL" --extra-dir "$CRT_REDIST_DIR"
+
+      - name: Package NSIS installer
+        id: nsis
+        run: pwsh -NoProfile -File scripts/create-windows-nsis.ps1 -Target "$TARGET"
+
+      - name: Sign the installer
+        if: env.SIGNING_PFX != ''
+        env:
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          INSTALLER: ${{ steps.nsis.outputs.installer }}
+        run: |
+          set -euo pipefail
+          osslsigncode sign -pkcs12 "$SIGNING_PFX" -pass "$WINDOWS_CERTIFICATE_PASSWORD" \
+            -h sha256 -ts http://timestamp.digicert.com -in "$INSTALLER" -out "$INSTALLER.signed"
+          mv "$INSTALLER.signed" "$INSTALLER"
+          osslsigncode verify -in "$INSTALLER" | grep -E 'Signature verification|Timestamp' || true
+
+      - name: Remove the signing certificate
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.pfx"
+
+      # Stored (zip -0), not Deflate: the Tauri builds up to v0.0.129 have an
+      # updater built without Deflate ("Compression method not supported",
+      # #114), and the installer is compressed already.
+      - name: Updater zip + signature
+        if: steps.version_meta.outputs.dry_run != 'true'
+        env:
+          SKILL_SIGNING_PRIVATE_KEY:          ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SKILL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          INSTALLER: ${{ steps.nsis.outputs.installer }}
+        run: |
+          set -euo pipefail
+          ZIP="${INSTALLER%.exe}.nsis.zip"
+          rm -f "$ZIP" "$ZIP.sig"
+          (cd "$(dirname "$INSTALLER")" && zip -q -0 -X "$ZIP" "$(basename "$INSTALLER")")
+          chmod +x target/debug/skill-sign
+          target/debug/skill-sign "$ZIP"
+          ls -l "$INSTALLER" "$ZIP" "$ZIP.sig"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      # For the test job (and the dry run's download).
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NeuroSkill-Windows-${{ steps.version_meta.outputs.version }}
+          path: ${{ steps.nsis.outputs.installer }}
+          retention-days: 14
+          compression-level: 0
+
+      #   *_x64-setup.exe          — NSIS installer
+      #   *.nsis.zip(.sig)         — updater bundle + signature
+      # release.yml publishes only when every job here passed, test included.
+      - name: Stage release assets
+        if: steps.version_meta.outputs.dry_run != 'true'
+        env:
+          INSTALLER: ${{ steps.nsis.outputs.installer }}
+        run: |
+          cargo xtask ci stage-release-assets \
+            --platform windows-x86_64 --dir release-assets \
+            --updater "$ZIP" --sig-file "$ZIP.sig" "$INSTALLER"
+
+      - name: Upload release assets
+        if: steps.version_meta.outputs.dry_run != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-x86_64
+          path: release-assets/
+          retention-days: 14
+
+  test:
+    name: Install + start on Windows
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # dumpbin and mt.exe for the PE checks.
+      - name: Set up MSVC developer environment
+        uses: ./.github/actions/msvc-env
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: NeuroSkill-Windows-${{ needs.package.outputs.version }}
+          path: installer
+
+      - name: Install, check, start, uninstall
+        shell: powershell
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          $installer = (Get-ChildItem installer -Filter "*-setup.exe" | Select-Object -First 1).FullName
+          & scripts/test-windows-installer.ps1 -Installer $installer -Version $env:VERSION

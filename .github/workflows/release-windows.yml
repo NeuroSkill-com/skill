@@ -1,10 +1,11 @@
 name: Build - Windows
 
-# Builds and signs the Windows release assets on a Windows runner. Since
-# 0.1.5-rc.6 release.yml compiles on Linux instead (release-windows-linux.yml)
-# and calls this with `exe_artifact` for the signing and packaging; run it by
-# hand (Actions → Run workflow) for an all-Windows build. Publishes nothing;
-# dry_run (the default by hand) also skips signing.
+# Builds and signs the Windows release assets on a Windows runner. release.yml
+# builds Windows on Linux instead (release-windows-linux.yml: compile and
+# package there, then an install check on Windows); this stays runnable by
+# hand (Actions → Run workflow) for an all-Windows build to compare against,
+# or as the way back. Publishes nothing; dry_run (the default by hand) also
+# skips signing.
 on:
   workflow_call:
     inputs:
@@ -14,9 +15,9 @@ on:
       linker:
         type: string
         default: link.exe
-      # Name of an artifact holding skill-app.exe compiled elsewhere (the
-      # Linux cross-compile in release-windows-linux.yml): no compile here, the
-      # rest of the job (assemble, start-up check, NSIS, signing) runs on it.
+      # Name of an artifact holding skill-app.exe compiled elsewhere (as
+      # release-windows-linux.yml's compile job uploads it): no compile here,
+      # the rest of the job (assemble, start-up check, NSIS, signing) runs on it.
       exe_artifact:
         type: string
         default: ''
