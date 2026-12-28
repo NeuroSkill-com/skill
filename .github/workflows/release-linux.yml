@@ -17,6 +17,10 @@ on:
         description: 'THREERS_LEAN (.cargo/config.toml sets 1; off builds all of threers)'
         type: boolean
         default: true
+      lto:
+        description: 'Override [profile.release] lto (empty = Cargo.toml; e.g. off, thin, fat)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -93,6 +97,7 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
           CODEGEN_UNITS: ${{ inputs.codegen_units || '' }}
+          LTO: ${{ inputs.lto || '' }}
           LEAN: ${{ inputs.threers_lean == false && '0' || '1' }}
         shell: bash
         run: |
@@ -100,13 +105,22 @@ jobs:
           if [ -n "$CODEGEN_UNITS" ]; then
             export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="$CODEGEN_UNITS"
           fi
+          if [ -n "$LTO" ]; then
+            export CARGO_PROFILE_RELEASE_LTO="$LTO"
+          fi
           # An environment variable overrides the [env] table's.
           export THREERS_LEAN="$LEAN"
-          echo "codegen-units: ${CODEGEN_UNITS:-Cargo.toml}, THREERS_LEAN=$LEAN"
+          echo "codegen-units: ${CODEGEN_UNITS:-Cargo.toml}, lto: ${LTO:-Cargo.toml}, THREERS_LEAN=$LEAN"
           # Shared recipe: the app (linux = CUDA+wgpu, daemon inside) → tty.
           cargo xtask build \
             --target x86_64-unknown-linux-gnu \
             --release --locked --timings
+
+      # What the profile costs in size (compare runs with other inputs).
+      - name: Binary size
+        run: |
+          f=target/x86_64-unknown-linux-gnu/release/skill-app
+          echo "skill-app: $(stat -c %s "$f") bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # ── Upload cargo build timings ─────────────────────────────────────────
       # The --timings flag produces an HTML report showing per-crate compile
