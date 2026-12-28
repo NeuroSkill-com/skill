@@ -1,0 +1,36 @@
+[package]
+name = "skill-app-settings"
+version.workspace = true
+edition = "2024"
+license = "GPL-3.0-only"
+description = "skill-app's Settings page (every tab) and the montage screen it opens."
+publish = false
+
+[dependencies]
+skill-app-core = { path = "../skill-app-core" }
+threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel", "clipboard"] }
+skill-i18n = { path = "../skill-i18n" }
+skill-daemon-common = { path = "../skill-daemon-common" }
+skill-constants = { path = "../skill-constants" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Sorting names as people read them (Ōura beside Oura, not after Z).
+unicode-normalization = "0.1"
+# The shortcuts tab names keys as the global shortcuts do.
+global-hotkey = "0.11"
+qrcodegen = "1.8"
+base64 = "0.23"
+dirs = "7"
+
+[dev-dependencies]
+# Tests write to folders of their own, not the user's (files::test_folder).
+skill-app-core = { path = "../skill-app-core", features = ["test-dirs"] }
+# Tests check the pane names the Permissions tab sends...
+skill-permissions = { path = "../skill-permissions" }
+# ... and that the supported-devices guide resolves every catalog key.
+skill-data = { path = "../skill-data" }
+
+[lints]
+workspace = true

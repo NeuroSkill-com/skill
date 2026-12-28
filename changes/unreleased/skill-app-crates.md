@@ -1,0 +1,4 @@
+### Refactor
+
+- **The app's pages are crates of their own.** `skill-app-core` holds what every page is written against (the shell, actions and routes, the daemon client, widgets, language), `skill-app-settings` the Settings page and its tabs, `skill-app-pages` the other screens; `skill-app` puts them together. A page's own messages are applied by the page (`PageMsg`), and each page's state is kept by type, so the shell no longer names every page. None of the page crates needs the engine, so a release compiles them alongside `skill-daemon`, and a change to one page rebuilds that crate and the app rather than everything. Pages start with `use crate::prelude::*;` and reach their state through `state(s)` / `state_mut(s)`.
+- Tests of the app's crates now write to a temporary folder of their own in every crate (the `test-dirs` feature, on only in tests), never to the user's preferences, crash reports or Downloads.

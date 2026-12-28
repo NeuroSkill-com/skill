@@ -13,6 +13,9 @@ resolver = "2"
 exclude = ["patches/openbci-0.0.2", "xtask"]
 members = [
     "crates/skill-app",
+    "crates/skill-app-core",
+    "crates/skill-app-pages",
+    "crates/skill-app-settings",
     "crates/skill-autostart",
     "crates/skill-calendar",
     "crates/skill-commands",
@@ -494,6 +497,12 @@ opt-level = 3
 debug = 0
 [profile.dev.package.skill-app]
 opt-level = 1
+[profile.dev.package.skill-app-core]
+opt-level = 1
+[profile.dev.package.skill-app-settings]
+opt-level = 1
+[profile.dev.package.skill-app-pages]
+opt-level = 1
 
 # The engine's hot path, sample by sample: band metrics (sample entropy is
 # quadratic in the window), the recording writer, the database. Unoptimised,
@@ -517,27 +526,45 @@ opt-level = 1
 
 # ── Release profile ──────────────────────────────────────────────────────────
 [profile.release]
-# Built for size as well as speed: every shipped binary is this profile.
-#   * lto = "thin"         — cross-crate optimisation, in parallel and in a
-#                            fraction of fat LTO's memory
-#   * codegen-units = 1    — 16 (0.1.5-rc.5) made release builds slower, not
-#                            faster: thin LTO then has 16x the modules to
-#                            import between and optimise, so skill-app's
-#                            final unit took 17.2-17.4 min instead of 9.4 on
-#                            the Linux release runner, and the crates before
-#                            it gained nothing (20.8 vs 18.1 min; a 4-core
-#                            runner is already kept busy by crates side by
-#                            side). Whole compile 38.0 vs 27.5 min (dry runs
-#                            2026-12-27). It only helps with idle cores to
-#                            spare, as on a 14-core Mac building one crate.
+# Every shipped binary is this profile.
+#   * lto = "off"          — measured on the Linux release runner (2026-12-27,
+#                            same commit): thin LTO took skill-app's final
+#                            step to 13.3 min against 1.7 without, about 39
+#                            min of compile against 33, and made the binary
+#                            larger, not smaller (243.7 vs 235.5 MB). Without
+#                            it the dependencies take longer (each makes its
+#                            own machine code: ~31 min against ~25), but they
+#                            keep all 4 cores busy, where LTO ran on one.
+#                            Generic and #[inline] code is still optimised
+#                            into its callers across crates.
+#   * codegen-units = 1    — the best code per crate; 16 (0.1.5-rc.5) made
+#                            the release compile slower (38.0 vs 27.5 min with
+#                            thin LTO): a 4-core runner is already kept busy
+#                            by crates side by side.
 #   * strip = "symbols"    — drops the symbol table (macOS ~50 MB, Linux ~70 MB
 #                            of a ~230-290 MB binary; Windows keeps symbols in
 #                            a separate .pdb, so it gains little here)
-# Thin, not fat (measured 2026-12-26, macOS arm64 app, clean builds): fat LTO
-# made the binary 7.7% smaller (225 vs 243 MB) but peaked at 20.7-27.6 GB in
-# skill-app's final step — more than a 16 GB CI runner, which was killed there
-# — and took 44 min to thin's 22 (final step 24.4 vs 6.3 min, 12.3 GB).
+# Fat LTO (measured 2026-12-26, macOS arm64 app): 7.7% smaller than thin (225
+# vs 243 MB) but peaked at 20.7-27.6 GB in skill-app's final step, more than a
+# 16 GB CI runner, and took 44 min to thin's 22.
 # Backtraces from a release build show addresses rather than function names.
-lto           = "thin"
+lto           = "off"
 codegen-units = 1
 strip         = "symbols"
+
+# The crates a release waits on last, each on one core with 1 (LTO off,
+# 2026-12-27 Linux runner: skill-daemon 3.6 min, then skill-app 1.7): split
+# for all 4. All glue (HTTP routes, the UI); the hot code (inference, signal
+# processing, queries) is in crates that keep 1. The app's pages are crates
+# of their own (skill-app-core, -settings, -pages): none needs skill-daemon,
+# so they compile beside it, and only skill-app's own ~8k lines wait for it.
+[profile.release.package.skill-daemon]
+codegen-units = 16
+[profile.release.package.skill-app]
+codegen-units = 16
+[profile.release.package.skill-app-core]
+codegen-units = 16
+[profile.release.package.skill-app-settings]
+codegen-units = 16
+[profile.release.package.skill-app-pages]
+codegen-units = 16

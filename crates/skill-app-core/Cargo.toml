@@ -1,0 +1,45 @@
+[package]
+name = "skill-app-core"
+version.workspace = true
+edition = "2024"
+license = "GPL-3.0-only"
+description = "What skill-app's pages are written against: the shell (no page in it), actions and routes, the daemon client, the widgets, the language. No engine: it compiles beside skill-daemon."
+publish = false
+
+[dependencies]
+# The same threers as skill-app (see its Cargo.toml).
+threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel", "clipboard"] }
+skill-i18n = { path = "../skill-i18n" }
+skill-daemon-common = { path = "../skill-daemon-common" }
+skill-constants = { path = "../skill-constants" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+# HTTP to the daemon on 127.0.0.1, and HTTPS (rustls) for updates from GitHub.
+ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
+# The daemon's events (a WebSocket on 127.0.0.1): no TLS.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# Markdown (changelog, help, chat replies), parsed only: no HTML out.
+pulldown-cmark = { version = "0.13", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+arboard = { version = "3", default-features = false }
+# Updates: the signed manifest and archive (minisign), unpacked in place.
+minisign-verify = "0.3"
+base64 = "0.23"
+flate2 = "1"
+tar = "0.4"
+semver = "1"
+dirs = "7"
+zip = { workspace = true }
+log = "0.4"
+
+[features]
+# Tests' own folders in place of the user's (see files::test_folder). Only
+# for the app crates' dev-dependencies: never on in a build that ships.
+test-dirs = []
+
+[dev-dependencies]
+# ... that the supported-devices photos resolve every catalog key.
+skill-data = { path = "../skill-data" }
+
+[lints]
+workspace = true

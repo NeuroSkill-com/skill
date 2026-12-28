@@ -118,6 +118,9 @@ const TIER1_CRATES: [&str; 5] = ["skill-constants", "skill-eeg", "skill-tools", 
 
 /// `-p` flags for the workspace crates a push touches, the standalone crates
 /// (own [workspace], e.g. skill-viz3d), and whether the root manifest/lock is.
+/// The desktop app: its pages and what they share, and the app itself.
+const APP_CRATES: [&str; 4] = ["skill-app-core", "skill-app-settings", "skill-app-pages", "skill-app"];
+
 fn pushed_crates(s: &Scope) -> (Vec<String>, Vec<String>, bool) {
     let re = Regex::new(r"^crates/(skill-[^/]+)/").unwrap();
     let ws = Regex::new(r"(?m)^\[workspace\]").unwrap();
@@ -134,11 +137,23 @@ fn pushed_crates(s: &Scope) -> (Vec<String>, Vec<String>, bool) {
             app = true;
         }
     }
+    // The app's crates test each other: its shell tests drive every page.
+    if crates.iter().any(|c| c.starts_with("skill-app")) {
+        crates.extend(APP_CRATES.iter().map(|c| c.to_string()));
+    }
     (
         crates.into_iter().flat_map(|c| ["-p".to_string(), c]).collect(),
         standalone.into_iter().collect(),
         app,
     )
+}
+
+/// `-p` for each of [`APP_CRATES`].
+fn app_flags() -> Vec<String> {
+    APP_CRATES
+        .iter()
+        .flat_map(|c| ["-p".to_string(), c.to_string()])
+        .collect()
 }
 
 fn with(base: &[&str], extra: &[String], tail: &[&str]) -> Action {
@@ -386,16 +401,11 @@ fn steps() -> Vec<Step> {
                             ));
                         }
                         if app {
-                            acts.push(cmd(&[
-                                "cargo",
-                                "clippy",
-                                "--locked",
-                                "-p",
-                                "skill-app",
-                                "--",
-                                "-D",
-                                "warnings",
-                            ]));
+                            acts.push(with(
+                                &["cargo", "clippy", "--locked"],
+                                &app_flags(),
+                                &["--", "-D", "warnings"],
+                            ));
                         }
                     }
                     if s.pushed_matching("^xtask/") {
@@ -432,7 +442,7 @@ fn steps() -> Vec<Step> {
                             acts.push(with(&["cargo", "test", "--locked"], &flags, &[]));
                         }
                         if app {
-                            acts.push(cmd(&["cargo", "test", "--locked", "-p", "skill-app"]));
+                            acts.push(with(&["cargo", "test", "--locked"], &app_flags(), &[]));
                         }
                         Plan::Run(acts)
                     }
@@ -935,7 +945,22 @@ pub fn cross(args: Vec<String>) -> Result<()> {
             "Windows daemon",
             &["-p", "skill-daemon", "--features", "windows"],
         ),
-        ("app", "Windows app", &["-p", "skill-app", "--features", "windows"]),
+        (
+            "app",
+            "Windows app",
+            &[
+                "-p",
+                "skill-app",
+                "-p",
+                "skill-app-core",
+                "-p",
+                "skill-app-settings",
+                "-p",
+                "skill-app-pages",
+                "--features",
+                "skill-app/windows",
+            ],
+        ),
     ];
     let only = match args.as_slice() {
         [] => None,

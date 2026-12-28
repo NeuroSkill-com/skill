@@ -1,0 +1,27 @@
+[package]
+name = "skill-app-pages"
+version.workspace = true
+edition = "2024"
+license = "GPL-3.0-only"
+description = "skill-app's screens but Settings: Live, Ask, Find, History, Compare, Labels, Help and the rest."
+publish = false
+
+[dependencies]
+skill-app-core = { path = "../skill-app-core" }
+skill-app-settings = { path = "../skill-app-settings" }
+threers = { git = "https://github.com/eugenehp/threers.git", branch = "main", default-features = false, features = ["render", "ui", "sketch", "accessibility", "parallel", "clipboard"] }
+skill-i18n = { path = "../skill-i18n" }
+skill-daemon-common = { path = "../skill-daemon-common" }
+serde_json = { workspace = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+base64 = "0.23"
+
+[dev-dependencies]
+# Tests write to folders of their own, not the user's (files::test_folder).
+skill-app-core = { path = "../skill-app-core", features = ["test-dirs"] }
+# Tests check the virtual device presets it sends.
+skill-lsl = { path = "../skill-lsl" }
+skill-constants = { path = "../skill-constants" }
+
+[lints]
+workspace = true

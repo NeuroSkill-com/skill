@@ -80,7 +80,7 @@ fn run(s: &mut Shell, id: &str) {
         }
         Some((_, id)) => {
             if let Some(tab) = Tab::parse(id) {
-                s.settings_msg(settings::Msg::Tab(tab));
+                s.msg(settings::Msg::Tab(tab));
                 s.navigate(Route::Settings);
             }
         }

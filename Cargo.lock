@@ -14041,6 +14041,9 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "skill-app-core",
+ "skill-app-pages",
+ "skill-app-settings",
  "skill-autostart",
  "skill-constants",
  "skill-daemon",
@@ -14060,6 +14063,70 @@ dependencies = [
  "ureq 3.5.2",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "skill-app-core"
+version = "0.1.5-rc.7"
+dependencies = [
+ "arboard",
+ "base64 0.23.1",
+ "chrono",
+ "dirs 7.0.0",
+ "flate2",
+ "log",
+ "minisign-verify",
+ "pulldown-cmark",
+ "semver",
+ "serde",
+ "serde_json",
+ "skill-constants",
+ "skill-daemon-common",
+ "skill-data",
+ "skill-i18n",
+ "tar",
+ "threers",
+ "tungstenite 0.30.0",
+ "ureq 3.5.2",
+ "zip",
+]
+
+[[package]]
+name = "skill-app-pages"
+version = "0.1.5-rc.7"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "serde_json",
+ "skill-app-core",
+ "skill-app-settings",
+ "skill-constants",
+ "skill-daemon-common",
+ "skill-i18n",
+ "skill-lsl",
+ "threers",
+]
+
+[[package]]
+name = "skill-app-settings"
+version = "0.1.5-rc.7"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "dirs 7.0.0",
+ "global-hotkey",
+ "qrcodegen",
+ "serde",
+ "serde_json",
+ "skill-app-core",
+ "skill-constants",
+ "skill-daemon-common",
+ "skill-data",
+ "skill-i18n",
+ "skill-permissions",
+ "threers",
+ "tungstenite 0.30.0",
+ "unicode-normalization",
 ]
 
 [[package]]

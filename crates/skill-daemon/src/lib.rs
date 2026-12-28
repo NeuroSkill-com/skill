@@ -769,6 +769,11 @@ pub fn keep_settings_for_new_version(skill_dir: &std::path::Path, version: &str)
     std::fs::copy(&settings, &copy).ok().map(|_| copy)
 }
 
+/// The address [`serve`] binds: `SKILL_DAEMON_ADDR`, or 127.0.0.1:18444.
+pub fn address() -> std::net::SocketAddr {
+    handlers::daemon_addr()
+}
+
 pub fn skill_data_dir() -> PathBuf {
     std::env::var("SKILL_DATA_DIR")
         .map(PathBuf::from)

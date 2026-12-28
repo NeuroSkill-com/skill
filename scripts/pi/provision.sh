@@ -36,4 +36,4 @@ ssh "$host" "mkdir -p $dest"
 tar --exclude=./target --exclude=./node_modules --exclude=./.git -czf - . \
   | ssh "$host" "tar -xzf - -C $dest"
 ssh "$host" "cd $dest && . \$HOME/.cargo/env && cargo check --locked -p skill-app --features linux \
-  && cargo test --locked -p skill-app -p skill-history -p skill-daemon-common -p skill-i18n"
+  && cargo test --locked -p skill-app -p skill-app-core -p skill-app-settings -p skill-app-pages -p skill-history -p skill-daemon-common -p skill-i18n"

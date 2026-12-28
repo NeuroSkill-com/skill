@@ -1,264 +1,54 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The screens. Each is a `model` (what it shows, from a [`Snapshot`] alone,
-//! compared to skip redraws) and a `render` (the model as UI). A screen not
-//! ported yet says so; the Tauri app keeps it until it is.
+//! The screens, put together: every page's state, a screen's model (what it
+//! shows, compared to skip redraws) and its render. The pages are in
+//! `skill-app-pages` and `skill-app-settings`; what they share in
+//! `skill-app-core`.
 
-pub mod ask_dropdown;
-pub mod body;
-pub mod calibration_run;
-pub mod chat;
-pub mod chat_settings;
-pub mod compare;
-pub mod dashboard;
-pub mod downloads;
-pub mod focus_timer;
-pub mod head3d;
-pub mod help;
-pub mod help_electrodes;
-pub mod help_refs;
-pub mod history;
-pub mod label_entry;
-pub mod labels;
-pub mod live_devices;
-pub mod live_now;
-pub mod montage;
-pub mod onboarding;
-pub mod scatter3d;
-pub mod search;
-pub mod settings;
-pub mod ssvep;
-pub mod umap;
-pub mod virtual_devices;
-pub mod whats_new;
+pub use skill_app_pages::pages::*;
 
 use threers::ui::input::Input;
 use threers::ui::{NodeId, Ui};
 
-use crate::daemon::{Needs, Request};
+use crate::daemon::Request;
 use crate::i18n::t;
 use crate::shell::Shell;
 use crate::widgets::{self};
 
-/// What a button on a page does.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Action {
-    /// Ask the daemon.
-    Daemon(Request),
-    /// Something on the Labels page.
-    Labels(labels::Msg),
-    WhatsNew(whats_new::Msg),
-    Help(help::Msg),
-    Settings(settings::Msg),
-    Onboarding(onboarding::Msg),
-    Chat(chat::Msg),
-    History(history::Msg),
-    Search(search::Msg),
-    Compare(compare::Msg),
-    CalibrationRun(calibration_run::Msg),
-    VirtualDevices(virtual_devices::Msg),
-    FocusTimer(focus_timer::Msg),
-    Ssvep(ssvep::Msg),
-    LabelEntry(label_entry::Msg),
-    Montage(montage::Msg),
-    /// Open another screen.
-    Navigate(Route),
-    /// Light to dark or back (the title bar's moon).
-    ToggleTheme,
+/// Every page's state, new.
+pub fn states() -> crate::shell::PageStates {
+    crate::shell::PageStates::default()
+        .with(labels::State::default())
+        .with(dashboard::State::default())
+        .with(help::State::default())
+        .with(whats_new::State::new())
+        .with(settings::State::default())
+        .with(onboarding::State::default())
+        .with(chat::State::default())
+        .with(history::State::default())
+        .with(search::State::default())
+        .with(compare::State::default())
+        .with(calibration_run::State::default())
+        .with(virtual_devices::State::default())
+        .with(focus_timer::State::default())
+        .with(ssvep::State::default())
+        .with(label_entry::State::default())
+        .with(montage::State::default())
 }
 
-/// Every screen of the Tauri app (src/routes), in sidebar order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Route {
-    Dashboard,
-    Chat,
-    History,
-    Search,
-    Labels,
-    Compare,
-    Calibration,
-    Ssvep,
-    FocusTimer,
-    VirtualDevices,
-    Downloads,
-    Settings,
-    Help,
-    WhatsNew,
-    About,
-    /// First-run setup: not in the sidebar, opened at start when needed.
-    Onboarding,
-    /// Adding a label (the Tauri app's label window): not in the sidebar;
-    /// the label shortcut and Labels' New label open it.
-    Label,
-    /// Montages: not in the sidebar; Settings and a recording in History open it.
-    Montage,
-    /// Settings → Raw signal in a window of its own (its Pop out).
-    Signal,
-}
-
-impl Route {
-    /// The screens ⌘1…⌘9 open, in order: the title bar's four as it shows
-    /// them (Live, Find, Ask, History), then the rest of [`Route::ALL`].
-    pub fn numbered() -> Vec<Route> {
-        let main = crate::shell::MAIN;
-        main.into_iter()
-            .chain(Route::ALL.into_iter().filter(|r| !main.contains(r)))
-            .collect()
+/// What to read once when the screen opens.
+pub fn on_enter(route: Route) -> Vec<Request> {
+    match route {
+        Route::Labels => labels::on_enter(),
+        Route::Chat => chat::on_enter(),
+        Route::History => history::on_enter(),
+        Route::Search => search::on_enter(),
+        Route::Compare => compare::on_enter(),
+        Route::Calibration => calibration_run::on_enter(),
+        Route::VirtualDevices => virtual_devices::on_enter(),
+        Route::Ssvep => ssvep::on_enter(),
+        Route::Dashboard => vec![settings::devices::read_auto()],
+        _ => vec![],
     }
-
-    pub const ALL: [Route; 15] = [
-        Route::Dashboard,
-        Route::Chat,
-        Route::History,
-        Route::Search,
-        Route::Labels,
-        Route::Compare,
-        Route::Calibration,
-        Route::Ssvep,
-        Route::FocusTimer,
-        Route::VirtualDevices,
-        Route::Downloads,
-        Route::Settings,
-        Route::Help,
-        Route::WhatsNew,
-        Route::About,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Route::Dashboard => "Dashboard",
-            Route::Chat => "Chat",
-            Route::History => "History",
-            Route::Search => "Search",
-            Route::Labels => "Labels",
-            Route::Compare => "Compare",
-            Route::Calibration => "Calibration",
-            Route::Ssvep => "SSVEP / cVEP",
-            Route::FocusTimer => "Focus timer",
-            Route::VirtualDevices => "Virtual devices",
-            Route::Downloads => "Downloads",
-            Route::Settings => "Settings",
-            Route::Help => "Help",
-            Route::WhatsNew => "What's new",
-            Route::About => "About",
-            Route::Onboarding => "Setup",
-            Route::Label => "Add label",
-            Route::Montage => "Montage",
-            Route::Signal => "Raw signal",
-        }
-    }
-
-    /// The name shown for it, in the current language: the Tauri app's own
-    /// window titles and shell names, without "{app} – ".
-    pub fn title(self) -> String {
-        let key = match self {
-            Route::Dashboard => "shell.live",
-            Route::Chat => "shell.ask",
-            Route::History => "shell.history",
-            Route::Search => "shell.find",
-            Route::Labels => "window.title.labels",
-            Route::Compare => "window.title.compare",
-            Route::Calibration => "window.title.calibration",
-            Route::Ssvep => "window.title.ssvep",
-            Route::FocusTimer => "window.title.focusTimer",
-            Route::VirtualDevices => "window.title.virtualDevices",
-            Route::Downloads => "downloads.windowTitle",
-            Route::Settings => "window.title.settings",
-            Route::Help => "window.title.help",
-            Route::WhatsNew => "whatsNew.title",
-            Route::About => "window.title.about",
-            Route::Onboarding => "window.title.onboarding",
-            Route::Label => "window.title.label",
-            Route::Montage => "settings.montage",
-            Route::Signal => "settingsTabs.signal",
-        };
-        let t = t(key);
-        if t == key {
-            return self.label().to_string();
-        }
-        strip_app(&t)
-    }
-
-    /// The Svelte route it replaces.
-    pub fn web_route(self) -> &'static str {
-        match self {
-            Route::Dashboard => "/",
-            Route::Chat => "/chat",
-            Route::History => "/history",
-            Route::Search => "/search",
-            Route::Labels => "/labels",
-            Route::Compare => "/compare",
-            Route::Calibration => "/calibration",
-            Route::Ssvep => "/ssvep",
-            Route::FocusTimer => "/focus-timer",
-            Route::VirtualDevices => "/virtual-devices",
-            Route::Downloads => "/downloads",
-            Route::Settings => "/settings",
-            Route::Help => "/help",
-            Route::WhatsNew => "/whats-new",
-            Route::About => "/about",
-            Route::Onboarding => "/onboarding",
-            Route::Label => "/label",
-            Route::Montage => "/montage",
-            Route::Signal => "/signal",
-        }
-    }
-
-    /// What the daemon worker polls while this screen shows.
-    pub fn needs(self) -> Needs {
-        Needs {
-            downloads: self == Route::Downloads,
-            reads: match self {
-                // Chat shows whether the LLM server is up.
-                // Chat: whether the LLM server is up, and the brain state for
-                // the EEG block.
-                Route::Chat => vec![crate::daemon::polled::LLM_STATUS, crate::daemon::polled::LATEST_BANDS],
-                // The dashboard, what the brain is doing.
-                Route::Dashboard => vec![crate::daemon::polled::LATEST_BANDS, crate::daemon::polled::DEVICES],
-                // Setup: the devices about, to pair.
-                Route::Onboarding => vec![crate::daemon::polled::DEVICES],
-                _ => vec![],
-            },
-        }
-    }
-
-    /// What to read once when the screen opens.
-    pub fn on_enter(self) -> Vec<Request> {
-        match self {
-            Route::Labels => labels::on_enter(),
-            Route::Chat => chat::on_enter(),
-            Route::History => history::on_enter(),
-            Route::Search => search::on_enter(),
-            Route::Compare => compare::on_enter(),
-            Route::Calibration => calibration_run::on_enter(),
-            Route::VirtualDevices => virtual_devices::on_enter(),
-            Route::Ssvep => ssvep::on_enter(),
-            Route::Dashboard => vec![settings::devices::read_auto()],
-            _ => vec![],
-        }
-    }
-
-    /// From a route name on the command line (`dashboard`, `focus-timer`, `/chat`).
-    pub fn parse(s: &str) -> Option<Route> {
-        let s = s.trim_start_matches('/');
-        if s.is_empty() || s.eq_ignore_ascii_case("dashboard") {
-            return Some(Route::Dashboard);
-        }
-        Route::ALL
-            .into_iter()
-            .chain([Route::Onboarding, Route::Label, Route::Montage, Route::Signal])
-            .find(|r| r.web_route().trim_start_matches('/') == s || r.label().eq_ignore_ascii_case(s))
-    }
-}
-
-/// A window title without the app's name in front: "{app} – Hilfe" → "Hilfe";
-/// "About {app}" keeps it, named.
-pub fn strip_app(title: &str) -> String {
-    let rest = title
-        .strip_prefix("{app}")
-        .map(|r| r.trim_start_matches([' ', '-', '–', '—', ':']))
-        .filter(|r| !r.is_empty())
-        .unwrap_or(title);
-    rest.replace("{app}", "NeuroSkill")
 }
 
 /// What a screen shows; equal models draw the same.
@@ -288,10 +78,17 @@ pub enum Model {
 pub fn model(route: Route, shell: &Shell) -> Model {
     let snap = shell.snapshot();
     match route {
-        Route::Labels => Model::Labels(Box::new(labels::model(&shell.labels, snap.action_error.as_deref()))),
-        Route::WhatsNew => Model::WhatsNew(whats_new::model(&shell.whats_new)),
-        Route::Help => Model::Help(help::model(&shell.help, snap.status.as_ref())),
-        Route::Settings => Model::Settings(Box::new(settings::model(&shell.settings, snap, &shell.app_info))),
+        Route::Labels => Model::Labels(Box::new(labels::model(
+            crate::pages::labels::state(shell),
+            snap.action_error.as_deref(),
+        ))),
+        Route::WhatsNew => Model::WhatsNew(whats_new::model(crate::pages::whats_new::state(shell))),
+        Route::Help => Model::Help(help::model(crate::pages::help::state(shell), snap.status.as_ref())),
+        Route::Settings => Model::Settings(Box::new(settings::model(
+            crate::pages::settings::state(shell),
+            snap,
+            &shell.app_info,
+        ))),
         Route::Dashboard => Model::Dashboard(Box::new(dashboard::Model {
             crashed: shell.app_info.crashed.clone(),
             foreign_engine: shell
@@ -299,42 +96,46 @@ pub fn model(route: Route, shell: &Shell) -> Model {
                 .foreign_engine
                 .clone()
                 .map(|v| (v, shell.app_info.taking_over)),
-            ..dashboard::model(&shell.dashboard, snap, &shell.settings.devices.auto_off)
+            ..dashboard::model(
+                crate::pages::dashboard::state(shell),
+                snap,
+                &crate::pages::settings::state(shell).devices.auto_off,
+            )
         })),
         Route::Label => Model::LabelEntry(Box::new(label_entry::model(
-            &shell.label_entry,
+            crate::pages::label_entry::state(shell),
             chrono::Utc::now().timestamp(),
         ))),
         Route::Ssvep => Model::Ssvep(Box::new(ssvep::model(
-            &shell.ssvep,
+            crate::pages::ssvep::state(shell),
             snap.status.as_ref().is_some_and(|s| s.state == "connected"),
         ))),
-        Route::Montage => Model::Montage(Box::new(montage::model(&shell.montage))),
+        Route::Montage => Model::Montage(Box::new(montage::model(crate::pages::montage::state(shell)))),
         Route::Signal => Model::Signal(Box::new(settings::signal::Model {
             own_window: true,
             ..settings::signal::model(snap.status.as_ref())
         })),
         Route::FocusTimer => Model::FocusTimer(Box::new(focus_timer::Model {
             own_window: shell.compact,
-            ..focus_timer::model(&shell.focus_timer, std::time::Instant::now())
+            ..focus_timer::model(crate::pages::focus_timer::state(shell), std::time::Instant::now())
         })),
         Route::VirtualDevices => Model::VirtualDevices(Box::new(virtual_devices::model(
-            &shell.virtual_devices,
+            crate::pages::virtual_devices::state(shell),
             snap.status.as_ref(),
         ))),
         Route::Calibration => Model::CalibrationRun(Box::new(calibration_run::model(
-            &shell.calibration_run,
+            crate::pages::calibration_run::state(shell),
             snap.status.as_ref().is_some_and(|s| s.state == "connected"),
         ))),
-        Route::Compare => Model::Compare(Box::new(compare::model(&shell.compare))),
-        Route::Search => Model::Search(Box::new(search::model(&shell.search))),
-        Route::History => Model::History(Box::new(history::model(&shell.history))),
+        Route::Compare => Model::Compare(Box::new(compare::model(crate::pages::compare::state(shell)))),
+        Route::Search => Model::Search(Box::new(search::model(crate::pages::search::state(shell)))),
+        Route::History => Model::History(Box::new(history::model(crate::pages::history::state(shell)))),
         Route::Chat => Model::Chat(Box::new(chat::model(
-            &shell.chat,
+            crate::pages::chat::state(shell),
             snap.read(crate::daemon::polled::LLM_STATUS),
         ))),
         Route::Onboarding => Model::Onboarding(Box::new(onboarding::model(
-            &shell.onboarding,
+            crate::pages::onboarding::state(shell),
             snap.status.as_ref(),
             snap.read(crate::daemon::polled::DEVICES),
         ))),
@@ -416,57 +217,4 @@ fn about(daemon: Option<&str>) -> Vec<widgets::El> {
                 .map(|r| threers::ui::view::button(r.title(), move |s: &mut Shell| s.navigate(r))),
         ),
     ]
-}
-
-#[cfg(test)]
-pub mod tests {
-    use super::*;
-    use crate::daemon::{Connection, Snapshot};
-    use skill_daemon_common::{StatusResponse, VersionResponse};
-
-    pub fn connected() -> Snapshot {
-        Snapshot {
-            base_url: "http://127.0.0.1:18444".into(),
-            connection: Connection::Connected,
-            version: Some(VersionResponse {
-                daemon: "skill-daemon".into(),
-                protocol_version: skill_daemon_common::PROTOCOL_VERSION,
-                daemon_version: "0.1.3".into(),
-            }),
-            status: Some(StatusResponse {
-                state: "connected".into(),
-                device_name: Some("Muse S".into()),
-                device_kind: "muse".into(),
-                battery: 81.0,
-                eeg_channel_count: 4,
-                eeg_sample_rate_hz: 256.0,
-                sample_count: 1024,
-                channel_names: vec!["TP9".into(), "AF7".into(), "AF8".into(), "TP10".into()],
-                channel_quality: vec!["good".into(), "good".into(), "fair".into(), "good".into()],
-                ..StatusResponse::default()
-            }),
-            latency_ms: Some(3),
-            ..Snapshot::default()
-        }
-    }
-
-    #[test]
-    fn every_route_parses_from_its_web_path() {
-        for r in Route::ALL {
-            assert_eq!(Route::parse(r.web_route()), Some(r), "{r:?}");
-        }
-        assert_eq!(Route::parse("focus-timer"), Some(Route::FocusTimer));
-        assert_eq!(Route::parse("nope"), None);
-    }
-
-    #[test]
-    fn titles_drop_the_app_name_in_every_language() {
-        assert_eq!(strip_app("{app} – Help"), "Help");
-        assert_eq!(strip_app("{app} - Hilfe"), "Hilfe");
-        assert_eq!(strip_app("Über {app}"), "Über NeuroSkill");
-        assert_eq!(strip_app("Fokus-Timer"), "Fokus-Timer");
-        for r in Route::ALL {
-            assert!(!r.title().contains("{app}"), "{r:?}");
-        }
-    }
 }

@@ -8,6 +8,7 @@
 //! a step presses is really done: point it at a daemon made for trying out.
 //! Only speech is not: what would be spoken is printed.
 
+use crate::app_shell::ShellApp;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -248,7 +249,7 @@ pub fn run(
     let (mut ui, mut input) = (Ui::new(), Input::new());
     let mut shell = Shell::build(&mut ui, &mut input, route, Some(muted(worker)));
     if let Some(tab) = settings_tab {
-        shell.settings_msg(crate::pages::settings::Msg::Tab(tab));
+        shell.msg(crate::pages::settings::Msg::Tab(tab));
     }
     let mut d = Driver {
         ui,
@@ -331,14 +332,18 @@ impl Driver {
         if let Some(t) = &p.theme {
             info.theme = t.clone();
         }
-        let (route, tab, worker) = (self.shell.route, self.shell.settings.tab, self.shell.worker());
+        let (route, tab, worker) = (
+            self.shell.route,
+            crate::pages::settings::state_mut(&mut self.shell).tab,
+            self.shell.worker(),
+        );
         let snapshot = self.shell.snapshot().clone();
         // (as the window: the focus and the scroll where they were)
         let focus = self.shell.focus_place(&self.ui, &self.input);
-        let scrolled = crate::shell::scroll_places(&self.ui);
+        let scrolled = crate::app_shell::scroll_places(&self.ui);
         (self.ui, self.input) = (Ui::new(), Input::new());
         self.shell = Shell::build(&mut self.ui, &mut self.input, route, worker);
-        self.shell.settings_msg(crate::pages::settings::Msg::Tab(tab));
+        self.shell.msg(crate::pages::settings::Msg::Tab(tab));
         self.shell.set_info(&mut self.ui, &mut self.input, info);
         self.shell.apply(&mut self.ui, &mut self.input, snapshot);
         if let Some(f) = focus {
@@ -495,7 +500,7 @@ impl Driver {
             Step::Open(route, tab) => {
                 self.shell.navigate(*route);
                 if let Some(tab) = tab {
-                    self.shell.settings_msg(crate::pages::settings::Msg::Tab(*tab));
+                    self.shell.msg(crate::pages::settings::Msg::Tab(*tab));
                 }
                 self.frame();
             }

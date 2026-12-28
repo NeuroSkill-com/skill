@@ -17,7 +17,8 @@ use tokio::sync::oneshot;
 
 pub struct Embedded {
     stop: Option<oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    /// Ends with why the daemon did not serve (the address taken, most often).
+    thread: Option<JoinHandle<Result<(), String>>>,
 }
 
 /// Starts the daemon on its own thread.
@@ -32,7 +33,10 @@ pub fn start() -> std::io::Result<Embedded> {
         }
         let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
             Ok(rt) => rt,
-            Err(e) => return log::error!("daemon runtime: {e}"),
+            Err(e) => {
+                log::error!("daemon runtime: {e}");
+                return Err(format!("daemon runtime: {e}"));
+            }
         };
         let interrupted = Arc::new(AtomicBool::new(false));
         let flag = interrupted.clone();
@@ -57,9 +61,10 @@ pub fn start() -> std::io::Result<Embedded> {
                 _ = terminated => flag.store(true, Ordering::SeqCst),
             }
         };
-        if let Err(e) = rt.block_on(skill_daemon::serve(shutdown)) {
+        let served = rt.block_on(skill_daemon::serve(shutdown)).map_err(|e| format!("{e:#}"));
+        if let Err(e) = &served {
             // Most often: another daemon already has the address.
-            log::warn!("in-app daemon not started ({e:#}); using the one already running");
+            log::warn!("in-app daemon not started ({e}); using the one already running");
         }
         // The daemon has shut down (recording closed, LLM stopped). Work still
         // on the blocking pool (a UMAP layout, a search, an embedding) is not
@@ -70,6 +75,7 @@ pub fn start() -> std::io::Result<Embedded> {
             // The daemon has shut down properly; the window goes with it.
             std::process::exit(130);
         }
+        served
     })?;
     Ok(Embedded {
         stop: Some(tx),
@@ -93,6 +99,16 @@ impl Embedded {
     /// Its thread has ended (shut down, or never started).
     pub fn finished(&self) -> bool {
         self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
+
+    /// Waits until the daemon has shut down: `Err` with why when it did not
+    /// serve at all. (Ctrl-C or SIGTERM end the process from its thread.)
+    pub fn wait(mut self) -> Result<(), String> {
+        match self.thread.take().map(JoinHandle::join) {
+            Some(Ok(served)) => served,
+            Some(Err(_)) => Err("the daemon's thread panicked".into()),
+            None => Ok(()),
+        }
     }
 
     /// Asks the daemon to shut down and waits up to `timeout` for it.

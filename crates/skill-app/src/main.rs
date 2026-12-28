@@ -22,28 +22,24 @@
 // terminal instead: see `attach_parent_console`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// What pages are written against, at the paths they use.
+use skill_app_core::{daemon, events, i18n, paint, shell, single, updater, widgets};
+
+mod app_shell;
 mod crash;
-mod daemon;
 mod desktop;
 mod drive;
 mod embedded;
 mod engine;
-mod events;
-mod format;
-mod i18n;
+#[cfg(test)]
+mod live_tests;
 #[cfg(target_os = "macos")]
 mod mac_links;
-mod markdown;
 mod pages;
-mod paint;
 mod palette;
-mod photos;
 mod places;
-mod shell;
-mod single;
-mod updater;
-mod widgets;
 
+use crate::app_shell::ShellApp;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -118,6 +114,8 @@ struct Args {
     scale: f32,
     /// Don't start the daemon in this process: use one already running.
     external_daemon: bool,
+    /// `--headless`: the engine alone, no window.
+    headless: bool,
     /// `--lang` (or `SKILL_LANG`) chose the language: the daemon's setting
     /// does not override it.
     lang_given: bool,
@@ -135,6 +133,7 @@ fn parse_args() -> Result<Args, String> {
         size: (1100, 720),
         scale: 1.0,
         external_daemon: false,
+        headless: false,
         lang_given: std::env::var_os("SKILL_LANG").is_some(),
         link: None,
     };
@@ -179,6 +178,7 @@ fn parse_args() -> Result<Args, String> {
                     .ok_or("--scale is 0.5 to 4")?;
             }
             "--external-daemon" => args.external_daemon = true,
+            "--headless" => args.headless = true,
             // A `neuroskill://` link (a widget tap, a browser extension pairing):
             // Windows and Linux pass it as an argument; macOS as an Apple Event.
             link if single::is_link(link) => {
@@ -189,13 +189,18 @@ fn parse_args() -> Result<Args, String> {
             "-h" | "--help" => {
                 println!(
                     "skill-app [--route NAME] [--lang CODE] [--external-daemon] [neuroskill://…] \
-                     [--snapshot OUT.png [--size WxH] [--scale N] [--do STEP]…]\n{}",
+                     [--snapshot OUT.png [--size WxH] [--scale N] [--do STEP]…]\n\
+                     skill-app --headless   the engine alone, no window: its HTTP API on \
+                     SKILL_DAEMON_ADDR (127.0.0.1:18444); Ctrl-C stops it\n{}",
                     drive::USAGE
                 );
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other:?}")),
         }
+    }
+    if args.headless && (args.snapshot.is_some() || args.external_daemon || args.route_given || args.link.is_some()) {
+        return Err("--headless runs the engine alone: no window, route, link or snapshot".into());
     }
     if args.snapshot.is_none() && !args.steps.is_empty() {
         return Err("--do needs --snapshot".into());
@@ -277,6 +282,8 @@ fn main() {
     crash::install();
     threers::ui::mistake::set_hook(|what| log::warn!("{what}"));
     init_resources();
+    // Settings shows (and opens) the engine's folder.
+    shell::set_data_dir(skill_daemon::skill_data_dir());
     // Notifications are this app's (a bare binary shows none on macOS).
     #[cfg(target_os = "macos")]
     skill_daemon::set_notifier(mac_links::notify);
@@ -300,6 +307,9 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if args.headless {
+        headless();
+    }
     if let Some(path) = &args.snapshot {
         let made = if args.steps.is_empty() {
             snapshot(path, args.route, args.settings_tab, args.size)
@@ -427,6 +437,33 @@ fn main() {
     }
 }
 
+/// `--headless`: the engine alone — no window, tray, shortcuts or updates —
+/// on a server, a Raspberry Pi over ssh, or under a service manager. Clients
+/// use its HTTP API with the usual token; Ctrl-C or SIGTERM stop it the way
+/// quitting the app does (the recording closed properly). It claims no single
+/// instance: the app opened meanwhile uses this engine.
+fn headless() -> ! {
+    let daemon = match embedded::start() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("skill-app: could not start the engine: {e}");
+            std::process::exit(1);
+        }
+    };
+    eprintln!(
+        "NeuroSkill {} without a window: the engine serves http://{} (Ctrl-C stops it)",
+        env!("CARGO_PKG_VERSION"),
+        skill_daemon::address()
+    );
+    match daemon.wait() {
+        Ok(()) => std::process::exit(0),
+        Err(e) => {
+            eprintln!("skill-app: the engine did not start: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 /// Whether the colour theme `mode` (`system`, `light`, `dark`) draws light:
 /// `system` follows the window's (the OS's) theme.
 fn wants_light(mode: &str, window: Option<winit::window::Theme>) -> bool {
@@ -451,7 +488,7 @@ fn snapshot(
     let (tx, rx) = std::sync::mpsc::channel();
     let mut shell = Shell::build(&mut ui, &mut input, route, Some(tx));
     if let Some(tab) = settings_tab {
-        shell.settings.update(pages::settings::Msg::Tab(tab));
+        crate::pages::settings::state_mut(&mut shell).update(pages::settings::Msg::Tab(tab));
     }
     // One poll, then what the screen reads when it opens, and what those
     // answers ask for next (a day's sessions after the days), a few rounds.
@@ -459,9 +496,9 @@ fn snapshot(
     let client = DaemonClient::from_env();
     // The screen opens on the first answer, and asks for what it reads.
     shell.apply(&mut ui, &mut input, client.poll(&shell.needs()));
-    let mut reads = route.on_enter();
+    let mut reads = pages::on_enter(route);
     if route == Route::Settings {
-        reads.extend(shell.settings.on_enter());
+        reads.extend(crate::pages::settings::state_mut(&mut shell).on_enter());
     }
     for _ in 0..5 {
         let asked: Vec<_> = reads.drain(..).chain(rx.try_iter()).collect();
@@ -699,7 +736,7 @@ impl App {
             shell::AppRequest::TakeOverEngine => self.take_over_engine(),
             shell::AppRequest::ShowInHistory(path, start) => {
                 if let Some(w) = self.window.as_mut() {
-                    w.shell.show_in_history(path, start);
+                    crate::pages::history::show(&mut w.shell, path, start);
                     w.shell.update(&mut w.ui, &mut w.input);
                 }
                 self.run(target, Command::Show);
@@ -802,21 +839,21 @@ impl App {
             // (what had the focus has it again in the window built anew)
             let focus = w.shell.focus_place(&w.ui, &w.input);
             // (and what was scrolled, scrolled as far)
-            let scrolled = shell::scroll_places(&w.ui);
-            let (route, tab) = (w.shell.route, w.shell.settings.tab);
+            let scrolled = app_shell::scroll_places(&w.ui);
+            let (route, tab) = (w.shell.route, crate::pages::settings::state_mut(&mut w.shell).tab);
             let worker = w.shell.worker();
             let info = w.shell.app_info.clone();
             // (a timer running goes on)
-            let timer = std::mem::take(&mut w.shell.focus_timer);
+            let timer = std::mem::take(crate::pages::focus_timer::state_mut(&mut w.shell));
             w.ui = Ui::new();
             w.input = Input::new();
             // The pass's painter keeps the faces it was made with: made
             // again, it has the new language's.
             w.pass = None;
             w.shell = Shell::build(&mut w.ui, &mut w.input, route, worker);
-            w.shell.settings_msg(pages::settings::Msg::Tab(tab));
+            w.shell.msg(pages::settings::Msg::Tab(tab));
             w.shell.own_windows = true;
-            w.shell.focus_timer = timer;
+            *crate::pages::focus_timer::state_mut(&mut w.shell) = timer;
             w.shell.set_info(&mut w.ui, &mut w.input, info);
             w.shell.update(&mut w.ui, &mut w.input);
             if let Some(f) = focus {
@@ -837,14 +874,15 @@ impl App {
         // The other windows in the same, what is in them kept.
         let (zoom, worker, theme) = (w.zoom, w.shell.worker(), w.window.theme());
         for l in &mut self.satellites {
-            let typed = std::mem::take(&mut l.shell.label_entry);
-            let timer = std::mem::take(&mut l.shell.focus_timer);
+            let typed = std::mem::take(crate::pages::label_entry::state_mut(&mut l.shell));
+            let timer = std::mem::take(crate::pages::focus_timer::state_mut(&mut l.shell));
             let route = l.shell.route;
             l.zoom = zoom;
             l.window.set_theme(theme);
             (l.ui, l.input, l.pass) = (Ui::new(), Input::new(), None);
             l.shell = Shell::build_satellite(&mut l.ui, &mut l.input, route, worker.clone());
-            (l.shell.label_entry, l.shell.focus_timer) = (typed, timer);
+            *crate::pages::label_entry::state_mut(&mut l.shell) = typed;
+            *crate::pages::focus_timer::state_mut(&mut l.shell) = timer;
             l.shell.redraw(&mut l.ui, &mut l.input);
             l.frame = titlebar::TitleBar::new(shell::TITLE_BAR * zoom);
             l.fit_title_bar();
@@ -928,7 +966,8 @@ impl App {
             let mut shell = Shell::build_satellite(&mut ui, &mut input, route, main.shell.worker());
             // The timer is this window's while it is open, running or not.
             if route == Route::FocusTimer {
-                shell.focus_timer = std::mem::take(&mut main.shell.focus_timer);
+                *crate::pages::focus_timer::state_mut(&mut shell) =
+                    std::mem::take(crate::pages::focus_timer::state_mut(&mut main.shell));
                 shell.redraw(&mut ui, &mut input);
             }
             let mut w = MainWindow {
@@ -983,7 +1022,8 @@ impl App {
         if closed.shell.route == Route::FocusTimer
             && let Some(w) = self.window.as_mut()
         {
-            w.shell.focus_timer = std::mem::take(&mut closed.shell.focus_timer);
+            *crate::pages::focus_timer::state_mut(&mut w.shell) =
+                std::mem::take(crate::pages::focus_timer::state_mut(&mut closed.shell));
             w.window.request_redraw();
         }
     }
@@ -1187,7 +1227,7 @@ impl ApplicationHandler<AppEvent> for App {
         let mut shell = Shell::build(&mut ui, &mut input, self.route, Some(worker));
         shell.own_windows = true;
         if let Some(tab) = self.settings_tab {
-            shell.settings_msg(pages::settings::Msg::Tab(tab));
+            shell.msg(pages::settings::Msg::Tab(tab));
         }
         if self.check_whats_new {
             shell.check_whats_new();
@@ -1604,7 +1644,11 @@ impl App {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 // Recording a shortcut: the chord is the shortcut, not a command.
-                if w.shell.settings.shortcuts.recording.is_some() {
+                if crate::pages::settings::state_mut(&mut w.shell)
+                    .shortcuts
+                    .recording
+                    .is_some()
+                {
                     use pages::settings::{Msg as S, shortcuts};
                     let name = key_name(&event.logical_key);
                     let m = &w.modifiers;
@@ -1619,14 +1663,16 @@ impl App {
                         None => None,
                     };
                     if let Some(msg) = msg {
-                        w.shell.settings_msg(S::Shortcuts(msg));
+                        w.shell.msg(S::Shortcuts(msg));
                         w.shell.update(&mut w.ui, &mut w.input);
                         w.window.request_redraw();
                     }
                     return;
                 }
                 // The reaction-time task: any key answers; Esc stops it.
-                if w.shell.route == Route::Settings && w.shell.settings.validation.pvt_running() {
+                if w.shell.route == Route::Settings
+                    && crate::pages::settings::state_mut(&mut w.shell).validation.pvt_running()
+                {
                     use pages::settings::{Msg as S, validation::Msg as V};
                     let msg = match key_name(&event.logical_key).as_deref() {
                         Some("Escape") => Some(V::PvtClose),
@@ -1634,7 +1680,7 @@ impl App {
                         _ => None,
                     };
                     if let Some(msg) = msg {
-                        w.shell.settings_msg(S::Validation(msg));
+                        w.shell.msg(S::Validation(msg));
                         w.shell.update(&mut w.ui, &mut w.input);
                         w.window.request_redraw();
                     }
@@ -1676,8 +1722,12 @@ impl App {
                     } else {
                         m.control_key() && m.alt_key()
                     };
-                    if let Some(tab) = pages::settings::tab_for_digit(w.shell.settings.advanced, d, extended) {
-                        w.shell.settings_msg(pages::settings::Msg::Tab(tab));
+                    if let Some(tab) = pages::settings::tab_for_digit(
+                        crate::pages::settings::state_mut(&mut w.shell).advanced,
+                        d,
+                        extended,
+                    ) {
+                        w.shell.msg(pages::settings::Msg::Tab(tab));
                         w.shell.update(&mut w.ui, &mut w.input);
                         w.window.request_redraw();
                     }
@@ -1863,6 +1913,8 @@ impl MainWindow {
 
 #[cfg(test)]
 mod tests {
+    use crate::app_shell::ShellApp;
+
     /// The theme: light or dark as chosen, `system` as the OS is.
     #[test]
     fn the_palette_opens_by_its_chord_only() {
@@ -1954,8 +2006,8 @@ mod tests {
                 let mut ui = threers::ui::Ui::new();
                 let mut input = threers::ui::input::Input::new();
                 let mut shell = crate::shell::Shell::build(&mut ui, &mut input, crate::pages::Route::Help, None);
-                shell.help.update(Msg::Go(tab));
-                shell.apply(&mut ui, &mut input, crate::pages::tests::connected());
+                crate::pages::help::state_mut(&mut shell).update(Msg::Go(tab));
+                shell.apply(&mut ui, &mut input, crate::pages::test_support::connected());
                 shell.update(&mut ui, &mut input);
                 let mut overlay = threers::overlay::Overlay::new(w, h);
                 ui.layout(w as f32, h as f32, &mut threers::ui::OverlayPainter::new(&mut overlay));
@@ -1987,29 +2039,30 @@ mod tests {
                 content: content.into(),
                 ..Message::default()
             };
-            shell.chat.session = Some(1);
-            shell.chat.sessions = Some(vec![
+            crate::pages::chat::state_mut(&mut shell).session = Some(1);
+            crate::pages::chat::state_mut(&mut shell).sessions = Some(vec![
                 serde_json::json!({ "id": 1, "title": "Alpha and focus" }),
                 serde_json::json!({ "id": 2, "title": "Sleep stages" }),
             ]);
-            shell.chat.archived = Some(vec![serde_json::json!({ "id": 9, "title": "Calibration notes" })]);
-            shell.chat.show_archived = true;
-            shell.chat.messages = vec![
+            crate::pages::chat::state_mut(&mut shell).archived =
+                Some(vec![serde_json::json!({ "id": 9, "title": "Calibration notes" })]);
+            crate::pages::chat::state_mut(&mut shell).show_archived = true;
+            crate::pages::chat::state_mut(&mut shell).messages = vec![
                 turn("user", "What does a high alpha share mean?"),
                 turn(
                     "assistant",
                     "Usually a **relaxed, eyes-closed** state: alpha (8–12 Hz) rises when the visual cortex idles.",
                 ),
             ];
-            shell.chat.attachments = vec![("brain.png".into(), "".into())];
-            shell.chat.confirm_delete = Some(2);
+            crate::pages::chat::state_mut(&mut shell).attachments = vec![("brain.png".into(), "".into())];
+            crate::pages::chat::state_mut(&mut shell).confirm_delete = Some(2);
             use crate::pages::chat::Panel;
             for (panel, name) in [
                 (Panel::None, "chat"),
                 (Panel::Settings, "chat-settings"),
                 (Panel::Templates, "chat-templates"),
             ] {
-                shell.chat.panel = panel;
+                crate::pages::chat::state_mut(&mut shell).panel = panel;
                 shell.update(&mut ui, &mut input);
                 let mut overlay = threers::overlay::Overlay::new(w, h);
                 ui.layout(w as f32, h as f32, &mut threers::ui::OverlayPainter::new(&mut overlay));
@@ -2045,7 +2098,7 @@ mod tests {
             let mut shell = crate::shell::Shell::build(&mut ui, &mut input, crate::pages::Route::Dashboard, None);
             for i in 0..60 {
                 let x = i as f64;
-                let mut snap = crate::pages::tests::connected();
+                let mut snap = crate::pages::test_support::connected();
                 let ch = |a: f64| serde_json::json!({ "rel_delta": 0.25, "rel_theta": 0.18, "rel_alpha": a, "rel_beta": 0.17, "rel_gamma": 0.4 - a });
                 snap.reads.insert(
                     polled::LATEST_BANDS,
@@ -2095,7 +2148,7 @@ mod tests {
         let mut shell = crate::shell::Shell::build(&mut ui, &mut input, route, None);
         shell.app_info.accent = crate::widgets::color::accent().to_string();
         if let Some(tab) = tab {
-            shell.settings.update(crate::pages::settings::Msg::Tab(tab));
+            crate::pages::settings::state_mut(&mut shell).update(crate::pages::settings::Msg::Tab(tab));
         }
         shell.update(&mut ui, &mut input);
         let mut overlay = threers::overlay::Overlay::new(w, h);

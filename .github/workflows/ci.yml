@@ -436,7 +436,7 @@ jobs:
             BASE=""
           fi
 
-          ALL_CRATE_FLAGS="-p skill-eeg -p skill-data -p skill-constants -p skill-tools -p skill-devices -p skill-settings -p skill-history -p skill-health -p skill-router -p skill-llm -p skill-autostart -p skill-tts -p skill-gpu -p skill-headless -p skill-label-index -p skill-skills -p skill-app -p skill-commands -p skill-exg -p skill-time"
+          ALL_CRATE_FLAGS="-p skill-eeg -p skill-data -p skill-constants -p skill-tools -p skill-devices -p skill-settings -p skill-history -p skill-health -p skill-router -p skill-llm -p skill-autostart -p skill-tts -p skill-gpu -p skill-headless -p skill-label-index -p skill-skills -p skill-app -p skill-app-core -p skill-app-settings -p skill-app-pages -p skill-commands -p skill-exg -p skill-time"
 
           if [[ "${{ inputs.run_all_tests }}" == "true" ]]; then
             # Manual dispatch with run_all_tests — test everything
@@ -797,7 +797,7 @@ jobs:
         run: |
           set -euo pipefail
           run_cmd() {
-            cargo clippy -p skill-app \
+            cargo clippy -p skill-app -p skill-app-core -p skill-app-settings -p skill-app-pages \
               --target x86_64-pc-windows-msvc \
               -- -D warnings
           }
