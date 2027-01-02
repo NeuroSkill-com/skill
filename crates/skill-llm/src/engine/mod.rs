@@ -36,6 +36,7 @@ pub mod state;
 
 pub mod images;
 mod init;
+pub mod openai_actor;
 #[cfg(feature = "llm-rlx")]
 mod rlx_actor;
 #[cfg(feature = "llm-rlx")]

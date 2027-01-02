@@ -42,7 +42,7 @@ use super::logging::{push_log, LlmLogBuffer};
 use super::protocol::InferRequest;
 use super::state::LlmServerState;
 use crate::catalog::LlmCatalog;
-use crate::config::LlmConfig;
+use crate::config::{LlmConfig, LlmInferenceRuntime};
 use crate::event::LlmEventEmitter;
 
 const LLM_LOG_DIR: &str = skill_constants::LLM_LOG_DIR;
@@ -72,6 +72,15 @@ pub fn try_init(
     log_buf: LlmLogBuffer,
     skill_dir: &std::path::Path,
 ) -> Result<Arc<LlmServerState>, String> {
+    if !config.enabled {
+        push_log(&app, &log_buf, "info", "LLM server disabled — skipping init");
+        return Err("the LLM server is turned off in Settings → LLM".into());
+    }
+
+    if config.runtime == LlmInferenceRuntime::OpenAiCompat {
+        return try_init_openai_compat(config, app, log_buf, skill_dir);
+    }
+
     if !cfg!(feature = "llm-rlx") {
         push_log(
             &app,
@@ -84,11 +93,6 @@ pub fn try_init(
             json!({"status":"stopped","error":"no LLM backend compiled in"}),
         );
         return Err("this build has no LLM backend compiled in".into());
-    }
-
-    if !config.enabled {
-        push_log(&app, &log_buf, "info", "LLM server disabled — skipping init");
-        return Err("the LLM server is turned off in Settings → LLM".into());
     }
 
     let model_path = catalog
@@ -390,6 +394,122 @@ pub fn try_init(
         api_key: config.api_key.clone(),
         // Set by the daemon after init via `set_skill_ranker` — it owns the
         // embedder, which this crate cannot reach without a dependency cycle.
+        skill_ranker: std::sync::OnceLock::new(),
+        allowed_tools,
+        cancelled_tool_calls: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
+        scripts_dir,
+        skills: Arc::new(skills_result.skills),
+        ready: ready_flag,
+        n_ctx: n_ctx_flag,
+        vision_ready: vision_flag,
+        abort_tx,
+        join_handle: Mutex::new(Some(join_handle)),
+    }))
+}
+
+/// Initialise the LLM server backed by an external OpenAI-compatible server.
+fn try_init_openai_compat(
+    config: &LlmConfig,
+    app: Arc<dyn LlmEventEmitter>,
+    log_buf: LlmLogBuffer,
+    skill_dir: &std::path::Path,
+) -> Result<Arc<LlmServerState>, String> {
+    let raw_url = config.external_base_url.as_deref().unwrap_or("");
+    let base_url = super::openai_actor::normalize_base_url(raw_url, config.external_allow_remote)?;
+    let models = super::openai_actor::probe_models(&base_url, config.external_api_key.as_deref())?;
+    let model_info = super::openai_actor::select_remote_model(
+        &models,
+        config.external_model.as_deref(),
+        config.ctx_size.map(|v| v as usize),
+        config.external_vision,
+    )?;
+
+    let model_name = model_info.id.clone();
+    super::logging::push_log_always(
+        &app,
+        &log_buf,
+        None,
+        &format!("starting external OpenAI-compat LLM — model: {model_name} ({base_url})"),
+    );
+
+    let ts_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let log_dir = skill_dir.join(LLM_LOG_DIR);
+    let _ = std::fs::create_dir_all(&log_dir);
+    let log_path = log_dir.join(format!("llm_{ts_secs}.txt"));
+
+    let (req_tx, req_rx) = mpsc::unbounded_channel::<InferRequest>();
+    let ready_flag = Arc::new(AtomicBool::new(true));
+    let n_ctx_flag = Arc::new(std::sync::atomic::AtomicUsize::new(
+        model_info.context_length.unwrap_or(0),
+    ));
+    let vision_flag = Arc::new(AtomicBool::new(model_info.vision));
+    let allowed_tools = Arc::new(Mutex::new(config.tools.clone()));
+    let (abort_tx, _) = tokio::sync::watch::channel(0u64);
+
+    let config2 = config.clone();
+    let app2 = app.clone();
+    let buf2 = log_buf.clone();
+    let ready2 = ready_flag.clone();
+    let n_ctx2 = n_ctx_flag.clone();
+    let vision2 = vision_flag.clone();
+    let info2 = model_info.clone();
+
+    let join_handle = std::thread::Builder::new()
+        .name("llm-openai-actor".into())
+        .spawn(move || {
+            super::openai_actor::run_actor(
+                req_rx,
+                base_url,
+                info2,
+                config2,
+                app2,
+                buf2,
+                Some(log_path),
+                ready2,
+                n_ctx2,
+                vision2,
+            );
+        })
+        .expect("failed to spawn llm-openai-actor thread");
+
+    let scripts_dir = skill_dir.join("chats").join("scripts");
+    let _ = std::fs::create_dir_all(&scripts_dir);
+    {
+        let cache_dir = skill_dir.join("web_cache");
+        let cache_cfg = config.tools.web_cache.clone();
+        skill_tools::web_cache::init_global(cache_dir, cache_cfg);
+        if let Some(cache) = skill_tools::web_cache::global() {
+            cache.evict_expired();
+        }
+    }
+
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+    let bundled_skills_dir = exe_dir
+        .as_ref()
+        .map(|d| d.join(skill_constants::SKILLS_SUBDIR))
+        .filter(|d| d.is_dir())
+        .or_else(|| {
+            let cwd = std::env::current_dir().ok()?;
+            let p = cwd.join(skill_constants::SKILLS_SUBDIR);
+            p.is_dir().then_some(p)
+        });
+    let skills_result = skill_skills::load_skills(&skill_skills::LoadSkillsOptions {
+        cwd: std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
+        skill_dir: skill_dir.to_path_buf(),
+        bundled_dir: bundled_skills_dir,
+        skill_paths: Vec::new(),
+        include_defaults: true,
+    });
+
+    Ok(Arc::new(LlmServerState {
+        req_tx,
+        model_name,
+        api_key: config.api_key.clone(),
         skill_ranker: std::sync::OnceLock::new(),
         allowed_tools,
         cancelled_tool_calls: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),

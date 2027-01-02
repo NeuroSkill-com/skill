@@ -12,9 +12,10 @@ use crate::prelude::*;
 use std::collections::HashMap;
 
 use skill_daemon_common::{LlmDownloadItem, LlmDownloadState};
-use threers::ui::view::{Tint, disclosure_group, pill};
+use threers::ui::view::{Tint, disclosure_group, pill, text_field};
 
 use super::{Msg as SettingsMsg, TabData};
+use crate::shell::Shell;
 use crate::widgets::progress_el;
 
 pub const CATALOG_PATH: &str = "/v1/llm/catalog";
@@ -54,6 +55,10 @@ pub struct State {
     pub start_error: Option<String>,
     pub show_all: bool,
     pub advanced: bool,
+    /// Draft text fields for the external OpenAI-compatible server.
+    pub ext_url: String,
+    pub ext_model: String,
+    pub ext_key: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -141,6 +146,10 @@ impl State {
             match f {
                 Fetched::Json { tag: T_CATALOG, value } => self.catalog = Some(value.clone()),
                 Fetched::Json { tag: T_CONFIG, value } => {
+                    let s = |k: &str| value.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                    self.ext_url = s("external_base_url");
+                    self.ext_model = s("external_model");
+                    self.ext_key = s("external_api_key");
                     self.config = TabData {
                         value: Some(value.clone()),
                         dirty: false,
@@ -234,6 +243,9 @@ pub struct Model {
     pub start_error: Option<String>,
     pub show_all: bool,
     pub advanced: bool,
+    pub ext_url: String,
+    pub ext_model: String,
+    pub ext_key: String,
 }
 
 pub fn model(s: &State, status: Option<&Value>, live: Option<&Vec<LlmDownloadItem>>) -> Model {
@@ -258,6 +270,9 @@ pub fn model(s: &State, status: Option<&Value>, live: Option<&Vec<LlmDownloadIte
         start_error: s.start_error.clone(),
         show_all: s.show_all,
         advanced: s.advanced,
+        ext_url: s.ext_url.clone(),
+        ext_model: s.ext_model.clone(),
+        ext_key: s.ext_key.clone(),
     }
 }
 
@@ -266,8 +281,11 @@ fn msg(m: Msg) -> Action {
 }
 
 pub fn view(m: &Model) -> Vec<El> {
+    let is_external = m.config.as_ref().and_then(|c| c.get("runtime")).and_then(Value::as_str) == Some("openai_compat");
     let mut els = vec![server(m)];
-    els.extend(models(m));
+    if !is_external {
+        els.extend(models(m));
+    }
     if let Some(cfg) = &m.config {
         els.push(inference(m, cfg));
     }
@@ -484,12 +502,131 @@ const SUGGEST: [(&str, &str); 3] = [
     ("full", "app.llm.suggestFull"),
 ];
 
+fn ext_field(placeholder: &str, value: Binding<Shell, String>, dirty: bool, key: &'static str, draft: String) -> El {
+    let save_val = {
+        let trimmed = draft.trim();
+        if trimmed.is_empty() {
+            Value::Null
+        } else {
+            json!(trimmed)
+        }
+    };
+    let save = msg(Msg::Config(key, save_val));
+    let mut row = vec![text_field(placeholder, value).on_submit(act(save.clone())).fill_width()];
+    if dirty {
+        row.push(button(t("common.save"), act(save)).button_style(ButtonKind::Primary));
+    }
+    widgets::roomy(hstack(widgets::Space::S, row))
+}
+
 fn inference(m: &Model, cfg: &Value) -> El {
     let i = |k: &str| cfg.get(k).and_then(Value::as_i64);
     let s = |k: &str| cfg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let b = |k: &str| cfg.get(k).and_then(Value::as_bool).unwrap_or(false);
     let set = |k: &'static str, v: Value| msg(Msg::Config(k, v));
-    let runtimes = [("llama_cpp", "llama.cpp"), ("rlx", "RLX")];
+    let runtimes = [
+        ("llama_cpp", "llama.cpp"),
+        ("rlx", "RLX"),
+        ("openai_compat", "OpenAI API"),
+    ];
     let now = s("runtime");
+    let runtime_picker = setting_el(
+        &t("app.llm.runtime"),
+        None,
+        "",
+        choices_el(
+            runtimes
+                .iter()
+                .map(|(v, l)| (l.to_string(), set("runtime", json!(v))))
+                .collect(),
+            runtimes.iter().position(|(v, _)| *v == now),
+        ),
+    );
+    if now == "openai_compat" {
+        let url_binding = Binding::new(
+            |s: &Shell| super::state(s).llm.ext_url.clone(),
+            |s: &mut Shell, v| super::state_mut(s).llm.ext_url = v,
+        );
+        let model_binding = Binding::new(
+            |s: &Shell| super::state(s).llm.ext_model.clone(),
+            |s: &mut Shell, v| super::state_mut(s).llm.ext_model = v,
+        );
+        let key_binding = Binding::new(
+            |s: &Shell| super::state(s).llm.ext_key.clone(),
+            |s: &mut Shell, v| super::state_mut(s).llm.ext_key = v,
+        );
+        let allow_remote = b("external_allow_remote");
+        let vision = b("external_vision");
+        let ctx = i("ctx_size");
+        let shown = ctx.map_or_else(|| "auto".to_string(), |v| format!("{v} tokens"));
+        let mut ctx_opts: Vec<(Option<i64>, String)> = vec![(None, "auto".into())];
+        ctx_opts.extend(CTX.iter().map(|(v, l)| (Some(*v), l.to_string())));
+        let ctx_at = ctx_opts.iter().position(|(v, _)| *v == ctx);
+        let c = vec![
+            runtime_picker,
+            setting_el(
+                "Server URL",
+                None,
+                "OpenAI-compatible server base URL (e.g. Splash, oMLX, LM Studio, Ollama).",
+                ext_field(
+                    "http://127.0.0.1:8098",
+                    url_binding,
+                    m.ext_url.trim() != s("external_base_url").trim(),
+                    "external_base_url",
+                    m.ext_url.clone(),
+                ),
+            ),
+            setting_el(
+                "Model ID",
+                None,
+                "Leave blank to auto-select the first model returned by /v1/models.",
+                ext_field(
+                    "auto-detect from /v1/models",
+                    model_binding,
+                    m.ext_model.trim() != s("external_model").trim(),
+                    "external_model",
+                    m.ext_model.clone(),
+                ),
+            ),
+            setting_el(
+                "API key",
+                None,
+                "Optional Bearer token sent in the Authorization header.",
+                ext_field(
+                    "optional",
+                    key_binding,
+                    m.ext_key.trim() != s("external_api_key").trim(),
+                    "external_api_key",
+                    m.ext_key.clone(),
+                ),
+            ),
+            toggle_el(
+                "Allow remote server",
+                "Off by default (loopback only). Enable only if you trust a non-localhost host with EEG chat context.",
+                allow_remote,
+                set("external_allow_remote", json!(!allow_remote)),
+            ),
+            toggle_el(
+                "Force vision support",
+                "Send images even if /v1/models does not advertise vision capability.",
+                vision,
+                set("external_vision", json!(!vision)),
+            ),
+            setting_el(
+                &t("llm.inference.ctxSize"),
+                Some(&shown),
+                &t("llm.inference.ctxSizeDesc"),
+                choices_el(
+                    ctx_opts
+                        .into_iter()
+                        .map(|(v, l)| (l, set("ctx_size", v.map_or(Value::Null, |n| json!(n)))))
+                        .collect(),
+                    ctx_at,
+                ),
+            ),
+        ];
+        return inset_group(t("llm.section.inference"), c);
+    }
     let layers = i("n_gpu_layers");
     // Context sizes the model in use was trained for, and Auto.
     let max_ctx = m
@@ -509,18 +646,7 @@ fn inference(m: &Model, cfg: &Value) -> El {
     let ctx_at = ctx_opts.iter().position(|(v, _)| *v == ctx);
     let par = i("parallel");
     let mut c = vec![
-        setting_el(
-            &t("app.llm.runtime"),
-            None,
-            "",
-            choices_el(
-                runtimes
-                    .iter()
-                    .map(|(v, l)| (l.to_string(), set("runtime", json!(v))))
-                    .collect(),
-                runtimes.iter().position(|(v, _)| *v == now),
-            ),
-        ),
+        runtime_picker,
         setting_el(
             &t("llm.inference.gpuLayers"),
             None,
@@ -821,5 +947,22 @@ mod tests {
                 json!({ "ctx_size": 8192, "tools": { "enabled": true } })
             )]
         );
+    }
+
+    #[test]
+    fn external_config_fields_sync_into_drafts() {
+        let mut s = State::default();
+        s.receive(&[Fetched::Json {
+            tag: T_CONFIG,
+            value: json!({
+                "runtime": "openai_compat",
+                "external_base_url": "http://127.0.0.1:8098",
+                "external_model": "qwen4-35b-a3b-uncensored",
+                "external_api_key": "tok",
+            }),
+        }]);
+        assert_eq!(s.ext_url, "http://127.0.0.1:8098");
+        assert_eq!(s.ext_model, "qwen4-35b-a3b-uncensored");
+        assert_eq!(s.ext_key, "tok");
     }
 }
