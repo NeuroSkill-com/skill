@@ -18,6 +18,13 @@ pub enum LlmInferenceRuntime {
     LlamaCpp,
     #[default]
     Rlx,
+    /// Delegate inference to an external OpenAI-compatible HTTP server
+    /// (e.g. Splash, oMLX, LM Studio, Ollama, vLLM).
+    ///
+    /// Loopback URLs (`127.0.0.1`, `localhost`, `[::1]`) are allowed by default.
+    /// Non-loopback URLs require `external_allow_remote = true`.
+    #[serde(rename = "openai_compat")]
+    OpenAiCompat,
 }
 
 /// Configuration for **local model discovery** — surfacing GGUFs that other
@@ -296,6 +303,32 @@ pub struct LlmConfig {
     /// Local/offline only — see [`ModelDiscoveryConfig`].
     #[serde(default)]
     pub discovery: ModelDiscoveryConfig,
+
+    // ── External OpenAI-compatible server (`runtime = openai_compat`) ────────
+    /// Base URL of an external OpenAI-compatible server (e.g.
+    /// `http://127.0.0.1:8098` or `http://127.0.0.1:8098/v1`).
+    /// Used only when `runtime == LlmInferenceRuntime::OpenAiCompat`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_base_url: Option<String>,
+
+    /// Model ID to send to the external server. When unset or empty, the first
+    /// model returned by `GET /v1/models` is selected automatically.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_model: Option<String>,
+
+    /// Optional Bearer API key sent to the external server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_api_key: Option<String>,
+
+    /// Explicitly allow non-loopback external server URLs. Defaults to `false`
+    /// so EEG context never leaves this machine unless opted in.
+    #[serde(default)]
+    pub external_allow_remote: bool,
+
+    /// Treat the external model as vision-capable even if `/v1/models` does not
+    /// advertise `vision: true` or `input_modalities` containing `"image"`.
+    #[serde(default)]
+    pub external_vision: bool,
 }
 
 fn default_llm_parallel() -> usize {
@@ -414,6 +447,11 @@ impl Default for LlmConfig {
             rlx_prefill_seq: None,
             rlx_max_memory_gb: None,
             discovery: ModelDiscoveryConfig::default(),
+            external_base_url: None,
+            external_model: None,
+            external_api_key: None,
+            external_allow_remote: false,
+            external_vision: false,
         }
     }
 }

@@ -330,31 +330,34 @@ pub(crate) async fn llm_server_start_impl(State(state): State<AppState>) -> Json
             return Json(serde_json::json!({"ok": true, "result": "already_running"}));
         }
 
-        // Nothing selected, something downloaded: Start uses it (and keeps it
-        // selected), rather than asking the user to pick first.
-        if cat.model_path_to_load(cfg.model_path.as_deref()).is_none() && cat.pick_downloaded() {
-            if let Ok(mut g) = state.llm_catalog.lock() {
-                g.active_model = cat.active_model.clone();
+        // External OpenAI-compatible servers do not use a local GGUF file.
+        if cfg.runtime != skill_llm::LlmInferenceRuntime::OpenAiCompat {
+            // Nothing selected, something downloaded: Start uses it (and keeps it
+            // selected), rather than asking the user to pick first.
+            if cat.model_path_to_load(cfg.model_path.as_deref()).is_none() && cat.pick_downloaded() {
+                if let Ok(mut g) = state.llm_catalog.lock() {
+                    g.active_model = cat.active_model.clone();
+                }
+                persist_llm_catalog(&state);
             }
-            persist_llm_catalog(&state);
-        }
 
-        if cat.model_path_to_load(cfg.model_path.as_deref()).is_none() {
-            let error = if !cat.active_model.is_empty() {
-                format!(
-                    "selected model '{}' is not downloaded — download it in Settings → LLM \
-                     (or pick another downloaded model)",
-                    cat.active_model
-                )
-            } else {
-                "no model is downloaded yet — download one in Settings → LLM".to_string()
-            };
-            set_start_error(&state, Some(error.clone()));
-            return Json(serde_json::json!({
-                "ok": false,
-                "result": "failed",
-                "error": error,
-            }));
+            if cat.model_path_to_load(cfg.model_path.as_deref()).is_none() {
+                let error = if !cat.active_model.is_empty() {
+                    format!(
+                        "selected model '{}' is not downloaded — download it in Settings → LLM \
+                         (or pick another downloaded model)",
+                        cat.active_model
+                    )
+                } else {
+                    "no model is downloaded yet — download one in Settings → LLM".to_string()
+                };
+                set_start_error(&state, Some(error.clone()));
+                return Json(serde_json::json!({
+                    "ok": false,
+                    "result": "failed",
+                    "error": error,
+                }));
+            }
         }
 
         // Broadcast "loading" so the UI can immediately reflect the transition.

@@ -49,6 +49,8 @@ pub struct Message {
     pub role: String,
     pub content: String,
     pub thinking: String,
+    /// Whether the collapsible Thought block is expanded.
+    pub show_thinking: bool,
     /// Still streaming.
     pub pending: bool,
     /// Where generation is (`prefill`, `tool`, …) while pending.
@@ -184,6 +186,8 @@ pub enum Msg {
     ToggleSidebar,
     /// Show or fold away the chats that are only small talk.
     ToggleShort,
+    /// Expand or collapse a message's reasoning / thinking block.
+    ToggleThinking(usize),
 }
 
 pub fn on_enter() -> Vec<Request> {
@@ -415,6 +419,12 @@ impl State {
             }
             Msg::ToggleReadAloud => {
                 self.read_aloud = !self.read_aloud;
+                vec![]
+            }
+            Msg::ToggleThinking(i) => {
+                if let Some(m) = self.messages.get_mut(i) {
+                    m.show_thinking = !m.show_thinking;
+                }
                 vec![]
             }
             Msg::Voice(true) => {
@@ -1498,12 +1508,8 @@ fn conversation(m: &Model) -> El {
         let user = message.role == "user";
         let mut bubble = vec![];
         if !message.thinking.trim().is_empty() {
-            bubble.push(
-                text(message.thinking.trim())
-                    .css("font-size: 12px; font-style: italic")
-                    .foreground(Token::SecondaryText)
-                    .wraps(),
-            );
+            let still_thinking = message.pending && message.phase.as_deref() == Some("thinking");
+            bubble.push(thinking_el(i, &message.thinking, message.show_thinking, still_thinking));
         }
         if message.error {
             bubble.push(text(message.content.as_str()).foreground(Token::Destructive).wraps());
@@ -1564,6 +1570,59 @@ fn conversation(m: &Model) -> El {
         }
     }
     vstack(widgets::Space::M, els)
+        .alignment(HorizontalAlignment::Leading)
+        .fill_width()
+}
+
+/// Orca-style collapsible Thought disclosure block for model reasoning.
+///
+/// Collapsed by default to a compact header pill (`▸ Thought · N words` or
+/// `▸ Thinking…` while streaming). When expanded, renders each paragraph as
+/// its own non-italic, properly wrapped text node inside a recessed card so
+/// long multi-line reasoning stays crisp and never overlaps.
+fn thinking_el(index: usize, thinking: &str, open: bool, still_thinking: bool) -> El {
+    let trimmed = thinking.trim();
+    let words = trimmed.split_whitespace().count();
+    let chevron = if open { "▾" } else { "▸" };
+    let title = if still_thinking {
+        format!("{chevron} Thinking…")
+    } else if words == 1 {
+        format!("{chevron} Thought · 1 word")
+    } else if words > 1 {
+        format!("{chevron} Thought · {words} words")
+    } else {
+        format!("{chevron} Thought")
+    };
+    let toggle = button(title, act(msg(Msg::ToggleThinking(index))))
+        .button_style(ButtonKind::Plain)
+        .css("font-size: 12px; font-weight: 500; padding: 3px 8px")
+        .foreground(Token::SecondaryText)
+        .background(Token::Background)
+        .corner_radius(6.0)
+        .border(Token::Border, 1.0);
+    if !open {
+        return toggle;
+    }
+    let paras: Vec<El> = trimmed
+        .split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            text(l)
+                .css("font-size: 12px; line-height: 18px")
+                .foreground(Token::SecondaryText)
+                .wraps()
+        })
+        .collect();
+    let body = vstack(widgets::Space::XS, paras)
+        .alignment(HorizontalAlignment::Leading)
+        .padding_edges(Edge::Vertical, widgets::Space::S)
+        .padding_edges(Edge::Horizontal, widgets::Space::M)
+        .corner_radius(8.0)
+        .background(Token::Background)
+        .border(Token::Border, 1.0)
+        .fill_width();
+    vstack(widgets::Space::XS, [toggle, body])
         .alignment(HorizontalAlignment::Leading)
         .fill_width()
 }
@@ -2158,5 +2217,33 @@ mod tests {
             3,
             "the system prompt and both questions: {body}"
         );
+    }
+
+    #[test]
+    fn toggle_thinking_flips_only_the_target_message() {
+        let mut s = State {
+            messages: vec![
+                Message {
+                    role: "assistant".into(),
+                    thinking: "first thought".into(),
+                    content: "first answer".into(),
+                    ..Message::default()
+                },
+                Message {
+                    role: "assistant".into(),
+                    thinking: "second thought".into(),
+                    content: "second answer".into(),
+                    ..Message::default()
+                },
+            ],
+            ..State::default()
+        };
+        assert!(!s.messages[0].show_thinking);
+        assert!(!s.messages[1].show_thinking);
+        s.update(Msg::ToggleThinking(0));
+        assert!(s.messages[0].show_thinking);
+        assert!(!s.messages[1].show_thinking);
+        s.update(Msg::ToggleThinking(0));
+        assert!(!s.messages[0].show_thinking);
     }
 }

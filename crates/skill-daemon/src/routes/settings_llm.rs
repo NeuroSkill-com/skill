@@ -39,6 +39,22 @@ pub(crate) async fn set_llm_config(
     // a model reload to take effect.
     #[cfg(feature = "llm")]
     let prev_vision_min_tokens = state.llm_config.lock().map(|g| g.vision_min_tokens).ok();
+    #[cfg(feature = "llm")]
+    let prev_runtime = state.llm_config.lock().map(|g| g.runtime).ok();
+    #[cfg(feature = "llm")]
+    let prev_external = state
+        .llm_config
+        .lock()
+        .map(|g| {
+            (
+                g.external_base_url.clone(),
+                g.external_model.clone(),
+                g.external_api_key.clone(),
+                g.external_allow_remote,
+                g.external_vision,
+            )
+        })
+        .ok();
 
     // Read by the `llm`-gated prompt assembly below.
     #[cfg_attr(not(feature = "llm"), allow(unused_variables))]
@@ -73,11 +89,26 @@ pub(crate) async fn set_llm_config(
                 }
             }
 
-            // If n_gpu_layers, ctx_size, or the vision-token floor changed, the
-            // model must be reloaded.
+            // If n_gpu_layers, ctx_size, vision-token floor, runtime, or external
+            // server settings changed, the server must be reloaded.
             let ctx_changed = prev_ctx_size.is_some_and(|prev| prev != config.ctx_size);
             let vision_changed = prev_vision_min_tokens.is_some_and(|prev| prev != config.vision_min_tokens);
-            if config.n_gpu_layers != prev_gpu_layers || ctx_changed || vision_changed {
+            let runtime_changed = prev_runtime.is_some_and(|prev| prev != config.runtime);
+            let external_changed = prev_external.is_some_and(|prev| {
+                prev != (
+                    config.external_base_url.clone(),
+                    config.external_model.clone(),
+                    config.external_api_key.clone(),
+                    config.external_allow_remote,
+                    config.external_vision,
+                )
+            });
+            if config.n_gpu_layers != prev_gpu_layers
+                || ctx_changed
+                || vision_changed
+                || runtime_changed
+                || external_changed
+            {
                 skill_llm::shutdown_cell(&state.llm_state_cell);
                 if let Ok(mut st) = state.llm_status.lock() {
                     *st = "stopped".to_string();
